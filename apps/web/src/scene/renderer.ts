@@ -1,4 +1,4 @@
-import { WebGLRenderer } from 'three';
+import { PCFSoftShadowMap, WebGLRenderer } from 'three';
 
 /**
  * Un seul WebGLRenderer pour toute l'application (section 2.1) : il est créé à la
@@ -29,8 +29,9 @@ export function getRenderer(): WebGLRenderer {
   // Densité de pixels : min(devicePixelRatio, 2). Sur mobile, elle est plafonnée à 1,5 si les
   // FPS chutent sous 30 pendant une animation (voir reportAnimatedFrame), sans remonter ensuite.
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  // Ombres portées coupées (mobile par défaut ; non activées sur bureau pour garder un seul chemin).
-  renderer.shadowMap.enabled = false;
+  // Ombres portées (bonus) : sur bureau uniquement ; coupées sur mobile (section 4.5).
+  renderer.shadowMap.enabled = !isMobileDevice();
+  renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   return renderer;
 }

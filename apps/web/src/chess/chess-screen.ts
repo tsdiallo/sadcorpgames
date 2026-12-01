@@ -581,6 +581,34 @@ function gameScreen(
   );
 
   // --- Entrées plateau
+  // Glisser-déposer (bonus) : mêmes règles que le tap — pièce du camp au trait, coups légaux.
+  view.canDrag = (square) => {
+    if (busy || freeView) return false;
+    const game = store.getState().game;
+    if (!humanCanPlay(game)) return false;
+    const outcome = handleSquareClick(game, null, square);
+    if (outcome.kind !== 'select') return false;
+    selected = outcome.square;
+    targets = outcome.targets;
+    renderHighlights();
+    return true;
+  };
+  view.onDrop = (from, to) => {
+    const game = store.getState().game;
+    const outcome = to ? handleSquareClick(game, from, to) : null;
+    if (outcome?.kind === 'move') {
+      playMove(outcome.move);
+      return true;
+    }
+    if (outcome?.kind === 'promotion') {
+      void askPromotion(game.turn, from, outcome.to, true);
+      return true;
+    }
+    clearSelection();
+    renderHighlights();
+    return false;
+  };
+
   view.onSquareClick = (square) => {
     if (busy || freeView) return;
     const game = store.getState().game;
@@ -613,7 +641,12 @@ function gameScreen(
     }
   };
 
-  async function askPromotion(color: Color, from: Square, to: Square): Promise<void> {
+  async function askPromotion(
+    color: Color,
+    from: Square,
+    to: Square,
+    dropped = false,
+  ): Promise<void> {
     busy = true;
     const white = color === 'w';
     const piece = await choiceDialog<PromotionPiece>({
@@ -631,6 +664,7 @@ function gameScreen(
     if (piece && humanCanPlay(store.getState().game)) {
       playMove({ from, to, promotion: piece });
     } else {
+      if (dropped) view.returnPiece(from); // promotion annulée après un glisser : le pion revient
       clearSelection();
       renderHighlights();
     }

@@ -25,6 +25,7 @@ import {
 import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
 import { delay, easeOutCubic } from '../scene/tween';
+import { play } from '../ui/sound';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
 import { createPieceGeometries } from './pieces';
 
@@ -65,6 +66,14 @@ interface PieceData {
 export class ChessView {
   /** Clic / tap sur une case (null : en dehors de l'échiquier). */
   onSquareClick: (square: Square | null) => void = () => {};
+  /**
+   * Glisser-déposer (bonus) : `canDrag(case)` dit si la pièce de cette case peut être saisie
+   * (pièce du camp au trait, joueur autorisé) ; `onDrop(de, vers)` propose le coup et retourne
+   * true s'il est accepté (légal) — sinon la pièce revient à sa case. Mêmes coups légaux qu'au tap.
+   */
+  canDrag: (square: Square) => boolean = () => false;
+  onDrop: (from: Square, to: Square | null) => boolean = () => false;
+  private drag: { square: Square; mesh: Mesh } | null = null;
 
   private readonly stage: BoardStage;
   private readonly piecesGroup = new Group();
@@ -97,12 +106,29 @@ export class ChessView {
       reducedMotion: options.reducedMotion,
     });
     this.stage.onTap = (x, y) => this.onSquareClick(this.pick(x, y));
+    this.stage.onDragStart = (x, y) => this.dragStart(x, y);
+    this.stage.onDragMove = (x, y) => this.dragMove(x, y);
+    this.stage.onDragEnd = (x, y) => this.dragEnd(x, y);
+    this.stage.onDragCancel = () => this.dragCancel();
     const renderer = getRenderer();
 
     // Lumières : pas d'ombres portées au MVP (perf mobile).
     this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5));
     const key = new DirectionalLight(0xffffff, 2.2);
     key.position.set(5, 12, 7);
+    if (this.stage.shadows) {
+      // Ombres portées douces (bonus, bureau uniquement) : cadrées sur l'échiquier.
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.left = -7;
+      key.shadow.camera.right = 7;
+      key.shadow.camera.top = 7;
+      key.shadow.camera.bottom = -7;
+      key.shadow.camera.near = 1;
+      key.shadow.camera.far = 30;
+      key.shadow.bias = -0.0005;
+      key.shadow.normalBias = 0.02;
+    }
     const fill = new DirectionalLight(0x9fb4ff, 0.5);
     fill.position.set(-6, 6, -6);
     this.stage.scene.add(key, fill);
@@ -117,6 +143,7 @@ export class ChessView {
     const topGeo = new PlaneGeometry(BOARD_EXTENT, BOARD_EXTENT).rotateX(-Math.PI / 2);
     const topMat = new MeshStandardMaterial({ map: this.boardTexture, roughness: 0.7 });
     this.boardTop = new Mesh(topGeo, topMat);
+    this.boardTop.receiveShadow = this.stage.shadows;
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.195, 0);
     const baseMat = new MeshStandardMaterial({ color: 0x2e2119, roughness: 0.8 });
     this.stage.scene.add(new Mesh(baseGeo, baseMat), this.boardTop);
@@ -281,6 +308,7 @@ export class ChessView {
     const { x, z } = squareToWorld(square);
     mesh.position.set(x, 0, z);
     if (type === 'n' && color === 'b') mesh.rotation.y = Math.PI;
+    mesh.castShadow = this.stage.shadows;
     this.piecesGroup.add(mesh);
     return mesh;
   }
@@ -337,6 +365,8 @@ export class ChessView {
       );
     }
     await Promise.all(jobs);
+    play(captured ? 'capture' : 'place');
+    if (move.check) play('check', 0.08);
     this.pieces.set(move.to, mover);
     (mover.userData as PieceData).square = move.to;
 
@@ -358,13 +388,61 @@ export class ChessView {
     this.sync(move.fenAfter);
   }
 
-  /** Déplacement en arc court (le cavalier saute plus haut). */
-  private slide(mesh: Mesh, from: Square, to: Square, lift: number): Promise<void> {
-    const a = squareToWorld(from);
+  /**
+   * Déplacement en arc court (le cavalier saute plus haut). Part de la position courante de la
+   * pièce : après un glisser-déposer, elle repart donc de l'endroit où elle a été lâchée.
+   */
+  private slide(mesh: Mesh, _from: Square, to: Square, lift: number): Promise<void> {
+    const a = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
     const b = squareToWorld(to);
     return this.stage.tweens.run(this.stage.reducedMotion ? 0 : MOVE_MS, (k) => {
-      mesh.position.set(a.x + (b.x - a.x) * k, Math.sin(Math.PI * k) * lift, a.z + (b.z - a.z) * k);
+      mesh.position.set(
+        a.x + (b.x - a.x) * k,
+        a.y * (1 - k) + Math.sin(Math.PI * k) * lift,
+        a.z + (b.z - a.z) * k,
+      );
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Glisser-déposer
+
+  private dragStart(x: number, y: number): boolean {
+    const square = this.pick(x, y);
+    const mesh = square ? this.pieces.get(square) : undefined;
+    if (!square || !mesh || !this.canDrag(square)) return false;
+    this.drag = { square, mesh };
+    return true;
+  }
+
+  private dragMove(x: number, y: number): void {
+    const p = this.drag && this.stage.pointOnBoard(x, y);
+    if (!this.drag || !p) return;
+    this.drag.mesh.position.set(p.x, 0.45, p.z); // la pièce suit le doigt, légèrement soulevée
+    this.stage.markDirty();
+  }
+
+  private dragEnd(x: number, y: number): void {
+    const drag = this.drag;
+    this.drag = null;
+    if (!drag) return;
+    const p = this.stage.pointOnBoard(x, y);
+    const target = p ? worldToSquare(p.x, p.z) : null;
+    if (target && target !== drag.square && this.onDrop(drag.square, target)) return;
+    this.returnPiece(drag.square);
+  }
+
+  private dragCancel(): void {
+    const drag = this.drag;
+    this.drag = null;
+    if (drag) this.returnPiece(drag.square);
+  }
+
+  /** Ramène une pièce à sa case (glisser refusé, promotion annulée). */
+  returnPiece(square: Square): void {
+    const mesh = this.pieces.get(square);
+    if (!mesh) return;
+    void this.slide(mesh, square, square, 0);
   }
 
   /** Pièce prise : elle s'élève, rétrécit et s'efface (animation distincte d'un déplacement). */
@@ -384,7 +462,7 @@ export class ChessView {
   }
 
   // -------------------------------------------------------------------------
-  // Entrées : le stage détecte les taps (un glissement est ignoré) ; on les traduit en case.
+  // Entrées : le stage détecte taps et glissements ; on les traduit en cases.
 
   private pick(clientX: number, clientY: number): Square | null {
     const pieceHit = this.stage.raycast(clientX, clientY, [...this.pieces.values()]);

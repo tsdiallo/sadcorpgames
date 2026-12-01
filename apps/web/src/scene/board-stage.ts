@@ -1,6 +1,7 @@
 import {
   Color as ThreeColor,
   PerspectiveCamera,
+  Plane,
   Raycaster,
   Scene,
   Spherical,
@@ -44,6 +45,13 @@ export class BoardStage {
   readonly tweens = new TweenRunner();
   /** Tap / clic court sur le canvas, hors vue libre. */
   onTap: (clientX: number, clientY: number) => void = () => {};
+  /** Début d'un glissement depuis ce point ; retourner true pour le prendre en charge. */
+  onDragStart: (clientX: number, clientY: number) => boolean = () => false;
+  onDragMove: (clientX: number, clientY: number) => void = () => {};
+  onDragEnd: (clientX: number, clientY: number) => void = () => {};
+  onDragCancel: () => void = () => {};
+  /** Ombres portées actives (bureau) ; coupées sur mobile. */
+  readonly shadows: boolean;
   reducedMotion: boolean;
 
   private readonly canvas: HTMLCanvasElement;
@@ -60,6 +68,7 @@ export class BoardStage {
   private dirty = true;
   private disposed = false;
   private pointerStart: { x: number; y: number; id: number } | null = null;
+  private dragging = false;
 
   constructor(container: HTMLElement, options: StageOptions) {
     this.options = options;
@@ -69,6 +78,7 @@ export class BoardStage {
     this.homeTheta = this.theta;
     const renderer = getRenderer(); // peut lever RendererUnavailableError
     this.canvas = renderer.domElement;
+    this.shadows = renderer.shadowMap.enabled;
     this.scene.background = new ThreeColor(sceneBackground());
     this.offTheme = onThemeChange(() => {
       this.scene.background = new ThreeColor(sceneBackground());
@@ -76,6 +86,7 @@ export class BoardStage {
     });
     this.detach = attachRenderer(container, (w, hgt) => this.resize(w, hgt));
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     renderer.setAnimationLoop(() => this.frame());
@@ -183,6 +194,7 @@ export class BoardStage {
     this.tweens.finishAll();
     this.canvas.style.opacity = '';
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     this.controls?.dispose();
@@ -277,11 +289,37 @@ export class BoardStage {
     this.dirty = true;
   }
 
+  // -------------------------------------------------------------------------
+  // Entrées : tap (sélection) ou glisser-déposer. Un glissement ne commence qu'au-delà du seuil
+  // CLICK_SLOP_PX (tolérance tactile) et seulement si la vue accepte de le prendre en charge.
+
   private readonly onPointerDown = (ev: PointerEvent): void => {
     if (ev.isPrimary) this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+    this.dragging = false;
+  };
+
+  private readonly onPointerMove = (ev: PointerEvent): void => {
+    const start = this.pointerStart;
+    if (!start || start.id !== ev.pointerId || this.controls) return;
+    if (!this.dragging) {
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= CLICK_SLOP_PX) return;
+      if (!this.onDragStart(start.x, start.y)) {
+        this.pointerStart = null; // glissement refusé : ni tap ni glisser
+        return;
+      }
+      this.dragging = true;
+      try {
+        this.canvas.setPointerCapture(ev.pointerId);
+      } catch {
+        // capture indisponible : le glisser fonctionne tant que le pointeur reste sur le canvas
+      }
+    }
+    this.onDragMove(ev.clientX, ev.clientY);
   };
 
   private readonly onPointerCancel = (): void => {
+    if (this.dragging) this.onDragCancel();
+    this.dragging = false;
     this.pointerStart = null;
   };
 
@@ -289,7 +327,25 @@ export class BoardStage {
     const start = this.pointerStart;
     this.pointerStart = null;
     if (!start || start.id !== ev.pointerId || this.controls) return;
+    if (this.dragging) {
+      this.dragging = false;
+      this.onDragEnd(ev.clientX, ev.clientY);
+      return;
+    }
     if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) return;
     this.onTap(ev.clientX, ev.clientY);
   };
+
+  /** Point du plan horizontal y = 0 sous un point de l'écran (null si hors du plan). */
+  pointOnBoard(clientX: number, clientY: number): Vector3 | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.ray.intersectPlane(BOARD_PLANE, new Vector3());
+  }
 }
+
+const BOARD_PLANE = new Plane(new Vector3(0, 1, 0), 0);
