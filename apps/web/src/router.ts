@@ -1,0 +1,150 @@
+import { closeAllDialogs } from './ui/dialogs';
+import { h, replace } from './ui/dom';
+
+/**
+ * Routeur minimal basé sur l'History API : /, /chess, /ludo.
+ * Le repli SPA (rechargement sans 404) est assuré côté serveur par Vite (appType 'spa').
+ *
+ * Chaque écran est monté dans <main> et rend une fonction de démontage qui libère
+ * ses ressources (scène 3D, écouteurs). La transition entre écrans est un fondu court
+ * (ébauche de l'étape A ; les transitions 3D arrivent à l'étape D).
+ */
+
+export interface ScreenContext {
+  navigate(path: string): void;
+  params: URLSearchParams;
+}
+
+export interface Screen {
+  unmount(): void;
+  /** Appelé avant de quitter l'écran via la navigation interne ; false pour rester. */
+  canLeave?(): Promise<boolean>;
+}
+
+export type ScreenFactory = (root: HTMLElement, ctx: ScreenContext) => Screen;
+
+export interface Route {
+  path: string;
+  title: string;
+  load: () => Promise<ScreenFactory>;
+}
+
+const FADE_MS = 220;
+
+export class Router {
+  private current: Screen | null = null;
+  private navigating = false;
+  private readonly root: HTMLElement;
+
+  constructor(
+    root: HTMLElement,
+    private readonly routes: Route[],
+    private readonly notFound: ScreenFactory,
+  ) {
+    this.root = root;
+    window.addEventListener('popstate', () => void this.render());
+    document.addEventListener('click', (ev) => this.onLinkClick(ev));
+  }
+
+  start(): Promise<void> {
+    return this.render(true);
+  }
+
+  async navigate(path: string): Promise<void> {
+    if (this.navigating) return;
+    if (this.current?.canLeave && !(await this.current.canLeave())) return;
+    if (path !== location.pathname + location.search) history.pushState(null, '', path);
+    await this.render();
+  }
+
+  private onLinkClick(ev: MouseEvent): void {
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    const link = (ev.target as Element | null)?.closest('a[data-link]');
+    if (!(link instanceof HTMLAnchorElement)) return;
+    ev.preventDefault();
+    void this.navigate(link.getAttribute('href') ?? '/');
+  }
+
+  private async render(initial = false): Promise<void> {
+    this.navigating = true;
+    try {
+      if (!initial) {
+        this.root.classList.add('is-leaving');
+        await wait(reducedMotion() ? 0 : FADE_MS);
+      }
+      closeAllDialogs();
+      this.current?.unmount();
+      this.current = null;
+
+      const path = normalize(location.pathname);
+      const route = this.routes.find((r) => r.path === path);
+      const ctx: ScreenContext = {
+        navigate: (p) => void this.navigate(p),
+        params: new URLSearchParams(location.search),
+      };
+
+      if (!route) {
+        document.title = 'Page introuvable — Salle de jeux 3D';
+        this.current = this.notFound(this.root, ctx);
+      } else {
+        document.title = route.title;
+        replace(
+          this.root,
+          h(
+            'div',
+            { class: 'loader', role: 'status' },
+            h('div', { class: 'loader-bar' }),
+            'Chargement…',
+          ),
+        );
+        try {
+          const factory = await route.load();
+          this.current = factory(this.root, ctx);
+        } catch (err) {
+          console.error(err);
+          this.current = errorScreen(
+            this.root,
+            'Impossible de charger cette page',
+            'Vérifie ta connexion puis réessaie. Si le problème persiste, recharge la page.',
+          );
+        }
+      }
+    } finally {
+      this.root.classList.remove('is-leaving');
+      this.navigating = false;
+      if (!initial) this.root.focus({ preventScroll: true });
+    }
+  }
+}
+
+/** Écran d'erreur générique, en français, sans trace technique. */
+export function errorScreen(root: HTMLElement, title: string, message: string): Screen {
+  replace(
+    root,
+    h(
+      'div',
+      { class: 'page' },
+      h(
+        'div',
+        { class: 'panel-box error-box', role: 'alert' },
+        h('h1', {}, title),
+        h('p', {}, message),
+        h('a', { class: 'btn btn-primary', href: '/', 'data-link': true }, "Retour à l'accueil"),
+      ),
+    ),
+  );
+  return { unmount: () => replace(root) };
+}
+
+function normalize(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((r) => window.setTimeout(r, ms));
+}
+
+function reducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}

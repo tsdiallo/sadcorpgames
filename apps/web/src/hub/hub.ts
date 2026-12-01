@@ -1,0 +1,68 @@
+import { hasChessSave } from '../persist/chess-save-peek';
+import type { ScreenFactory } from '../router';
+import { h, replace } from '../ui/dom';
+
+/** Écran d'accueil : choix du jeu, reprise de partie, mentions de licence. */
+export const hubScreen: ScreenFactory = (root) => {
+  const resume = hasChessSave()
+    ? h(
+        'section',
+        { class: 'resume', 'aria-label': 'Partie en cours' },
+        h(
+          'div',
+          {},
+          h('strong', {}, 'Une partie d’échecs est en cours.'),
+          h('div', { class: 'muted' }, 'Elle a été sauvegardée sur cet appareil.'),
+        ),
+        h(
+          'a',
+          { class: 'btn btn-primary', href: '/chess?resume=1', 'data-link': true },
+          'Reprendre la partie',
+        ),
+      )
+    : null;
+
+  replace(
+    root,
+    h(
+      'div',
+      { class: 'hub' },
+      h(
+        'header',
+        { class: 'hub-header' },
+        h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
+        h('p', {}, 'Choisis ton jeu. Tout se passe dans ton navigateur, sans compte.'),
+      ),
+      resume,
+      h(
+        'nav',
+        { class: 'hub-cards', 'aria-label': 'Jeux' },
+        h(
+          'a',
+          { class: 'card', href: '/chess', 'data-link': true },
+          h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '♞'),
+          h('h2', {}, 'Échecs'),
+          h('p', {}, 'Deux joueurs sur le même appareil, sur un échiquier en 3D.'),
+        ),
+        h(
+          'a',
+          { class: 'card', href: '/ludo', 'data-link': true },
+          h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '🎲'),
+          h('h2', {}, 'Ludo'),
+          h('p', {}, 'De 2 à 4 joueurs, avec l’ordinateur sur les places libres.'),
+          h('span', { class: 'badge' }, 'Bientôt disponible'),
+        ),
+      ),
+      h(
+        'footer',
+        { class: 'hub-footer' },
+        h(
+          'p',
+          {},
+          'Logiciel libre sous licence GNU GPL-3.0. Règles d’échecs : chess.js (licence BSD-2-Clause). Rendu 3D : Three.js (licence MIT). Le détail figure dans le fichier README du code source.',
+        ),
+      ),
+    ),
+  );
+  return { unmount: () => replace(root) };
+};

@@ -1,0 +1,204 @@
+# Salle de jeux 3D — échecs et Ludo
+
+Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
+commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
+
+> **État : étape A livrée** (fondations + échecs à deux sur le même appareil), en attente de
+> validation. Le Ludo n'est qu'une page d'attente à cette étape.
+
+## Lancement
+
+Prérequis : Node.js ≥ 20.19 (testé avec Node 24) et npm ≥ 10. Le dépôt utilise les
+**npm workspaces** (pnpm n'est pas requis).
+
+```bash
+npm install
+npm run dev          # serveur de dev : http://localhost:5173
+```
+
+| Script              | Effet                                                    |
+| ------------------- | -------------------------------------------------------- |
+| `npm run dev`       | Serveur de développement Vite (front).                   |
+| `npm run build`     | Typecheck puis build de production dans `apps/web/dist`. |
+| `npm run preview`   | Sert le build de production : http://localhost:4173      |
+| `npm test`          | Tests Vitest de tous les paquets.                        |
+| `npm run typecheck` | `tsc` strict sur tous les paquets.                       |
+| `npm run lint`      | ESLint.                                                  |
+| `npm run format`    | Prettier (`format:check` pour vérifier sans écrire).     |
+
+Le serveur de dev et `preview` écoutent aussi sur le réseau local (`host: true`), pour essayer
+depuis un téléphone sur le même Wi-Fi.
+
+## Repli SPA (routes `/`, `/chess`, `/ludo`)
+
+Vite est configuré en `appType: 'spa'` : en dev **et** en `preview`, toute route inconnue renvoie
+`index.html`, donc recharger `/chess` ou `/ludo` ne donne pas de 404 (vérifié avec `curl` sur les
+deux serveurs). Pour un autre hébergement statique, configurer la même règle : toute requête qui
+ne correspond pas à un fichier → `/index.html` (status 200).
+
+## Architecture
+
+```
+apps/web/                 Vite + Three.js + UI HTML
+  src/main.ts             routes / , /chess , /ludo
+  src/router.ts           routeur History API, fondu entre écrans, écrans d'erreur
+  src/hub/                accueil, page d'attente Ludo, page 404
+  src/ui/                 aide DOM, dialogues (<dialog>), toasts
+  src/scene/              WebGLRenderer unique, interpolations, libération GPU
+  src/chess/              vue 3D, pièces procédurales, sélection, store, écran
+  src/persist/            sauvegarde locale (localStorage) et préférences
+  src/a11y/               région aria-live, préférence « réduire les animations »
+packages/chess-core/      règles d'échecs pures (wrapper typé de chess.js) + tests
+```
+
+Conformément au cahier des charges, `packages/ludo-core`, `apps/server` et `packages/protocol`
+n'existent pas encore (ils arrivent aux étapes C et E).
+
+Principes appliqués :
+
+- **Règles hors du rendu.** `chess-core` n'importe ni DOM ni Three.js (règle ESLint qui l'interdit).
+  La vue 3D affiche un état déjà validé et remonte des intentions (« clic sur e4 »).
+- **État JSON versionné** (`schemaVersion: 1`) : position initiale + liste des coups ; tout le reste
+  (FEN, PGN, trait, statut, échec) est recalculé par chess.js. Une sauvegarde relue est **rejouée
+  coup par coup** : un coup illégal ou une FEN invalide l'invalide.
+- **Animations en file** : chaque nouvel état est mis en file ; un coup est animé puis la position
+  est recalée sur la FEN validée. Un coup joué pendant une animation n'est jamais perdu.
+
+## Choix techniques (options laissées ouvertes par le cahier des charges)
+
+| Sujet       | Choix                                                             | Justification                                                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Monorepo    | npm workspaces                                                    | npm est déjà présent avec Node ; aucun outil supplémentaire à installer. Les paquets internes sont consommés en source TypeScript.                                                                                  |
+| Couche UI   | HTML + CSS + TypeScript, sans framework (`ui/dom.ts`, ~40 lignes) | L'UI est faite de quelques panneaux et dialogues : un framework n'apporterait que du poids. Les dialogues natifs `<dialog>` donnent focus piégé et touche Échap. Aucune injection HTML possible (texte uniquement). |
+| État client | Reducer maison (`store.ts`)                                       | Une vingtaine de lignes : état sérialisable, transitions pures testables, abonnements explicites. Redux Toolkit ou Zustand n'ajouteraient rien à cette échelle.                                                     |
+| Pièces 3D   | Géométries procédurales                                           | Aucun fichier binaire, donc aucune question de licence d'asset ; poids 3D quasi nul. Silhouettes distinctes (boule, créneaux, mitre, couronne, croix, tête de cheval de profil).                                    |
+| Rendu       | Un seul `WebGLRenderer`, rendu à la demande                       | Le canvas est déplacé d'un écran à l'autre ; chaque écran libère sa scène (géométries, matériaux, textures). On ne redessine que pendant une animation ou après un changement.                                      |
+| Ombres      | Désactivées                                                       | Coupées sur mobile par défaut (section 4.5) ; non activées sur bureau à l'étape A, pour garder un seul chemin de rendu.                                                                                             |
+
+Ambiguïtés tranchées (une phrase chacune) :
+
+- **Abandon en hotseat** : c'est le camp **au trait** qui abandonne.
+- **Nulle par accord en hotseat** : le camp au trait propose, un dialogue demande à l'autre camp d'accepter ou de refuser.
+- **Annuler le coup** : annule un demi-coup ; possible après un mat ou une nulle constatés par chess.js, pas après un abandon ou une nulle par accord.
+- **Sauvegarde** : une partie en cours est sauvegardée après chaque action validée ; une partie terminée efface la sauvegarde (rien à reprendre).
+- **Notation** : l'historique affiche les initiales françaises (R, D, T, F, C) ; l'export PGN reste en notation anglaise standard, relisible par chess.js.
+- **Coordonnées** : dessinées sur le cadre de l'échiquier, retournées quand la vue passe du côté des Noirs.
+- **« Tourner le plateau »** : activé par défaut, désactivable dans la configuration et en partie.
+- **Thème clair** : non livré à l'étape A (critère de l'étape D) ; toutes les couleurs passent déjà par des variables CSS.
+- **Position de test** : `/chess?fen=…` démarre une partie depuis une FEN (outil du script de test manuel) ; elle remplace la sauvegarde dès le premier coup.
+
+## Règles d'échecs et fins de partie
+
+`chess.js` (1.4.0) est la seule source de vérité : coups légaux, roque, prise en passant,
+promotion, échec, mat, pat. **Les nulles automatiques affichées sont celles que constate chess.js,
+pas une réclamation selon le règlement FIDE** : triple répétition, règle des 50 coups et matériel
+insuffisant sont déclarés dès que chess.js les détecte, sans réclamation d'un joueur.
+
+En particulier, la nulle pour **matériel insuffisant** de chess.js (roi contre roi, roi + fou ou
+cavalier contre roi, fous de même couleur) peut différer légèrement de la notion FIDE de
+« position morte » : on suit chess.js et on ne réimplémente pas d'arbitre FIDE.
+
+Fins de partie gérées : `checkmate`, `stalemate`, `draw-fifty`, `draw-threefold`, `draw-material`,
+`draw-agreement`, `resigned` (`aborted` est prévu dans le type pour le jeu en ligne).
+
+### Positions de test (FEN)
+
+Ces positions sont aussi dans `packages/chess-core/src/positions.ts` et couvertes par les tests.
+Ouvrir l'URL indiquée (serveur de dev) puis jouer le coup.
+
+| Cas                   | FEN                                  | Coup à jouer          | Résultat attendu           |
+| --------------------- | ------------------------------------ | --------------------- | -------------------------- |
+| Pat                   | `7k/8/6K1/8/8/8/5Q2/8 w - - 0 1`     | Dame f2 → f7          | « Pat », partie nulle      |
+| Matériel insuffisant  | `4k3/8/8/8/8/8/3p4/4K3 w - - 0 1`    | Roi e1 × d2           | « Matériel insuffisant »   |
+| Règle des 50 coups    | `8/8/8/4k3/8/8/R7/4K3 w - - 99 60`   | Tour a2 → a3          | « Règle des 50 coups »     |
+| Roque à travers échec | `4k3/8/8/8/8/8/5r2/R3K2R w KQ - 0 1` | Roi e1                | g1 non proposé, c1 proposé |
+| Promotions            | `k7/2P5/8/8/8/8/5p2/K7 w - - 0 1`    | c7 → c8, puis f2 → f1 | Dialogue de promotion      |
+
+URL : `http://localhost:5173/chess?fen=` suivi de la FEN (les espaces peuvent rester tels quels,
+le navigateur les encode), par exemple
+`http://localhost:5173/chess?fen=7k/8/6K1/8/8/8/5Q2/8 w - - 0 1`.
+
+Triple répétition depuis la position initiale : Cg1-f3, Cg8-f6, Cf3-g1, Cf6-g8, deux fois de suite
+(au 8e demi-coup).
+
+## Script de test manuel (≈ 15 minutes)
+
+À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
+(ou les outils de développement en 360 × 667). Les appareils de référence pour les mesures de
+performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concernent l'étape D.
+
+1. **Installation** : `npm install`, `npm test`, `npm run typecheck`, `npm run lint` → tout est vert.
+2. **Hub** : `npm run dev`, ouvrir `/`. Deux cartes « Échecs » et « Ludo » ; mention GPL-3.0 en pied de page. Aucune erreur dans la console.
+3. **Repli SPA** : recharger `/chess`, puis `/ludo`, puis une adresse inconnue (`/xyz` → « Page introuvable »). Refaire avec `npm run build && npm run preview` (port 4173).
+4. **Ludo** : la carte mène à une page d'attente avec retour à l'accueil.
+5. **Mat du berger** : « Commencer la partie », jouer e4, e5, Fc4, Cc6, Dh5, Cf6, D×f7. Le plateau tourne vers le joueur au trait à chaque coup. À la fin : « Échec et mat — Les Blancs gagnent », plus aucune pièce sélectionnable.
+6. **Sélection** : cliquer une pièce → disques (cases libres) et anneaux (prises). Cliquer une autre de ses pièces change la sélection ; cliquer une case illégale annule.
+7. **Échec** : après une mise en échec, anneau rouge sous le roi et « Échec ! » dans le bandeau ; un coup qui laisserait le roi en échec n'est pas proposé.
+8. **Prise en passant** : e4, a6, e5, d5 → e5×d6 est proposé (anneau). Refaire en jouant un autre coup d'abord : il n'est plus proposé.
+9. **Promotions** : position « Promotions » ci-dessus. c7 → c8 ouvre le dialogue (Dame cochée par défaut, confirmation obligatoire ; « Annuler » ne joue rien). Tester les quatre pièces (Annuler le coup entre chaque essai), puis la promotion noire f2 → f1.
+10. **Pat, 50 coups, matériel insuffisant, roque interdit** : positions du tableau ci-dessus.
+11. **Historique et PGN** : l'historique affiche la notation ; « Copier le PGN » puis coller le texte dans un lecteur PGN (ou vérifier qu'il est conforme) ; le test unitaire `l’export est relisible par chess.js` le garantit.
+12. **Abandon** : « Abandonner » → confirmation → l'autre camp gagne.
+13. **Nulle par accord** : « Proposer nulle » → refuser (la partie continue), puis accepter (partie nulle).
+14. **Revoir / annuler** : « Revoir le dernier coup » rejoue l'animation ; « Annuler le coup » revient en arrière.
+15. **Caméra** : pendant la partie, un glisser sur le plateau ne fait pas tourner la vue. « Bouger la vue » : glisser fait tourner (jamais sous le plateau), molette / pincement zoome, les taps ne sélectionnent plus. « Recadrer » ramène la vue et rend le tap à la sélection.
+16. **Sauvegarde** : jouer deux coups, « Accueil » → confirmation → le hub propose « Reprendre la partie » → la position et le trait sont restaurés. « Nouvelle partie » demande confirmation et efface la sauvegarde.
+17. **Mobile (360 px de large)** : plateau entier visible, commandes sous le plateau, aucune commande principale masquée ; un double-tap sur le plateau ne zoome pas la page.
+18. **Erreur WebGL** : désactiver WebGL (Firefox : `webgl.disabled` dans `about:config`) puis ouvrir `/chess` et commencer → message « La 3D n’a pas pu démarrer » et bouton de retour, sans écran blanc.
+
+## Critères de l'étape A
+
+| Critère                                                     | Vérification                                    |
+| ----------------------------------------------------------- | ----------------------------------------------- |
+| Install + dev lancent le front                              | `npm install && npm run dev`                    |
+| `test` et `typecheck` passent                               | 43 tests (33 règles + 10 sélection/notation)    |
+| GPL-3.0, `COPYING.txt`, notices                             | voir « Licence »                                |
+| Aucun secret ni donnée personnelle                          | dépôt sans clé, sans `.env`, pseudos génériques |
+| Hub Échecs / Ludo, routes `/`, `/chess`, `/ludo` sans 404   | étapes 2 à 4 du script                          |
+| Pas de `ludo-core`, `apps/server`, `protocol`               | arborescence                                    |
+| Jouable à 360 px                                            | étape 17                                        |
+| Mat → `checkmate`, message, plus de coup                    | test unitaire + étape 5                         |
+| Coups légaux seulement (échec, roque, en passant)           | tests unitaires + étapes 6 à 8, 10              |
+| Promotion : 4 choix, Blancs et Noirs                        | tests unitaires + étape 9                       |
+| Pat et nulles automatiques via chess.js, FEN documentées    | tests unitaires + tableau ci-dessus             |
+| Historique, PGN copiable et relisible                       | test unitaire + étape 11                        |
+| Abandon                                                     | test unitaire + étape 12                        |
+| Tap = sélection, pas de zoom double-tap, caméra verrouillée | `touch-action: none` sur le canvas + étape 15   |
+
+## Licence
+
+Ce projet est distribué sous **GNU General Public License v3.0** (`GPL-3.0-only`). Le texte
+complet est dans [`COPYING.txt`](COPYING.txt). Le code source correspondant de l'application est
+ce dépôt.
+
+Bibliothèques tierces embarquées dans le build, dont les notices d'origine sont conservées
+(copiées dans `dist/licenses/` à chaque build) :
+
+| Bibliothèque | Version | Licence      |
+| ------------ | ------- | ------------ |
+| chess.js     | 1.4.0   | BSD-2-Clause |
+| three        | 0.187.0 | MIT          |
+
+Ces licences sont compatibles avec un dépôt GPL-3.0. Aucun asset tiers (modèle, texture, son)
+n'est inclus : pièces et échiquier sont générés par le code.
+
+### Stockfish (étape B, pas encore intégré)
+
+Le mode solo utilisera le paquet npm **`stockfish@19.0.1`** (stockfish.js, port WebAssembly de
+Stockfish 19, GPL-3.0), variante **`stockfish-19-lite-single`** (`.js` + `.wasm`, ≈ 1,8 Mo) :
+chargement rapide, aucun en-tête COOP/COEP ni `SharedArrayBuffer` requis, donc compatible avec un
+hébergement statique simple et Safari. Le moteur tournera dans un Web Worker (UCI par
+`postMessage`) pour ne jamais bloquer le rendu. Code source correspondant :
+https://github.com/nmrugg/stockfish.js/tree/v19.0.1 — c'est cette licence GPL-3.0 qui impose
+celle du dépôt.
+
+## Hors périmètre
+
+Comptes, authentification, paiements, publicité, réseaux sociaux ; variantes d'échecs et de Ludo
+non décrites ; chat vocal, tournois, classement persistant, matchmaking ; moteur physique ;
+backend lourd ; déploiement public en WSS.
+
+## MVP et phase 2
+
+- **MVP** : A (fondations + échecs hotseat) → B (Stockfish) → C (Ludo local) → D (animations, transitions, polish responsive). Chaque étape attend la validation du relecteur.
+- **Phase 2** : E (multijoueur WebSocket en LAN, docker-compose) → F (reprise formalisée, accessibilité, performance, PWA optionnelle).
