@@ -35,7 +35,13 @@ import {
 } from '@jeux/ludo-core';
 import { attachRenderer, getRenderer } from '../scene/renderer';
 import { TweenRunner, easeOutCubic } from '../scene/tween';
-import { LUDO_COLORS, drawDieFace, drawLudoBoard, drawTokenLabel } from './board-texture';
+import {
+  LUDO_COLORS,
+  LUDO_COLORS_ACTIVE,
+  drawDieFace,
+  drawLudoBoard,
+  drawTokenLabel,
+} from './board-texture';
 import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
 
 /**
@@ -89,6 +95,12 @@ export class LudoView {
   private readonly owned: { dispose(): void }[] = [];
   private readonly die: Mesh;
   private readonly dieShadow: Mesh;
+  private readonly present: readonly LudoColor[];
+  private readonly boardCanvas = document.createElement('canvas');
+  private readonly boardTexture: CanvasTexture;
+  private readonly tokenMaterials = new Map<LudoColor, MeshStandardMaterial>();
+  /** Joueur mis en avant (couleur intense) ; undefined = pas encore appliqué. */
+  private active: LudoColor | null | undefined = undefined;
   private readonly detach: () => void;
   private readonly canvas: HTMLCanvasElement;
   private readonly markerGeo: BufferGeometry;
@@ -122,9 +134,11 @@ export class LudoView {
     this.scene.add(key);
 
     // Plateau : plan texturé posé sur un socle.
-    const boardCanvas = document.createElement('canvas');
+    this.present = options.present;
+    const boardCanvas = this.boardCanvas;
     drawLudoBoard(boardCanvas, options.present);
     const boardTex = this.texture(boardCanvas);
+    this.boardTexture = boardTex;
     boardTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const topGeo = new PlaneGeometry(GRID, GRID).rotateX(-Math.PI / 2);
     const topMat = new MeshStandardMaterial({ map: boardTex, roughness: 0.8 });
@@ -152,6 +166,7 @@ export class LudoView {
     this.owned.push(bodyGeo, labelGeo);
     for (const color of options.present) {
       const bodyMat = new MeshStandardMaterial({ color: LUDO_COLORS[color], roughness: 0.45 });
+      this.tokenMaterials.set(color, bodyMat);
       const labelCanvas = document.createElement('canvas');
       drawTokenLabel(labelCanvas, color);
       const labelMat = new MeshBasicMaterial({ map: this.texture(labelCanvas) });
@@ -252,6 +267,25 @@ export class LudoView {
       ring.position.set(t.group.position.x, 0.012, t.group.position.z);
       ring.renderOrder = 1;
       this.markers.add(ring);
+    }
+    this.dirty = true;
+  }
+
+  /**
+   * Met en avant le joueur qui a la main : sa couleur devient intense et lumineuse sur le
+   * plateau, avec un contour brillant autour de son écurie, et ses pions s'illuminent.
+   * Les autres couleurs sont atténuées. Null : couleurs normales.
+   */
+  setActivePlayer(color: LudoColor | null): void {
+    if (color === this.active) return;
+    this.active = color;
+    drawLudoBoard(this.boardCanvas, this.present, color);
+    this.boardTexture.needsUpdate = true;
+    for (const [c, mat] of this.tokenMaterials) {
+      const on = c === color;
+      mat.color.set(on ? LUDO_COLORS_ACTIVE[c] : LUDO_COLORS[c]);
+      mat.emissive.set(on ? LUDO_COLORS_ACTIVE[c] : '#000000');
+      mat.emissiveIntensity = on ? 0.45 : 0;
     }
     this.dirty = true;
   }

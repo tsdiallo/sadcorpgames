@@ -226,6 +226,13 @@ Plateau en croix de 15 × 15 cases (`apps/web/src/ludo/layout.ts`, testé) :
 - **Cases sûres** : des étoiles marquent les cases 8, 21, 34 et 47 ; les départs sont colorés et
   étoilés.
 - **Couleurs absentes** : leur quartier est grisé et n'a pas de pions.
+- **Joueur qui a la main** : il est mis en avant, sa couleur devenant intense et lumineuse sur tout
+  le plateau (écurie, départ, couloir, triangle).
+  - Un contour lumineux entoure son écurie, ses pions s'illuminent, et le bandeau ainsi que sa
+    ligne dans le panneau prennent sa couleur.
+  - Les autres couleurs sont atténuées mais restent distinctes, et la lettre des pions reste le
+    second repère.
+  - À la fin de la partie, c'est le gagnant qui est mis en avant.
 - **Angles intérieurs** : le parcours y passe en diagonale, comme sur un plateau classique.
 
 La vue 3D consomme `events[]` puis recale l'état sur ludo-core. Pendant ces animations, qui sont

@@ -9,6 +9,22 @@ export const LUDO_COLORS: Readonly<Record<LudoColor, string>> = {
   blue: '#2f6bd3',
 };
 
+/** Version intense et lumineuse, pour le joueur qui a la main. */
+export const LUDO_COLORS_ACTIVE: Readonly<Record<LudoColor, string>> = {
+  red: '#f0261b',
+  green: '#00b956',
+  yellow: '#ffc400',
+  blue: '#1a63ff',
+};
+
+/** Version atténuée, pour les joueurs qui attendent leur tour (reste lisible et distincte). */
+export const LUDO_COLORS_IDLE: Readonly<Record<LudoColor, string>> = {
+  red: '#c98a80',
+  green: '#86ad93',
+  yellow: '#d8c48c',
+  blue: '#8ea2c9',
+};
+
 const PAPER = '#f4efe4';
 const LINE = '#4b4237';
 const ABSENT = '#9c968b';
@@ -17,15 +33,26 @@ const ABSENT = '#9c968b';
  * Dessine le plateau en croix dans un canvas utilisé comme texture :
  * écuries colorées, anneau, cases de départ colorées, étoiles sur les cases sûres (8, 21, 34, 47),
  * couloirs colorés, triangles d'arrivée. Les couleurs absentes sont grisées.
+ *
+ * `active` : joueur qui a la main. Sa couleur est intense et lumineuse, avec un contour qui brille
+ * autour de son écurie ; celles des autres joueurs sont atténuées. Null : couleurs normales.
  */
-export function drawLudoBoard(canvas: HTMLCanvasElement, present: readonly LudoColor[]): void {
+export function drawLudoBoard(
+  canvas: HTMLCanvasElement,
+  present: readonly LudoColor[],
+  active: LudoColor | null = null,
+): void {
   const size = 1024;
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const u = size / GRID;
-  const colorOf = (c: LudoColor): string => (present.includes(c) ? LUDO_COLORS[c] : ABSENT);
+  const colorOf = (c: LudoColor): string => {
+    if (!present.includes(c)) return ABSENT;
+    if (active === null) return LUDO_COLORS[c];
+    return c === active ? LUDO_COLORS_ACTIVE[c] : LUDO_COLORS_IDLE[c];
+  };
 
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, size, size);
@@ -58,6 +85,19 @@ export function drawLudoBoard(canvas: HTMLCanvasElement, present: readonly LudoC
     ctx.globalAlpha = 0.5;
     ctx.fillText(COLOR_LETTERS[c], (ox + 3) * u, (oy + 3) * u);
     ctx.globalAlpha = 1;
+  }
+
+  // Contour lumineux autour de l'écurie du joueur qui a la main.
+  if (active && present.includes(active)) {
+    const [ox, oy] = YARD_ORIGIN[active];
+    ctx.save();
+    ctx.shadowColor = LUDO_COLORS_ACTIVE[active];
+    ctx.shadowBlur = u * 0.9;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = u * 0.16;
+    roundRect(ctx, (ox + 0.75) * u, (oy + 0.75) * u, 4.5 * u, 4.5 * u, u * 0.4);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Anneau.

@@ -23,7 +23,7 @@ import { RendererUnavailableError } from '../scene/renderer';
 import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
-import { LUDO_COLORS } from './board-texture';
+import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
 import { describeEvent } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
 import { LudoView } from './view3d';
@@ -353,12 +353,17 @@ function gameScreen(
     const current = g.currentPlayer;
     const player = playerOf(g, current);
     const over = g.phase === 'game-over';
+    // Le joueur qui a la main (ou le gagnant) ressort : couleurs intenses, les autres atténuées.
+    const highlighted = over ? g.winner : current;
+    view.setActivePlayer(highlighted);
+    turnPill.style.setProperty('--player', LUDO_COLORS_ACTIVE[highlighted ?? current]);
+    turnPill.classList.add('player-pill');
 
     replace(
       turnPill,
       h('span', {
         class: 'chip',
-        style: `background:${LUDO_COLORS[current]}`,
+        style: `background:${LUDO_COLORS_ACTIVE[current]}`,
         'aria-hidden': 'true',
       }),
       over
@@ -431,12 +436,16 @@ function gameScreen(
       ...g.players.map((p) =>
         h(
           'li',
-          {},
+          {
+            class: p.color === highlighted ? 'is-active' : '',
+            style: `--player:${LUDO_COLORS_ACTIVE[p.color]}`,
+            'aria-current': p.color === highlighted && !over ? 'true' : undefined,
+          },
           h(
             'span',
             {
               class: 'token-chip',
-              style: `background:${LUDO_COLORS[p.color]}`,
+              style: `background:${p.color === highlighted ? LUDO_COLORS_ACTIVE[p.color] : LUDO_COLORS[p.color]}`,
               'aria-hidden': 'true',
             },
             COLOR_LETTERS[p.color],

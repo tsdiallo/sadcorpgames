@@ -747,3 +747,32 @@ dialog .btn-row {
   gap: 4px;
   justify-items: start;
 }
+
+/* Joueur qui a la main : sa couleur ressort dans le bandeau et la liste des joueurs. */
+.turn-pill.player-pill {
+  border-color: var(--player);
+  box-shadow:
+    0 0 0 1px var(--player),
+    0 0 18px -2px var(--player);
+}
+
+.turn-pill.player-pill .chip {
+  border-color: #fff;
+  box-shadow: 0 0 10px var(--player);
+}
+
+.scores li {
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+
+.scores li.is-active {
+  border-color: var(--player);
+  background: color-mix(in srgb, var(--player) 18%, transparent);
+  font-weight: 700;
+}
+
+.scores li.is-active .token-chip {
+  box-shadow: 0 0 10px var(--player);
+}
