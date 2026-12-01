@@ -1,26 +1,19 @@
 import {
   BoxGeometry,
   CircleGeometry,
-  Color as ThreeColor,
   DirectionalLight,
   Group,
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  PerspectiveCamera,
   PlaneGeometry,
-  Raycaster,
   RingGeometry,
-  Scene,
-  Spherical,
-  Vector2,
   Vector3,
   type BufferGeometry,
   type CanvasTexture,
   type Material,
 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   piecesOnBoard,
   type ChessGameState,
@@ -29,8 +22,9 @@ import {
   type PieceType,
   type Square,
 } from '@jeux/chess-core';
-import { attachRenderer, getRenderer } from '../scene/renderer';
-import { TweenRunner, delay, easeOutCubic } from '../scene/tween';
+import { BoardStage } from '../scene/board-stage';
+import { getRenderer } from '../scene/renderer';
+import { delay, easeOutCubic } from '../scene/tween';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
 import { createPieceGeometries } from './pieces';
 
@@ -61,7 +55,6 @@ const DEFAULT_PHI = 0.74; // angle depuis la verticale (~42°)
 const MOVE_MS = 300;
 const CAPTURE_MS = 320;
 const TURN_MS = 650;
-const CLICK_SLOP_PX = 10;
 
 interface PieceData {
   square: Square;
@@ -73,10 +66,7 @@ export class ChessView {
   /** Clic / tap sur une case (null : en dehors de l'échiquier). */
   onSquareClick: (square: Square | null) => void = () => {};
 
-  private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(38, 1, 0.1, 100);
-  private readonly tweens = new TweenRunner();
-  private readonly raycaster = new Raycaster();
+  private readonly stage: BoardStage;
   private readonly piecesGroup = new Group();
   private readonly markersGroup = new Group();
   private readonly pieces = new Map<Square, Mesh>();
@@ -88,39 +78,34 @@ export class ChessView {
   private readonly boardTop: Mesh;
   private readonly markerGeo: Record<'square' | 'dot' | 'ring' | 'checkRing', BufferGeometry>;
   private readonly markerMat: Record<'selected' | 'last' | 'target' | 'check', MeshBasicMaterial>;
-  private readonly detach: () => void;
-  private readonly canvas: HTMLCanvasElement;
 
-  private controls: OrbitControls | null = null;
   private queue: Promise<void> = Promise.resolve();
   private rendered: ChessGameState | null = null;
   private orientation: Color;
   private showCoordinates: boolean;
-  private reducedMotion: boolean;
-  private theta = 0;
-  private radius = 14;
-  private phi = DEFAULT_PHI;
-  private dirty = true;
   private disposed = false;
-  private pointerStart: { x: number; y: number; id: number } | null = null;
 
   constructor(container: HTMLElement, options: ChessViewOptions) {
     this.orientation = options.orientation;
     this.showCoordinates = options.showCoordinates;
-    this.reducedMotion = options.reducedMotion;
-    this.theta = thetaFor(this.orientation);
-
-    const renderer = getRenderer(); // peut lever RendererUnavailableError
-    this.canvas = renderer.domElement;
-    this.scene.background = new ThreeColor('#121419');
+    // Peut lever RendererUnavailableError (WebGL indisponible).
+    this.stage = new BoardStage(container, {
+      boardRadius: 5.3,
+      phi: DEFAULT_PHI,
+      theta: thetaFor(this.orientation),
+      target: new Vector3(0, -0.4, 0),
+      reducedMotion: options.reducedMotion,
+    });
+    this.stage.onTap = (x, y) => this.onSquareClick(this.pick(x, y));
+    const renderer = getRenderer();
 
     // Lumières : pas d'ombres portées au MVP (perf mobile).
-    this.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5));
+    this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5));
     const key = new DirectionalLight(0xffffff, 2.2);
     key.position.set(5, 12, 7);
     const fill = new DirectionalLight(0x9fb4ff, 0.5);
     fill.position.set(-6, 6, -6);
-    this.scene.add(key, fill);
+    this.stage.scene.add(key, fill);
 
     // Échiquier : socle + plateau texturé.
     drawBoard(this.boardCanvas, {
@@ -134,7 +119,7 @@ export class ChessView {
     this.boardTop = new Mesh(topGeo, topMat);
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.195, 0);
     const baseMat = new MeshStandardMaterial({ color: 0x2e2119, roughness: 0.8 });
-    this.scene.add(new Mesh(baseGeo, baseMat), this.boardTop);
+    this.stage.scene.add(new Mesh(baseGeo, baseMat), this.boardTop);
     this.owned.push(topGeo, topMat, baseGeo, baseMat, this.boardTexture);
 
     // Pièces.
@@ -162,13 +147,17 @@ export class ChessView {
     };
     this.owned.push(...Object.values(this.markerGeo), ...Object.values(this.markerMat));
 
-    this.scene.add(this.piecesGroup, this.markersGroup);
+    this.stage.scene.add(this.piecesGroup, this.markersGroup);
+  }
 
-    this.detach = attachRenderer(container, (w, hgt) => this.resize(w, hgt));
-    this.canvas.addEventListener('pointerdown', this.onPointerDown);
-    this.canvas.addEventListener('pointerup', this.onPointerUp);
-    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
-    renderer.setAnimationLoop(() => this.frame());
+  /** Transition d'entrée de phase (travelling + fondu). */
+  intro(): Promise<void> {
+    return this.stage.intro();
+  }
+
+  /** Transition de sortie de phase (le plateau s'éloigne et s'efface). */
+  outro(): Promise<void> {
+    return this.stage.outro();
   }
 
   // -------------------------------------------------------------------------
@@ -197,7 +186,7 @@ export class ChessView {
     const before = state.moves.at(-2)?.fenAfter ?? state.initialFen;
     this.enqueue(async () => {
       this.sync(before);
-      await delay(this.reducedMotion ? 0 : 200);
+      await delay(this.stage.reducedMotion ? 0 : 200);
       await this.animateMove(move);
     });
   }
@@ -225,7 +214,7 @@ export class ChessView {
         0.01,
       );
     }
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   /** Oriente la vue vers un camp (rotation animée, sauf « réduire les animations »). */
@@ -233,16 +222,8 @@ export class ChessView {
     if (color === this.orientation) return;
     this.orientation = color;
     this.redrawBoard();
-    if (this.controls) return; // vue libre : on appliquera l'orientation au recadrage
-    const from = this.theta;
-    let to = thetaFor(color);
-    // Toujours tourner dans le même sens, par le plus court chemin.
-    if (to - from > Math.PI) to -= Math.PI * 2;
-    if (from - to > Math.PI) to += Math.PI * 2;
-    void this.tweens.run(animate && !this.reducedMotion ? TURN_MS : 0, (k) => {
-      this.theta = from + (to - from) * k;
-      this.placeCamera();
-    });
+    // En vue libre, l'orientation est mémorisée et appliquée au recadrage.
+    void this.stage.setTheta(thetaFor(color), animate ? TURN_MS : 0);
   }
 
   setCoordinatesVisible(visible: boolean): void {
@@ -255,100 +236,19 @@ export class ChessView {
    * un tap ne sélectionne rien. `false` recadre la vue par défaut et rend le tap à la sélection.
    */
   setFreeCamera(enabled: boolean): void {
-    if (enabled === (this.controls !== null)) return;
-    if (enabled) {
-      const c = new OrbitControls(this.camera, this.canvas);
-      c.target.set(0, 0, 0);
-      c.enablePan = false;
-      c.minDistance = this.radius * 0.55;
-      c.maxDistance = this.radius * 1.5;
-      c.minPolarAngle = 0.12;
-      c.maxPolarAngle = 1.2; // jamais sous le plateau
-      c.addEventListener('change', this.markDirty);
-      this.controls = c;
-      return;
-    }
-    const c = this.controls;
-    if (!c) return;
-    c.removeEventListener('change', this.markDirty);
-    c.dispose();
-    this.controls = null;
-    // Retour animé à la pose par défaut.
-    const s = new Spherical().setFromVector3(this.camera.position);
-    const start = { r: s.radius, phi: s.phi, theta: s.theta };
-    let target = thetaFor(this.orientation);
-    while (target - start.theta > Math.PI) target -= Math.PI * 2;
-    while (start.theta - target > Math.PI) target += Math.PI * 2;
-    const end = { r: this.fitRadius(), phi: DEFAULT_PHI, theta: target };
-    void this.tweens.run(this.reducedMotion ? 0 : 450, (k) => {
-      this.radius = start.r + (end.r - start.r) * k;
-      this.phi = start.phi + (end.phi - start.phi) * k;
-      this.theta = start.theta + (end.theta - start.theta) * k;
-      this.placeCamera();
-    });
+    this.stage.setFreeCamera(enabled);
   }
 
   setReducedMotion(reduced: boolean): void {
-    this.reducedMotion = reduced;
+    this.stage.reducedMotion = reduced;
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.tweens.finishAll();
-    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
-    this.canvas.removeEventListener('pointerup', this.onPointerUp);
-    this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
-    this.controls?.dispose();
-    this.controls = null;
-    this.detach();
-    this.scene.clear();
+    this.stage.dispose();
     for (const o of this.owned) o.dispose();
     this.pieces.clear();
-  }
-
-  // -------------------------------------------------------------------------
-  // Boucle de rendu (à la demande : on ne redessine que si quelque chose a changé)
-
-  private frame(): void {
-    if (this.disposed) return;
-    const animating = this.tweens.active;
-    this.tweens.update(performance.now());
-    if (animating || this.dirty) {
-      getRenderer().render(this.scene, this.camera);
-      this.dirty = false;
-    }
-  }
-
-  private readonly markDirty = (): void => {
-    this.dirty = true;
-  };
-
-  private resize(width: number, height: number): void {
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    if (!this.controls) {
-      this.radius = this.fitRadius();
-      this.placeCamera();
-    }
-    this.dirty = true;
-    // Rendu immédiat pour éviter une image étirée pendant le redimensionnement.
-    this.frame();
-  }
-
-  /** Distance caméra pour que l'échiquier tienne dans le cadre, quel que soit le format. */
-  private fitRadius(): number {
-    const vfov = (this.camera.fov * Math.PI) / 180;
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
-    const boardRadius = 5.3;
-    return boardRadius / Math.sin(Math.min(vfov, hfov) / 2);
-  }
-
-  private placeCamera(): void {
-    const pos = new Vector3().setFromSphericalCoords(this.radius, this.phi, this.theta);
-    this.camera.position.copy(pos);
-    this.camera.lookAt(0, -0.4, 0);
-    this.dirty = true;
   }
 
   private redrawBoard(): void {
@@ -357,7 +257,7 @@ export class ChessView {
       viewFrom: this.orientation,
     });
     this.boardTexture.needsUpdate = true;
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   // -------------------------------------------------------------------------
@@ -406,7 +306,7 @@ export class ChessView {
         this.pieces.set(square, this.createPiece(p.type, p.color, square));
       }
     }
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   private async animateMove(move: MoveRecord): Promise<void> {
@@ -432,7 +332,9 @@ export class ChessView {
       }
     }
     if (captured) {
-      jobs.push(delay(this.reducedMotion ? 0 : MOVE_MS * 0.5).then(() => this.vanish(captured)));
+      jobs.push(
+        delay(this.stage.reducedMotion ? 0 : MOVE_MS * 0.5).then(() => this.vanish(captured)),
+      );
     }
     await Promise.all(jobs);
     this.pieces.set(move.to, mover);
@@ -444,11 +346,11 @@ export class ChessView {
       this.pieces.delete(move.to);
       const promoted = this.createPiece(move.promotion, move.color, move.to);
       this.pieces.set(move.to, promoted);
-      await this.tweens.run(
-        this.reducedMotion ? 0 : 220,
+      await this.stage.tweens.run(
+        this.stage.reducedMotion ? 0 : 220,
         (k) => {
           promoted.scale.setScalar(0.4 + 0.6 * k);
-          this.dirty = true;
+          this.stage.markDirty();
         },
         easeOutCubic,
       );
@@ -460,7 +362,7 @@ export class ChessView {
   private slide(mesh: Mesh, from: Square, to: Square, lift: number): Promise<void> {
     const a = squareToWorld(from);
     const b = squareToWorld(to);
-    return this.tweens.run(this.reducedMotion ? 0 : MOVE_MS, (k) => {
+    return this.stage.tweens.run(this.stage.reducedMotion ? 0 : MOVE_MS, (k) => {
       mesh.position.set(a.x + (b.x - a.x) * k, Math.sin(Math.PI * k) * lift, a.z + (b.z - a.z) * k);
     });
   }
@@ -471,46 +373,23 @@ export class ChessView {
     const fading = original.clone();
     fading.transparent = true;
     mesh.material = fading;
-    await this.tweens.run(this.reducedMotion ? 0 : CAPTURE_MS, (k) => {
+    await this.stage.tweens.run(this.stage.reducedMotion ? 0 : CAPTURE_MS, (k) => {
       fading.opacity = 1 - k;
       mesh.scale.setScalar(1 - 0.6 * k);
       mesh.position.y = 0.5 * k;
     });
     this.piecesGroup.remove(mesh);
     fading.dispose();
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   // -------------------------------------------------------------------------
-  // Entrées : un tap / clic court sélectionne ; un glissement est ignoré.
-
-  private readonly onPointerDown = (ev: PointerEvent): void => {
-    if (!ev.isPrimary) return;
-    this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-  };
-
-  private readonly onPointerCancel = (): void => {
-    this.pointerStart = null;
-  };
-
-  private readonly onPointerUp = (ev: PointerEvent): void => {
-    const start = this.pointerStart;
-    this.pointerStart = null;
-    if (!start || start.id !== ev.pointerId || this.controls) return;
-    if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) return;
-    this.onSquareClick(this.pick(ev.clientX, ev.clientY));
-  };
+  // Entrées : le stage détecte les taps (un glissement est ignoré) ; on les traduit en case.
 
   private pick(clientX: number, clientY: number): Square | null {
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new Vector2(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const pieceHit = this.raycaster.intersectObjects([...this.pieces.values()], false)[0];
+    const pieceHit = this.stage.raycast(clientX, clientY, [...this.pieces.values()]);
     if (pieceHit) return (pieceHit.object.userData as PieceData).square;
-    const boardHit = this.raycaster.intersectObject(this.boardTop, false)[0];
+    const boardHit = this.stage.raycast(clientX, clientY, [this.boardTop]);
     return boardHit ? worldToSquare(boardHit.point.x, boardHit.point.z) : null;
   }
 }

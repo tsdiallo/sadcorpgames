@@ -2,6 +2,11 @@ import './styles/main.css';
 import { hubScreen } from './hub/hub';
 import { notFoundScreen } from './hub/not-found';
 import { Router } from './router';
+import { initDebugOverlay } from './scene/debug';
+import { initTheme } from './ui/theme';
+
+initTheme();
+void initDebugOverlay();
 
 const root = document.getElementById('main');
 if (!root) throw new Error('Élément #main introuvable');

@@ -1,9 +1,26 @@
 import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
+import { getTheme, toggleTheme } from '../ui/theme';
 
 /** Écran d'accueil : choix du jeu, reprise de partie, mentions de licence. */
 export const hubScreen: ScreenFactory = (root) => {
+  // Bascule de thème clair / sombre (sombre par défaut, choix mémorisé).
+  const themeButton = h('button', { class: 'btn', type: 'button' });
+  const syncThemeButton = (): void => {
+    const dark = getTheme() === 'dark';
+    themeButton.textContent = dark ? '☀ Thème clair' : '☾ Thème sombre';
+    themeButton.setAttribute(
+      'aria-label',
+      dark ? 'Passer au thème clair' : 'Passer au thème sombre',
+    );
+  };
+  themeButton.addEventListener('click', () => {
+    toggleTheme();
+    syncThemeButton();
+  });
+  syncThemeButton();
+
   const resumeBox = (text: string, href: string): HTMLElement =>
     h(
       'section',
@@ -31,8 +48,13 @@ export const hubScreen: ScreenFactory = (root) => {
       h(
         'header',
         { class: 'hub-header' },
-        h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
-        h('p', {}, 'Choisis ton jeu. Tout se passe dans ton navigateur, sans compte.'),
+        h(
+          'div',
+          {},
+          h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
+          h('p', {}, 'Choisis ton jeu. Tout se passe dans ton navigateur, sans compte.'),
+        ),
+        themeButton,
       ),
       resume,
       h(

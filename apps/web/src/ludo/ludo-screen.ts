@@ -57,6 +57,7 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
   return {
     unmount: () => active?.unmount(),
     canLeave: () => active?.canLeave?.() ?? Promise.resolve(true),
+    leave: () => active?.leave?.() ?? Promise.resolve(),
   };
 };
 
@@ -282,17 +283,20 @@ function gameScreen(
   const side = h(
     'aside',
     { class: 'side', 'aria-label': 'Commandes de la partie' },
-    h(
-      'div',
-      { class: 'side-header' },
-      h('h1', {}, `Ludo — ${initial.playerCount} joueurs`),
-      btnHome,
-    ),
+    h('div', { class: 'side-header' }, h('h1', {}, `Ludo — ${initial.playerCount} joueurs`)),
     handoff,
     resultBox,
-    h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, btnRoll, dieInfo)),
+    h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, dieInfo)),
     moveList,
-    h('div', { class: 'btn-row' }, btnView, btnNew),
+    // Actions essentielles : en haut du panneau sur bureau, épinglées en bas (zone du pouce) sur mobile.
+    h(
+      'div',
+      { class: 'action-bar action-bar-3', role: 'toolbar', 'aria-label': 'Actions principales' },
+      btnRoll,
+      btnView,
+      btnHome,
+    ),
+    h('div', { class: 'btn-row' }, btnNew),
     h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
     h('details', { open: true }, h('summary', {}, 'Historique'), history),
   );
@@ -581,7 +585,11 @@ function gameScreen(
   saveLudoGame(initial);
   step();
 
+  // Transition d'entrée : le plateau arrive en travelling avec un fondu.
+  void view.intro();
+
   return {
+    leave: () => view.outro(),
     async canLeave() {
       if (game().phase === 'game-over') return true;
       busy = true;

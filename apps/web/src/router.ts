@@ -19,6 +19,8 @@ export interface Screen {
   unmount(): void;
   /** Appelé avant de quitter l'écran via la navigation interne ; false pour rester. */
   canLeave?(): Promise<boolean>;
+  /** Transition de sortie (le plateau 3D s'éloigne), jouée pendant le fondu de la page. */
+  leave?(): Promise<void>;
 }
 
 export type ScreenFactory = (root: HTMLElement, ctx: ScreenContext) => Screen;
@@ -29,11 +31,17 @@ export interface Route {
   load: () => Promise<ScreenFactory>;
 }
 
-const FADE_MS = 220;
+/**
+ * Fondu de la page entre deux écrans (400–800 ms au total avec la transition 3D de sortie,
+ * section 3.3). Une navigation demandée pendant une transition est gardée et jouée ensuite.
+ */
+const FADE_MS = 420;
 
 export class Router {
   private current: Screen | null = null;
   private navigating = false;
+  /** Navigation demandée pendant une transition : jouée dès la fin de celle-ci. */
+  private pending: { path: string | null } | null = null;
   private readonly root: HTMLElement;
 
   constructor(
@@ -42,7 +50,10 @@ export class Router {
     private readonly notFound: ScreenFactory,
   ) {
     this.root = root;
-    window.addEventListener('popstate', () => void this.render());
+    window.addEventListener('popstate', () => {
+      if (this.navigating) this.pending = { path: null };
+      else void this.render();
+    });
     document.addEventListener('click', (ev) => this.onLinkClick(ev));
   }
 
@@ -51,7 +62,10 @@ export class Router {
   }
 
   async navigate(path: string): Promise<void> {
-    if (this.navigating) return;
+    if (this.navigating) {
+      this.pending = { path };
+      return;
+    }
     if (this.current?.canLeave && !(await this.current.canLeave())) return;
     if (path !== location.pathname + location.search) history.pushState(null, '', path);
     await this.render();
@@ -70,7 +84,10 @@ export class Router {
     try {
       if (!initial) {
         this.root.classList.add('is-leaving');
-        await wait(reducedMotion() ? 0 : FADE_MS);
+        await Promise.all([
+          this.current?.leave?.() ?? Promise.resolve(),
+          wait(reducedMotion() ? 0 : FADE_MS),
+        ]);
       }
       closeAllDialogs();
       this.current?.unmount();
@@ -114,6 +131,10 @@ export class Router {
       this.navigating = false;
       if (!initial) this.root.focus({ preventScroll: true });
     }
+    const next = this.pending;
+    this.pending = null;
+    if (next?.path) void this.navigate(next.path);
+    else if (next) void this.render();
   }
 }
 

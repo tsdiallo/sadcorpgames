@@ -2,7 +2,6 @@ import {
   BoxGeometry,
   CanvasTexture,
   CircleGeometry,
-  Color as ThreeColor,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -11,20 +10,15 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
-  Raycaster,
   RingGeometry,
   SRGBColorSpace,
-  Scene,
-  Spherical,
   Vector2,
   Vector3,
   type BufferGeometry,
   type Material,
 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   COLORS,
   type LudoColor,
@@ -33,8 +27,9 @@ import {
   type TokenPosition,
   type TokenRef,
 } from '@jeux/ludo-core';
-import { attachRenderer, getRenderer } from '../scene/renderer';
-import { TweenRunner, easeOutCubic } from '../scene/tween';
+import { BoardStage } from '../scene/board-stage';
+import { getRenderer } from '../scene/renderer';
+import { easeOutCubic } from '../scene/tween';
 import {
   LUDO_COLORS,
   LUDO_COLORS_ACTIVE,
@@ -50,8 +45,8 @@ import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
  * puis recale tous les pions sur l'état. L'animation est un état d'UI (`busy`), jamais une phase
  * du moteur de règles.
  *
- * Étape C : animations courtes (le dé tourne puis montre la valeur tirée ; un pion saute de sa
- * case de départ à sa case d'arrivée). Le déplacement case par case est l'objet de l'étape D.
+ * Un pion avance case par case le long du chemin fourni par l'événement `move` (on peut compter
+ * les cases) ; un pion pris s'élève, s'efface puis réapparaît dans son écurie.
  */
 
 export interface LudoViewOptions {
@@ -70,7 +65,9 @@ const DEFAULT_PHI = 0.62;
 const DIE_SIZE = 0.8;
 /** Durée d'un lancer (vol, trois rebonds, arrêt). Animation fonctionnelle : elle révèle le résultat. */
 const DIE_ROLL_MS = 1050;
-const CLICK_SLOP_PX = 10;
+/** Durée d'un pas d'une case (section 3.2.3 : 150 à 250 ms par case). */
+const STEP_MS = 190;
+const STEP_LIFT = 0.35;
 
 /** Faces du dé dans l'ordre des matériaux de BoxGeometry : +x, -x, +y, -y, +z, -z. */
 const DIE_FACES: readonly { value: number; normal: Vector3 }[] = [
@@ -86,10 +83,7 @@ export class LudoView {
   onTokenClick: (ref: TokenRef) => void = () => {};
   onDieClick: () => void = () => {};
 
-  private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(38, 1, 0.1, 200);
-  private readonly tweens = new TweenRunner();
-  private readonly raycaster = new Raycaster();
+  private readonly stage: BoardStage;
   private readonly tokens = new Map<string, TokenMesh>();
   private readonly markers = new Group();
   private readonly owned: { dispose(): void }[] = [];
@@ -101,37 +95,33 @@ export class LudoView {
   private readonly tokenMaterials = new Map<LudoColor, MeshStandardMaterial>();
   /** Joueur mis en avant (couleur intense) ; undefined = pas encore appliqué. */
   private active: LudoColor | null | undefined = undefined;
-  private readonly detach: () => void;
-  private readonly canvas: HTMLCanvasElement;
   private readonly markerGeo: BufferGeometry;
   private readonly markerMat: MeshBasicMaterial;
   private readonly fadeMaterials = new Set<Material>();
 
-  private controls: OrbitControls | null = null;
   private queue: Promise<void> = Promise.resolve();
   private pending = 0;
   private lastSeq: number;
-  private reducedMotion: boolean;
-  private radius = 20;
-  private phi = DEFAULT_PHI;
-  private theta = 0;
-  private dirty = true;
   private disposed = false;
-  private pointerStart: { x: number; y: number; id: number } | null = null;
   /** Valeur actuellement montrée par le dé. */
   private dieValue: number | null = null;
 
   constructor(container: HTMLElement, initial: LudoGameState, options: LudoViewOptions) {
-    this.reducedMotion = options.reducedMotion;
     this.lastSeq = initial.nextSeq - 1; // on n'anime pas l'historique d'une partie reprise
+    // Peut lever RendererUnavailableError (WebGL indisponible).
+    this.stage = new BoardStage(container, {
+      boardRadius: 9.4,
+      phi: DEFAULT_PHI,
+      target: new Vector3(0, -0.6, 0.3),
+      reducedMotion: options.reducedMotion,
+    });
+    this.stage.onTap = (x, y) => this.onTap(x, y);
     const renderer = getRenderer();
-    this.canvas = renderer.domElement;
-    this.scene.background = new ThreeColor('#121419');
 
-    this.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6));
+    this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6));
     const key = new DirectionalLight(0xffffff, 2);
     key.position.set(6, 14, 9);
-    this.scene.add(key);
+    this.stage.scene.add(key);
 
     // Plateau : plan texturé posé sur un socle.
     this.present = options.present;
@@ -144,7 +134,7 @@ export class LudoView {
     const topMat = new MeshStandardMaterial({ map: boardTex, roughness: 0.8 });
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.4, BOARD_EXTENT).translate(0, -0.22, 0);
     const baseMat = new MeshStandardMaterial({ color: 0x3a2a1f, roughness: 0.8 });
-    this.scene.add(new Mesh(topGeo, topMat), new Mesh(baseGeo, baseMat));
+    this.stage.scene.add(new Mesh(topGeo, topMat), new Mesh(baseGeo, baseMat));
     this.owned.push(topGeo, topMat, baseGeo, baseMat);
 
     // Pions : silhouette commune, couleur + lettre sur le dessus.
@@ -176,7 +166,7 @@ export class LudoView {
         const body = new Mesh(bodyGeo, bodyMat);
         body.userData = { color, token };
         group.add(body, new Mesh(labelGeo, labelMat));
-        this.scene.add(group);
+        this.stage.scene.add(group);
         this.tokens.set(`${color}:${token}`, { group, body, ref: { color, token } });
       }
     }
@@ -185,7 +175,7 @@ export class LudoView {
     this.markerGeo = new RingGeometry(0.34, 0.44, 32).rotateX(-Math.PI / 2);
     this.markerMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
     this.owned.push(this.markerGeo, this.markerMat);
-    this.scene.add(this.markers);
+    this.stage.scene.add(this.markers);
 
     // Dé au centre du plateau.
     const dieGeo = new BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
@@ -198,7 +188,7 @@ export class LudoView {
     this.die.position.set(0, DIE_SIZE / 2 + 0.02, 0);
     this.dieValue = initial.dice.value ?? 6;
     this.die.quaternion.copy(dieQuaternion(this.dieValue, 0.4));
-    this.scene.add(this.die);
+    this.stage.scene.add(this.die);
     this.owned.push(dieGeo, ...dieMats);
     const shadowGeo = new CircleGeometry(0.5, 32).rotateX(-Math.PI / 2);
     const shadowMat = new MeshBasicMaterial({
@@ -209,17 +199,21 @@ export class LudoView {
     });
     this.dieShadow = new Mesh(shadowGeo, shadowMat);
     this.dieShadow.renderOrder = 1;
-    this.scene.add(this.dieShadow);
+    this.stage.scene.add(this.dieShadow);
     this.owned.push(shadowGeo, shadowMat);
     this.placeShadow(0);
 
     this.sync(initial);
+  }
 
-    this.detach = attachRenderer(container, (w, hgt) => this.resize(w, hgt));
-    this.canvas.addEventListener('pointerdown', this.onPointerDown);
-    this.canvas.addEventListener('pointerup', this.onPointerUp);
-    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
-    renderer.setAnimationLoop(() => this.frame());
+  /** Transition d'entrée de phase (travelling + fondu). */
+  intro(): Promise<void> {
+    return this.stage.intro();
+  }
+
+  /** Transition de sortie de phase (le plateau s'éloigne et s'efface). */
+  outro(): Promise<void> {
+    return this.stage.outro();
   }
 
   // -------------------------------------------------------------------------
@@ -268,7 +262,7 @@ export class LudoView {
       ring.renderOrder = 1;
       this.markers.add(ring);
     }
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   /**
@@ -287,57 +281,22 @@ export class LudoView {
       mat.emissive.set(on ? LUDO_COLORS_ACTIVE[c] : '#000000');
       mat.emissiveIntensity = on ? 0.45 : 0;
     }
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   setReducedMotion(reduced: boolean): void {
-    this.reducedMotion = reduced;
+    this.stage.reducedMotion = reduced;
   }
 
   /** Vue libre (« Bouger la vue ») : orbite bornée ; false recadre et rend le tap au jeu. */
   setFreeCamera(enabled: boolean): void {
-    if (enabled === (this.controls !== null)) return;
-    if (enabled) {
-      const c = new OrbitControls(this.camera, this.canvas);
-      c.enablePan = false;
-      c.minDistance = this.radius * 0.5;
-      c.maxDistance = this.radius * 1.4;
-      c.minPolarAngle = 0.05;
-      c.maxPolarAngle = 1.2;
-      c.addEventListener('change', this.markDirty);
-      this.controls = c;
-      return;
-    }
-    const c = this.controls;
-    if (!c) return;
-    c.removeEventListener('change', this.markDirty);
-    c.dispose();
-    this.controls = null;
-    const s = new Spherical().setFromVector3(this.camera.position);
-    let theta = s.theta;
-    while (theta > Math.PI) theta -= Math.PI * 2;
-    while (theta < -Math.PI) theta += Math.PI * 2;
-    const start = { r: s.radius, phi: s.phi, theta };
-    const end = { r: this.fitRadius(), phi: DEFAULT_PHI, theta: 0 };
-    void this.tweens.run(this.reducedMotion ? 0 : 450, (k) => {
-      this.radius = start.r + (end.r - start.r) * k;
-      this.phi = start.phi + (end.phi - start.phi) * k;
-      this.theta = start.theta + (end.theta - start.theta) * k;
-      this.placeCamera();
-    });
+    this.stage.setFreeCamera(enabled);
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.tweens.finishAll();
-    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
-    this.canvas.removeEventListener('pointerup', this.onPointerUp);
-    this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
-    this.controls?.dispose();
-    this.controls = null;
-    this.detach();
-    this.scene.clear();
+    this.stage.dispose();
     for (const m of this.fadeMaterials) m.dispose();
     for (const o of this.owned) o.dispose();
     this.tokens.clear();
@@ -351,19 +310,25 @@ export class LudoView {
       case 'roll':
         await this.rollDie(event.color, event.value);
         return;
-      case 'enter':
+      case 'enter': {
+        const t = this.tokens.get(`${event.color}:${event.token}`);
+        if (!t) return;
+        await this.hop(t, this.targetOf(state, event.color, event.token), 320, 0.8);
+        return;
+      }
       case 'move': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
-        const target = this.targetOf(state, event.color, event.token);
-        await this.hop(t, target);
+        await this.walk(t, event.color, event.token, event.path, state);
         return;
       }
       case 'capture':
         await Promise.all(
-          event.captured.map((c) => {
+          event.captured.map(async (c) => {
             const t = this.tokens.get(`${c.color}:${c.token}`);
-            return t ? this.vanish(t) : Promise.resolve();
+            if (!t) return;
+            await this.vanish(t);
+            await this.appear(t, this.targetOf(state, c.color, c.token));
           }),
         );
         return;
@@ -401,8 +366,8 @@ export class LudoView {
     const qRoll = new Quaternion();
     const qWobble = new Quaternion();
 
-    await this.tweens.run(
-      this.reducedMotion ? 0 : DIE_ROLL_MS,
+    await this.stage.tweens.run(
+      this.stage.reducedMotion ? 0 : DIE_ROLL_MS,
       (t) => {
         // Rotation de plus en plus lente, nulle à l'arrêt (le dé montre alors `value`).
         const remaining = (1 - t) ** 3;
@@ -432,18 +397,66 @@ export class LudoView {
     (this.dieShadow.material as MeshBasicMaterial).opacity = 0.4 * Math.max(0.15, 1 - height / 2.6);
   }
 
-  /** Saut court d'un pion vers sa case d'arrivée (le trajet case par case vient à l'étape D). */
-  private hop(t: TokenMesh, to: { x: number; z: number; scale: number }): Promise<void> {
+  /** Saut d'un pion vers un point (arc vertical), avec mise à l'échelle d'empilement. */
+  private hop(
+    t: TokenMesh,
+    to: { x: number; z: number; scale: number },
+    ms: number,
+    lift: number,
+  ): Promise<void> {
     const from = t.group.position.clone();
     const scale0 = t.group.scale.x;
-    return this.tweens.run(this.reducedMotion ? 0 : 320, (k) => {
+    return this.stage.tweens.run(ms, (k) => {
       t.group.position.set(
         from.x + (to.x - from.x) * k,
-        Math.sin(Math.PI * k) * 0.8,
+        Math.sin(Math.PI * k) * lift,
         from.z + (to.z - from.z) * k,
       );
       t.group.scale.setScalar(scale0 + (to.scale - scale0) * k);
     });
+  }
+
+  /**
+   * Marche case par case le long du chemin validé par ludo-core (un petit saut par case, on peut
+   * compter les cases). Le trajet n'est jamais interrompu. Avec « réduire les animations » :
+   * le pion s'efface et réapparaît directement à l'arrivée.
+   */
+  private async walk(
+    t: TokenMesh,
+    color: LudoColor,
+    token: number,
+    path: TokenPosition[],
+    state: LudoGameState,
+  ): Promise<void> {
+    const final = this.targetOf(state, color, token);
+    if (this.stage.reducedMotion) {
+      await this.pop(t, 1, 0.05, 120);
+      t.group.position.set(final.x, 0, final.z);
+      await this.pop(t, 0.05, final.scale, 120);
+      return;
+    }
+    for (let i = 0; i < path.length; i++) {
+      const pos = path[i] as TokenPosition;
+      const last = i === path.length - 1;
+      const step = last ? final : { ...toWorld(gridPointOf(color, token, pos)), scale: 1 };
+      await this.hop(t, step, STEP_MS, STEP_LIFT);
+    }
+  }
+
+  /** Changement d'échelle court (apparition / disparition). */
+  private pop(t: TokenMesh, from: number, to: number, ms: number): Promise<void> {
+    return this.stage.tweens.run(ms, (k) => t.group.scale.setScalar(from + (to - from) * k));
+  }
+
+  /** Retour d'un pion pris dans son écurie : il réapparaît en grandissant à sa place. */
+  private async appear(t: TokenMesh, at: { x: number; z: number; scale: number }): Promise<void> {
+    t.group.position.set(at.x, 0, at.z);
+    t.group.scale.setScalar(0.05);
+    await this.stage.tweens.run(
+      this.stage.reducedMotion ? 0 : 260,
+      (k) => t.group.scale.setScalar(0.05 + (at.scale - 0.05) * k),
+      easeOutCubic,
+    );
   }
 
   /** Pion pris : il s'élève et s'efface, puis le recalage le replace dans son écurie. */
@@ -454,7 +467,7 @@ export class LudoView {
     this.fadeMaterials.add(fading);
     t.body.material = fading;
     const y0 = t.group.position.y;
-    await this.tweens.run(this.reducedMotion ? 0 : 320, (k) => {
+    await this.stage.tweens.run(this.stage.reducedMotion ? 0 : 320, (k) => {
       fading.opacity = 1 - k;
       t.group.position.y = y0 + k * 0.6;
     });
@@ -526,7 +539,7 @@ export class LudoView {
     // Le dé reste là où il s'est arrêté ; seule sa hauteur est recalée (posé à plat).
     this.die.position.y = restHeight(this.die.quaternion);
     this.placeShadow(0);
-    this.dirty = true;
+    this.stage.markDirty();
   }
 
   // -------------------------------------------------------------------------
@@ -539,73 +552,16 @@ export class LudoView {
     return t;
   }
 
-  private frame(): void {
-    if (this.disposed) return;
-    const animating = this.tweens.active;
-    this.tweens.update(performance.now());
-    if (animating || this.dirty) {
-      getRenderer().render(this.scene, this.camera);
-      this.dirty = false;
-    }
-  }
-
-  private readonly markDirty = (): void => {
-    this.dirty = true;
-  };
-
-  private resize(width: number, height: number): void {
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    if (!this.controls) {
-      this.radius = this.fitRadius();
-      this.placeCamera();
-    }
-    this.dirty = true;
-    this.frame();
-  }
-
-  private fitRadius(): number {
-    const vfov = (this.camera.fov * Math.PI) / 180;
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
-    return 9.4 / Math.sin(Math.min(vfov, hfov) / 2);
-  }
-
-  private placeCamera(): void {
-    this.camera.position.copy(
-      new Vector3().setFromSphericalCoords(this.radius, this.phi, this.theta),
-    );
-    this.camera.lookAt(0, -0.6, 0.3);
-    this.dirty = true;
-  }
-
   // -------------------------------------------------------------------------
-  // Entrées : un tap / clic court joue ; un glissement est ignoré.
+  // Entrées : le stage détecte les taps (un glissement est ignoré) ; dé ou pion touché.
 
-  private readonly onPointerDown = (ev: PointerEvent): void => {
-    if (ev.isPrimary) this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-  };
-
-  private readonly onPointerCancel = (): void => {
-    this.pointerStart = null;
-  };
-
-  private readonly onPointerUp = (ev: PointerEvent): void => {
-    const start = this.pointerStart;
-    this.pointerStart = null;
-    if (!start || start.id !== ev.pointerId || this.controls) return;
-    if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new Vector2(
-      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    this.raycaster.setFromCamera(ndc, this.camera);
+  private onTap(clientX: number, clientY: number): void {
     const bodies = [...this.tokens.values()].map((t) => t.body);
-    const hit = this.raycaster.intersectObjects([this.die, ...bodies], false)[0];
+    const hit = this.stage.raycast(clientX, clientY, [this.die, ...bodies]);
     if (!hit) return;
     if (hit.object === this.die) this.onDieClick();
     else this.onTokenClick(hit.object.userData as TokenRef);
-  };
+  }
 }
 
 /**

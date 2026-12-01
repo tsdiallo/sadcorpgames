@@ -3,8 +3,8 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : étape C livrée** (Ludo local, 2 à 4 joueurs, IA sur les places choisies), en attente
-> de validation. Étapes A et B validées.
+> **État : étape D livrée** (animations, transitions entre phases, finitions responsive, thème
+> clair), en attente de validation. Étapes A, B et C validées. Fin du MVP après validation de D.
 
 ## Lancement
 
@@ -47,7 +47,8 @@ apps/web/                 Vite + Three.js + UI HTML
   src/router.ts           routeur History API, fondu entre écrans, écrans d'erreur
   src/hub/                accueil, page 404
   src/ui/                 aide DOM, dialogues (<dialog>), toasts
-  src/scene/              WebGLRenderer unique, interpolations, libération GPU
+  src/scene/              WebGLRenderer unique, socle 3D commun (BoardStage), interpolations,
+                          libération GPU, mesure des FPS, overlay ?debug=1
   src/chess/              vue 3D, pièces procédurales, sélection, store, écrans
   src/chess/engine/       client UCI, Worker Stockfish, niveaux, adversaire IA
   src/ludo/               plateau en croix, vue 3D, dé, écrans du Ludo
@@ -82,6 +83,7 @@ Principes appliqués :
 | Pièces 3D   | Géométries procédurales                                                            | Aucun fichier binaire, donc aucune question de licence d'asset ; poids 3D quasi nul. Silhouettes distinctes (boule, créneaux, mitre, couronne, croix, tête de cheval de profil).                                    |
 | Rendu       | Un seul `WebGLRenderer`, rendu à la demande                                        | Le canvas est déplacé d'un écran à l'autre ; chaque écran libère sa scène (géométries, matériaux, textures). On ne redessine que pendant une animation ou après un changement.                                      |
 | IA d'échecs | Stockfish dans un Web Worker, client UCI maison (`engine/uci.ts`, sans dépendance) | Le client UCI est indépendant du transport : le même code pilote le Worker dans le navigateur et un processus Node dans le script de calibration.                                                                   |
+| Socle 3D    | `scene/board-stage.ts`, partagé par les deux jeux                                  | Caméra cadrée, rendu à la demande, vue libre, détection des taps, transitions et mesure des FPS sont écrits une seule fois (ils étaient dupliqués entre échecs et Ludo à l'étape C).                                |
 | Ombres      | Désactivées                                                                        | Coupées sur mobile par défaut (section 4.5) ; non activées sur bureau à l'étape A, pour garder un seul chemin de rendu.                                                                                             |
 
 Ambiguïtés tranchées (une phrase chacune) :
@@ -93,7 +95,9 @@ Ambiguïtés tranchées (une phrase chacune) :
 - **Notation** : l'historique affiche les initiales françaises (R, D, T, F, C) ; l'export PGN reste en notation anglaise standard, relisible par chess.js.
 - **Coordonnées** : dessinées sur le cadre de l'échiquier, retournées quand la vue passe du côté des Noirs.
 - **« Tourner le plateau »** : activé par défaut, désactivable dans la configuration et en partie.
-- **Thème clair** : non livré à l'étape A (critère de l'étape D) ; toutes les couleurs passent déjà par des variables CSS.
+- **Thème** : sombre par défaut ; bouton « Thème clair / sombre » sur l'accueil, choix mémorisé et appliqué avant le premier rendu (pas de flash).
+- **Densité de pixels** : `min(devicePixelRatio, 2)` ; sur mobile, plafonnée à 1,5 pour la session dès que la moyenne des 30 dernières images d'animation passe sous 30 FPS.
+- **Audio et glisser-déposer des pièces** : non livrés (optionnels selon le cahier des charges).
 - **Contre l'IA, « Annuler le coup »** : revient avant le dernier coup de l'humain (son coup et la réponse du moteur) ; désactivé pendant la réflexion.
 - **Contre l'IA, pas de bouton « Proposer nulle »** : seules les nulles constatées par chess.js existent ; l'abandon reste possible à tout moment (il interrompt la réflexion).
 - **Contre l'IA, orientation** : le plateau reste du côté de l'humain (l'option « Tourner le plateau » est masquée).
@@ -258,6 +262,49 @@ un état d'UI et non une phase du moteur, les actions sont désactivées.
 La partie locale est sauvegardée après chaque lancer et chaque coup ; le hub propose de la
 reprendre.
 
+## Étape D : animations, transitions, finitions
+
+- **Transitions entre phases** :
+  - à l'entrée d'un jeu, le plateau arrive en travelling (caméra haute et lointaine qui descend
+    vers la vue de jeu, 700 ms) avec un fondu ;
+  - en quittant, il s'éloigne et s'efface (450 ms) pendant le fondu de la page (420 ms) ;
+  - une navigation demandée pendant une transition n'est pas perdue, elle est jouée ensuite ;
+  - le `WebGLRenderer` unique reste monté, et chaque phase libère sa scène (géométries,
+    matériaux, textures, contrôles, écouteurs).
+- **Ludo, case par case** : un pion avance le long du chemin fourni par `events[]`, un petit saut
+  par case (190 ms par case). Les angles intérieurs de la croix se franchissent en diagonale. Un
+  pion pris s'élève, s'efface puis réapparaît en grandissant dans son écurie. Le lancer de dé
+  reste celui de l'étape C.
+- **Échecs** : déplacement en arc court (300 ms), prise distincte (la pièce s'élève, rétrécit et
+  s'efface), roque animant roi et tour, promotion qui apparaît après l'arrivée du pion.
+- **Réduire les animations** (`prefers-reduced-motion: reduce`) :
+  - déplacements instantanés ;
+  - un pion de Ludo s'efface et réapparaît directement à l'arrivée ;
+  - transitions de phase en simple fondu d'opacité.
+- **Mobile en portrait** : une barre d'actions est épinglée en bas de l'écran, dans la zone du
+  pouce. Le reste du panneau défile au-dessus.
+  - Échecs : Bouger la vue, Annuler, Abandonner, Accueil.
+  - Ludo : Lancer le dé, Bouger la vue, Accueil.
+
+  Sur bureau, la barre est en haut du panneau.
+
+- **Caméra** : verrouillée par défaut dans les deux jeux. « Bouger la vue » active une orbite
+  bornée (jamais sous le plateau), « Recadrer » revient en douceur à la vue de jeu. Un tap hors
+  de ce mode sélectionne toujours.
+- **Mesures** : avec `?debug=1` (gardé pour la session, `?debug=0` pour l'enlever), un overlay
+  affiche les FPS pendant les animations, la densité de pixels et la mémoire GPU suivie par
+  Three.js.
+
+Vérifié dans le navigateur intégré :
+
+- trois allers-retours accueil → échecs → accueil → Ludo → accueil, sans croissance :
+  - en jeu, 8 géométries et 2 textures aux échecs, 6 géométries et 12 textures au Ludo,
+    identiques à chaque passage ;
+  - au retour à l'accueil, 0 géométrie, aucun canvas monté, et 1 texture constante qui ne
+    s'accumule pas ;
+- environ 145 FPS pendant les animations sur bureau ;
+- barres d'actions entièrement visibles à 360 × 667, en haut comme en bas de page.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -305,6 +352,18 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 33. **Plusieurs humains** : avec deux couleurs humaines, le bandeau « j’ai pris l’appareil » apparaît à chaque changement de joueur humain.
 34. **Reprise** : quitter en cours de partie (confirmation), puis « Reprendre la partie » sur le hub.
 
+Étape D (animations, transitions, finitions) :
+
+35. **Échecs** : une pièce se déplace en arc vers sa case ; une prise fait s'élever et disparaître la pièce prise (différent d'un déplacement).
+36. **Ludo** : un pion avance case par case (on peut compter les sauts) ; un pion pris s'efface puis réapparaît dans son écurie.
+37. **Transitions** : accueil → échecs, accueil → Ludo et retour : le plateau arrive en travelling avec un fondu et repart en s'éloignant ; pas de coupure nette.
+38. **Fuites** : ouvrir `/?debug=1`, faire plusieurs allers-retours ; au retour à l'accueil, géométries et textures reviennent à la même valeur (DevTools Memory : pas de croissance continue).
+39. **Réduire les animations** : activer l'option du système (Windows : Paramètres → Accessibilité → Effets visuels → Effets d'animation désactivés ; ou DevTools → Rendering → `prefers-reduced-motion: reduce`) : déplacements instantanés, transitions en simple fondu.
+40. **Téléphone en portrait** : Lancer le dé, jouer un pion, Abandonner, Accueil et Bouger la vue sont atteignables au pouce sans zoomer (barre épinglée en bas).
+41. **Caméra** : verrouillée par défaut ; « Bouger la vue » puis « Recadrer » ; un tap hors de ce mode sélectionne.
+42. **FPS** : sur un Android 2022 d'entrée ou milieu de gamme et un iPhone récent, ouvrir le jeu avec `?debug=1` et faire avancer un pion : l'overlay doit indiquer au moins 30 FPS ; si la mesure descend sous 30, la densité passe à 1,5 (« plafonnée »).
+43. **Thème** : sur l'accueil, « Thème clair » puis « Thème sombre » ; le choix est conservé après rechargement, y compris le fond des scènes 3D.
+
 ## Critères de l'étape A
 
 | Critère                                                     | Vérification                                    |
@@ -350,6 +409,19 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 | Le dé affiché est la valeur appliquée                                                                                                                       | la vue anime vers la valeur de l'état, puis se recale dessus ; étape 29              |
 | L'IA (normale) joue seule sans bloquer l'UI                                                                                                                 | étape 30                                                                             |
 | Tests                                                                                                                                                       | 126 tests : 38 `chess-core`, 57 `ludo-core`, 31 web                                  |
+
+## Critères de l'étape D
+
+| Critère                                                                  | Vérification                                                           |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Pièce d'échecs visiblement déplacée ; prise animée différemment          | étape 35                                                               |
+| Pion de Ludo case par case, en suivant `events[]`                        | `walk()` dans `ludo/view3d.ts` ; étape 36                              |
+| Transitions hub ↔ échecs ↔ Ludo sans coupure, sans fuite                 | étapes 37–38 ; allers-retours mesurés (voir « Étape D »)               |
+| `prefers-reduced-motion` raccourcit ou supprime les déplacements         | étape 39                                                               |
+| Actions essentielles au pouce en portrait                                | barre épinglée ; mesuré à 360 × 667 ; étape 40                         |
+| Caméra verrouillée, « Bouger la vue », recadrage                         | étape 41                                                               |
+| 30 FPS sur les appareils de référence, densité plafonnée à 1,5 si besoin | étape 42 — **à mesurer sur les appareils réels** (non disponibles ici) |
+| Thème sombre / clair                                                     | étape 43                                                               |
 
 ## Licence
 

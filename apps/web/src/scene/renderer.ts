@@ -26,9 +26,10 @@ export function getRenderer(): WebGLRenderer {
   } catch {
     throw new RendererUnavailableError();
   }
-  // Plafond de densité : 2 sur bureau, 1,5 sur mobile (section 4.5).
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobileDevice() ? 1.5 : 2));
-  // Ombres coupées au MVP (mobile par défaut ; optionnelles sur bureau, non activées ici).
+  // Densité de pixels : min(devicePixelRatio, 2). Sur mobile, elle est plafonnée à 1,5 si les
+  // FPS chutent sous 30 pendant une animation (voir reportAnimatedFrame), sans remonter ensuite.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Ombres portées coupées (mobile par défaut ; non activées sur bureau pour garder un seul chemin).
   renderer.shadowMap.enabled = false;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   return renderer;
@@ -52,5 +53,64 @@ export function attachRenderer(
     observer.disconnect();
     r.setAnimationLoop(null);
     r.domElement.remove();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Mesure des FPS pendant les animations et plafond adaptatif de densité (section 4.5)
+
+export const MOBILE_PIXEL_RATIO_CAP = 1.5;
+const WINDOW = 30; // images d'animation consécutives prises en compte
+
+const frameTimes: number[] = [];
+let lastFrameAt = 0;
+let degraded = false;
+
+/**
+ * Appelé à chaque image dessinée pendant une animation. Si, sur mobile, la moyenne des
+ * 30 dernières images descend sous 30 FPS, la densité est plafonnée à 1,5 pour la session.
+ */
+export function reportAnimatedFrame(now: number): void {
+  const dt = lastFrameAt ? now - lastFrameAt : 0;
+  lastFrameAt = now;
+  // Une pause (> 250 ms) marque le début d'une nouvelle animation : on ne la compte pas.
+  if (dt <= 0 || dt > 250) return;
+  frameTimes.push(dt);
+  if (frameTimes.length > WINDOW) frameTimes.shift();
+  if (
+    !degraded &&
+    renderer &&
+    isMobileDevice() &&
+    frameTimes.length === WINDOW &&
+    currentFps() < 30 &&
+    renderer.getPixelRatio() > MOBILE_PIXEL_RATIO_CAP
+  ) {
+    degraded = true;
+    renderer.setPixelRatio(MOBILE_PIXEL_RATIO_CAP);
+  }
+}
+
+/** FPS moyens des dernières images d'animation (0 si aucune mesure). */
+export function currentFps(): number {
+  if (frameTimes.length === 0) return 0;
+  const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
+  return 1000 / avg;
+}
+
+/** Informations de diagnostic (overlay ?debug=1). */
+export function rendererStats(): {
+  pixelRatio: number;
+  degraded: boolean;
+  geometries: number;
+  textures: number;
+  calls: number;
+} | null {
+  if (!renderer) return null;
+  return {
+    pixelRatio: renderer.getPixelRatio(),
+    degraded,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    calls: renderer.info.render.calls,
   };
 }

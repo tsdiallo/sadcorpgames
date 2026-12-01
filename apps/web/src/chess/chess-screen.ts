@@ -77,6 +77,7 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   return {
     unmount: () => active?.unmount(),
     canLeave: () => active?.canLeave?.() ?? Promise.resolve(true),
+    leave: () => active?.leave?.() ?? Promise.resolve(),
   };
 };
 
@@ -194,13 +195,21 @@ function gameScreen(
   const side = h(
     'aside',
     { class: 'side', 'aria-label': 'Commandes de la partie' },
-    h('div', { class: 'side-header' }, h('h1', {}, title), btnHome),
+    h('div', { class: 'side-header' }, h('h1', {}, title)),
     subtitle,
     resultBox,
     // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
     h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
-    h('div', { class: 'btn-row' }, btnView, btnReplay, btnUndo),
-    h('div', { class: 'btn-row' }, btnDraw, btnResign, btnNew),
+    // Actions essentielles : en haut du panneau sur bureau, épinglées en bas (zone du pouce) sur mobile.
+    h(
+      'div',
+      { class: 'action-bar action-bar-4', role: 'toolbar', 'aria-label': 'Actions principales' },
+      btnView,
+      btnUndo,
+      btnResign,
+      btnHome,
+    ),
+    h('div', { class: 'btn-row' }, btnReplay, btnDraw, btnNew),
     h(
       'details',
       { open: window.matchMedia('(min-width: 1024px)').matches },
@@ -610,7 +619,11 @@ function gameScreen(
     view.setCoordinatesVisible(coords.checked);
   });
 
+  // Transition d'entrée : le plateau arrive en travelling avec un fondu.
+  void view.intro();
+
   return {
+    leave: () => view.outro(),
     async canLeave() {
       const game = store.getState().game;
       if (game.status !== 'playing' || game.moves.length === 0) return true;
