@@ -13,8 +13,18 @@ import { h, replace } from '../ui/dom';
 import { AI_LEVELS, levelById } from './engine/levels';
 import { COLOR_NAME } from './notation';
 
-/** Configuration d'une partie : mode, couleur et niveau (contre l'IA), affichage. */
-export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) => void): Screen {
+/** Actions du mode en ligne, fournies par l'écran /chess. */
+export interface OnlineSetup {
+  create(hostColor: 'w' | 'b' | 'random'): void;
+  join(code: string): void;
+}
+
+/** Configuration d'une partie : mode, couleur et niveau (contre l'IA), en ligne, affichage. */
+export function setupScreen(
+  root: HTMLElement,
+  onStart: (game: ChessGameState) => void,
+  online: OnlineSetup,
+): Screen {
   const settings = loadChessSettings();
   const saved = loadChessGame();
 
@@ -23,6 +33,16 @@ export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) =
 
   const modeHotseat = radio('mode', 'local-hotseat', settings.mode === 'local-hotseat');
   const modeAi = radio('mode', 'ai', settings.mode === 'ai');
+  const modeOnline = radio('mode', 'online', settings.mode === 'online');
+  const codeInput = h('input', {
+    class: 'code-input',
+    type: 'text',
+    inputmode: 'text',
+    autocomplete: 'off',
+    maxlength: 6,
+    'aria-label': 'Code de la salle',
+    placeholder: 'CODE',
+  });
   const colorInputs = (['w', 'b', 'random'] as const).map((c) =>
     radio('color', c, settings.humanColor === c),
   );
@@ -30,17 +50,61 @@ export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) =
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
 
-  const aiOptions = h(
+  const colorOptions = h(
+    'fieldset',
+    {},
+    h('legend', {}, 'Ta couleur'),
+    h('label', { class: 'check' }, colorInputs[0] ?? null, 'Blancs (tu commences)'),
+    h('label', { class: 'check' }, colorInputs[1] ?? null, 'Noirs'),
+    h('label', { class: 'check' }, colorInputs[2] ?? null, 'Au hasard'),
+  );
+  const joinRoom = (): void => {
+    const code = codeInput.value.trim().toUpperCase();
+    if (!/^[A-Z2-9]{6}$/.test(code)) {
+      codeInput.focus();
+      codeInput.setCustomValidity('Le code fait 6 caractères.');
+      codeInput.reportValidity();
+      return;
+    }
+    online.join(code);
+  };
+  codeInput.addEventListener('input', () => codeInput.setCustomValidity(''));
+  codeInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') joinRoom();
+  });
+  const onlineOptions = h(
     'div',
     {},
     h(
-      'fieldset',
-      {},
-      h('legend', {}, 'Ta couleur'),
-      h('label', { class: 'check' }, colorInputs[0] ?? null, 'Blancs (tu commences)'),
-      h('label', { class: 'check' }, colorInputs[1] ?? null, 'Noirs'),
-      h('label', { class: 'check' }, colorInputs[2] ?? null, 'Au hasard'),
+      'p',
+      { class: 'muted', style: 'margin-top:0' },
+      'Pour jouer à deux sur le même réseau (Wi-Fi ou local) : le serveur de jeu doit être lancé (npm run server ou docker compose up).',
     ),
+    h(
+      'button',
+      {
+        class: 'btn btn-primary',
+        type: 'button',
+        onclick: () => online.create(read().humanColor),
+      },
+      'Créer une salle',
+    ),
+    h(
+      'fieldset',
+      { style: 'margin-top:16px' },
+      h('legend', {}, 'Ou rejoindre une salle'),
+      h(
+        'div',
+        { class: 'btn-row', style: 'align-items:center' },
+        codeInput,
+        h('button', { class: 'btn', type: 'button', onclick: joinRoom }, 'Rejoindre'),
+      ),
+    ),
+  );
+
+  const aiOptions = h(
+    'div',
+    {},
     h(
       'fieldset',
       {},
@@ -68,7 +132,11 @@ export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) =
   );
 
   const read = () => ({
-    mode: modeAi.checked ? ('ai' as const) : ('local-hotseat' as const),
+    mode: modeAi.checked
+      ? ('ai' as const)
+      : modeOnline.checked
+        ? ('online' as const)
+        : ('local-hotseat' as const),
     humanColor: (colorInputs.find((i) => i.checked)?.value ?? 'w') as 'w' | 'b' | 'random',
     aiLevel: levelById(
       (levelInputs.find((i) => i.checked)?.value ??
@@ -81,12 +149,29 @@ export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) =
   const refresh = (): void => {
     const s = read();
     aiOptions.hidden = s.mode !== 'ai';
-    rotateRow.hidden = s.mode === 'ai'; // contre l'IA, le plateau reste de ton côté
+    colorOptions.hidden = s.mode === 'local-hotseat';
+    onlineOptions.hidden = s.mode !== 'online';
+    startButton.hidden = s.mode === 'online';
+    rotateRow.hidden = s.mode !== 'local-hotseat'; // contre l'IA ou en ligne : plateau de ton côté
     saveChessSettings(s);
   };
-  for (const input of [modeHotseat, modeAi, ...colorInputs, ...levelInputs, rotate, coords]) {
+  for (const input of [
+    modeHotseat,
+    modeAi,
+    modeOnline,
+    ...colorInputs,
+    ...levelInputs,
+    rotate,
+    coords,
+  ]) {
     input.addEventListener('change', refresh);
   }
+
+  const startButton = h(
+    'button',
+    { class: 'btn btn-primary', type: 'button', onclick: () => void start() },
+    'Commencer la partie',
+  );
 
   const start = async (): Promise<void> => {
     if (saved) {
@@ -161,8 +246,11 @@ export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) =
           h('legend', {}, 'Mode de jeu'),
           h('label', { class: 'check' }, modeAi, 'Contre l’ordinateur'),
           h('label', { class: 'check' }, modeHotseat, 'Deux joueurs sur cet appareil'),
+          h('label', { class: 'check' }, modeOnline, 'En ligne (réseau local)'),
         ),
+        colorOptions,
         aiOptions,
+        onlineOptions,
         h(
           'fieldset',
           {},
@@ -170,11 +258,7 @@ export function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) =
           rotateRow,
           h('label', { class: 'check' }, coords, 'Afficher les coordonnées (a–h, 1–8)'),
         ),
-        h(
-          'button',
-          { class: 'btn btn-primary', type: 'button', onclick: () => void start() },
-          'Commencer la partie',
-        ),
+        startButton,
       ),
     ),
   );

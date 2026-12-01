@@ -25,8 +25,8 @@ export default tseslint.config(
     },
   },
   {
-    // Scripts en ligne de commande : la sortie console est leur résultat.
-    files: ['apps/web/scripts/**'],
+    // Scripts en ligne de commande et serveur : la sortie console est leur journal.
+    files: ['apps/web/scripts/**', 'apps/server/**'],
     rules: { 'no-console': 'off' },
   },
   prettier,

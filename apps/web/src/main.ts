@@ -22,6 +22,16 @@ const router = new Router(
       load: () => import('./chess/chess-screen').then((m) => m.chessScreen),
     },
     {
+      path: '/chess/room/:code',
+      title: 'Échecs en ligne — Salle de jeux 3D',
+      load: () => import('./chess/chess-screen').then((m) => m.chessScreen),
+    },
+    {
+      path: '/ludo/room/:code',
+      title: 'Ludo en ligne — Salle de jeux 3D',
+      load: () => import('./ludo/ludo-screen').then((m) => m.ludoScreen),
+    },
+    {
       path: '/ludo',
       title: 'Ludo — Salle de jeux 3D',
       // Code-splitting : ludo-core et la scène du Ludo ne sont chargés qu'à l'entrée dans le jeu.

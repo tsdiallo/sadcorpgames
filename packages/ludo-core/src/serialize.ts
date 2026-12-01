@@ -71,7 +71,11 @@ export function restoreLudoGame(raw: unknown): LudoGameState | null {
   if (winner !== null && (typeof winner !== 'string' || !colors.includes(winner as LudoColor))) {
     return null;
   }
-  if ((phase === 'game-over') !== (winner !== null)) return null;
+  const fullRanking = raw['fullRanking'] === true;
+  if (raw['fullRanking'] !== undefined && typeof raw['fullRanking'] !== 'boolean') return null;
+  // Sans classement complet, un gagnant n'existe qu'en fin de partie ; avec, dès le premier arrivé.
+  if (phase === 'game-over' && winner === null) return null;
+  if (!fullRanking && phase !== 'game-over' && winner !== null) return null;
   if (!Array.isArray(rank) || rank.some((c) => !colors.includes(c as LudoColor))) return null;
   if (winner !== null && restoredTokens[winner as LudoColor]?.some((p) => p !== 'finished')) {
     return null;
@@ -109,6 +113,7 @@ export function restoreLudoGame(raw: unknown): LudoGameState | null {
     rank: rank as LudoColor[],
     events,
     nextSeq: Math.max(nextSeq, maxSeq + 1),
+    ...(fullRanking ? { fullRanking: true } : {}),
   };
 }
 

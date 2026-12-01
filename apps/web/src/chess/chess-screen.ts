@@ -3,6 +3,7 @@ import {
   createGame,
   kingSquare,
   opposite,
+  restoreGame,
   type ChessGameState,
   type Color,
   type PromotionPiece,
@@ -16,6 +17,8 @@ import { RendererUnavailableError } from '../scene/renderer';
 import { choiceDialog, confirmDialog, textDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
+import { lobbyScreen, onlineBanner } from '../net/lobby';
+import { OnlineSession, describeOnlineError } from '../net/session';
 import { createChessStore } from './chess-store';
 import { AiPlayer } from './engine/ai-player';
 import { levelById } from './engine/levels';
@@ -32,6 +35,8 @@ import { ChessView } from './view3d';
  */
 export const chessScreen: ScreenFactory = (root, ctx) => {
   let active: Screen | null = null;
+  /** Session en ligne en cours (salle d'attente ou partie). */
+  let session: OnlineSession | null = null;
   // L'écran précédent est démonté AVANT de construire le suivant (tous deux écrivent dans root).
   const show = (build: () => Screen): void => {
     active?.unmount();
@@ -39,17 +44,79 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
     active = build();
   };
 
-  const startGame = (game: ChessGameState): void =>
+  const startGame = (game: ChessGameState, online?: OnlineContext): void =>
     show(() =>
-      gameScreen(root, ctx, game, {
-        onNewGame: startSetup,
-        onEngineError: (current) => show(() => engineErrorScreen(root, () => startGame(current))),
+      gameScreen(
+        root,
+        ctx,
+        game,
+        {
+          onNewGame: startSetup,
+          onEngineError: (current) => show(() => engineErrorScreen(root, () => startGame(current))),
+        },
+        online,
+      ),
+    );
+  const startSetup = (): void =>
+    show(() =>
+      setupScreen(root, startGame, {
+        create: (hostColor) => void createRoom(hostColor),
+        join: (code) => ctx.navigate(`/chess/room/${code}`),
       }),
     );
-  const startSetup = (): void => show(() => setupScreen(root, startGame));
 
+  // --- En ligne (étape E)
+  const leaveRoom = (): void => {
+    session?.leave();
+    session = null;
+    ctx.navigate('/chess');
+  };
+  const enterRoom = (s: OnlineSession): void => {
+    session = s;
+    history.replaceState(null, '', `/chess/room/${s.code}`);
+    let started = false;
+    const startOnline = (): void => {
+      const game = s.state ? restoreGame(s.state) : null;
+      const color = s.mySeat;
+      if (started || !game || (color !== 'w' && color !== 'b')) return;
+      started = true;
+      startGame(game, { session: s, color, onLeave: leaveRoom });
+    };
+    if (s.room?.started && s.state) startOnline();
+    else {
+      show(() =>
+        lobbyScreen(root, s, {
+          title: 'Échecs en ligne',
+          onStarted: startOnline,
+          onLeave: leaveRoom,
+        }),
+      );
+    }
+  };
+  const createRoom = async (hostColor: 'w' | 'b' | 'random'): Promise<void> => {
+    show(() => loadingScreen(root, 'Création de la salle…'));
+    try {
+      enterRoom(
+        await OnlineSession.create('chess', {
+          type: 'create_room',
+          game: 'chess',
+          options: { hostColor },
+        }),
+      );
+    } catch (err) {
+      startSetup();
+      toast(describeOnlineError(err), 6000);
+    }
+  };
+
+  const roomCode = ctx.route['code'];
   const fen = ctx.params.get('fen');
-  if (fen) {
+  if (roomCode) {
+    show(() => loadingScreen(root, 'Connexion à la salle…'));
+    OnlineSession.join('chess', roomCode.toUpperCase()).then(enterRoom, (err: unknown) =>
+      show(() => errorScreen(root, 'Impossible de rejoindre la salle', describeOnlineError(err))),
+    );
+  } else if (fen) {
     let game: ChessGameState | null = null;
     try {
       game = createGame({ id: newId(), mode: 'local-hotseat', initialFen: fen });
@@ -75,11 +142,32 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   }
 
   return {
-    unmount: () => active?.unmount(),
+    unmount: () => {
+      active?.unmount();
+      // Navigation hors de la salle (retour navigateur…) : on se déconnecte sans libérer le siège,
+      // qui reste gardé 3 minutes côté serveur.
+      session?.dispose();
+      session = null;
+    },
     canLeave: () => active?.canLeave?.() ?? Promise.resolve(true),
     leave: () => active?.leave?.() ?? Promise.resolve(),
   };
 };
+
+/** Partie en ligne : session, couleur de ce joueur, et départ volontaire de la salle. */
+interface OnlineContext {
+  session: OnlineSession;
+  color: Color;
+  onLeave(): void;
+}
+
+function loadingScreen(root: HTMLElement, text: string): Screen {
+  replace(
+    root,
+    h('div', { class: 'loader', role: 'status' }, h('div', { class: 'loader-bar' }), text),
+  );
+  return { unmount: () => replace(root) };
+}
 
 /** Le moteur n'a pas pu se charger (WASM absent, navigateur trop ancien…) : jamais d'écran blanc. */
 function engineErrorScreen(root: HTMLElement, retry: () => void): Screen {
@@ -147,13 +235,15 @@ function gameScreen(
   ctx: ScreenContext,
   initial: ChessGameState,
   callbacks: GameCallbacks,
+  online?: OnlineContext,
 ): Screen {
   const settings: ChessSettings = loadChessSettings();
   const store = createChessStore(initial);
 
   // Mode IA : couleur de l'ordinateur, de l'humain, et niveau.
   const ai = initial.mode === 'ai' ? aiColor(initial) : null;
-  const human: Color | null = ai ? opposite(ai) : null;
+  // Couleur de ce joueur : contre l'IA, ou en ligne (null : deux joueurs sur l'appareil).
+  const human: Color | null = online ? online.color : ai ? opposite(ai) : null;
   const level = initial.engine ? levelById(initial.engine.level) : null;
 
   const orientationFor = (game: ChessGameState): Color =>
@@ -182,9 +272,19 @@ function gameScreen(
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
 
-  const title = ai ? 'Échecs — contre l’ordinateur' : 'Échecs — 2 joueurs';
-  const subtitle =
-    ai && human && level
+  const title = online
+    ? 'Échecs — en ligne'
+    : ai
+      ? 'Échecs — contre l’ordinateur'
+      : 'Échecs — 2 joueurs';
+  const banner = online ? onlineBanner(online.session, (seat) => COLOR_NAME[seat as Color]) : null;
+  const subtitle = online
+    ? h(
+        'p',
+        { class: 'muted', style: 'margin:0' },
+        `Salle ${online.session.code}. Tu joues les ${COLOR_NAME[online.color]}.`,
+      )
+    : ai && human && level
       ? h(
           'p',
           { class: 'muted', style: 'margin:0' },
@@ -197,6 +297,7 @@ function gameScreen(
     { class: 'side', 'aria-label': 'Commandes de la partie' },
     h('div', { class: 'side-header' }, h('h1', {}, title)),
     subtitle,
+    banner?.element ?? null,
     resultBox,
     // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
     h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
@@ -205,11 +306,12 @@ function gameScreen(
       'div',
       { class: 'action-bar action-bar-4', role: 'toolbar', 'aria-label': 'Actions principales' },
       btnView,
-      btnUndo,
+      // En ligne : pas d'annulation sans l'accord de l'adversaire, ni de nouvelle partie locale.
+      online ? btnDraw : btnUndo,
       btnResign,
       btnHome,
     ),
-    h('div', { class: 'btn-row' }, btnReplay, btnDraw, btnNew),
+    h('div', { class: 'btn-row' }, btnReplay, online ? null : btnDraw, online ? null : btnNew),
     h(
       'details',
       { open: window.matchMedia('(min-width: 1024px)').matches },
@@ -221,7 +323,7 @@ function gameScreen(
       'details',
       {},
       h('summary', {}, 'Options'),
-      ai
+      ai || online
         ? null
         : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
       h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
@@ -261,7 +363,20 @@ function gameScreen(
   const isThinking = (): boolean => store.getState().game.engine?.status === 'thinking';
   /** L'humain peut-il agir sur le plateau maintenant ? */
   const humanCanPlay = (game: ChessGameState): boolean =>
-    ai === null || (engineReady && game.turn === human && game.engine?.status !== 'thinking');
+    online
+      ? game.status === 'playing' && game.turn === online.color
+      : ai === null || (engineReady && game.turn === human && game.engine?.status !== 'thinking');
+
+  /** Joue un coup : localement, ou proposé au serveur qui le valide puis diffuse l'état. */
+  const playMove = (move: { from: Square; to: Square; promotion?: PromotionPiece }): void => {
+    if (!online) {
+      store.dispatch({ type: 'move', move });
+      return;
+    }
+    online.session.send({ type: 'chess_move', ...move });
+    clearSelection();
+    renderHighlights();
+  };
 
   const failEngine = (err: unknown): void => {
     if (disposed || (err instanceof EngineError && err.code === 'disposed')) return;
@@ -324,6 +439,7 @@ function gameScreen(
 
   const turnText = (game: ChessGameState): string => {
     if (game.status !== 'playing') return 'Partie terminée';
+    if (online) return game.turn === online.color ? 'À toi de jouer' : 'Au tour de ton adversaire';
     if (!ai) return `Trait aux ${COLOR_NAME[game.turn]}`;
     if (!engineReady) return 'Chargement de l’adversaire…';
     if (game.turn === ai) return 'L’adversaire réfléchit…';
@@ -391,7 +507,8 @@ function gameScreen(
     if (state.game === previous.game) return;
     const game = state.game;
     const prev = previous.game;
-    saveChessGame(game);
+    // En ligne, la partie vit sur le serveur : rien n'est sauvegardé localement.
+    if (!online) saveChessGame(game);
 
     const positionChanged = game.fen !== prev.fen || game.moves.length !== prev.moves.length;
     if (positionChanged) {
@@ -426,6 +543,34 @@ function gameScreen(
     if (ai) queueMicrotask(maybeRequestEngineMove);
   });
 
+  // En ligne : chaque état officiel du serveur est relu (chess.js rejoue les coups) puis affiché.
+  let promptedOffer: string | null = null;
+  const offSession = online?.session.on((e) => {
+    if (e.kind === 'state') {
+      const game = restoreGame(e.state);
+      if (game) store.dispatch({ type: 'load', game });
+    } else if (e.kind === 'message' && e.message.type === 'game_over') {
+      announce(e.message.summary);
+    }
+  });
+  const offOffers = online
+    ? store.subscribe((state) => {
+        const g = state.game;
+        const key = `${g.moves.length}:${g.drawOfferBy ?? ''}`;
+        if (!g.drawOfferBy || g.drawOfferBy === online.color || promptedOffer === key) return;
+        promptedOffer = key;
+        void withDialog(async () => {
+          const accepted = await confirmDialog({
+            title: 'Proposition de nulle',
+            message: `Les ${COLOR_NAME[opposite(online.color)]} proposent la nulle. Acceptes-tu ?`,
+            confirmLabel: 'Accepter la nulle',
+            cancelLabel: 'Refuser',
+          });
+          online.session.send({ type: accepted ? 'accept_draw' : 'decline_draw' });
+        });
+      })
+    : null;
+
   view.setState(initial);
   renderPanel();
   renderHighlights();
@@ -458,7 +603,7 @@ function gameScreen(
         renderHighlights();
         break;
       case 'move':
-        store.dispatch({ type: 'move', move: outcome.move });
+        playMove(outcome.move);
         break;
       case 'promotion':
         void askPromotion(game.turn, outcome.from, outcome.to);
@@ -484,7 +629,7 @@ function gameScreen(
     });
     busy = false;
     if (piece && humanCanPlay(store.getState().game)) {
-      store.dispatch({ type: 'move', move: { from, to, promotion: piece } });
+      playMove({ from, to, promotion: piece });
     } else {
       clearSelection();
       renderHighlights();
@@ -538,15 +683,18 @@ function gameScreen(
         const color = human ?? store.getState().game.turn;
         const ok = await confirmDialog({
           title: 'Abandonner ?',
-          message: ai
-            ? 'Tu abandonnes la partie : l’ordinateur gagne.'
-            : `Les ${COLOR_NAME[color]} abandonnent la partie. Les ${COLOR_NAME[opposite(color)]} gagnent.`,
+          message: online
+            ? 'Tu abandonnes la partie : ton adversaire gagne.'
+            : ai
+              ? 'Tu abandonnes la partie : l’ordinateur gagne.'
+              : `Les ${COLOR_NAME[color]} abandonnent la partie. Les ${COLOR_NAME[opposite(color)]} gagnent.`,
           confirmLabel: 'Abandonner',
           danger: true,
         });
         if (!ok) return;
         cancelEngine();
-        store.dispatch({ type: 'resign', color });
+        if (online) online.session.send({ type: 'resign' });
+        else store.dispatch({ type: 'resign', color });
       }),
   );
 
@@ -554,6 +702,11 @@ function gameScreen(
     'click',
     () =>
       void withDialog(async () => {
+        if (online) {
+          online.session.send({ type: 'offer_draw' });
+          toast('Proposition de nulle envoyée.');
+          return;
+        }
         const color = store.getState().game.turn;
         store.dispatch({ type: 'offer-draw', color });
         const other = opposite(color);
@@ -626,6 +779,22 @@ function gameScreen(
     leave: () => view.outro(),
     async canLeave() {
       const game = store.getState().game;
+      if (online) {
+        if (game.status === 'playing') {
+          busy = true;
+          const ok = await confirmDialog({
+            title: 'Quitter la salle ?',
+            message:
+              'Tu quittes la partie en ligne : ta place sera libérée et la partie interrompue.',
+            confirmLabel: 'Quitter la salle',
+            danger: true,
+          });
+          busy = false;
+          if (!ok) return false;
+        }
+        online.session.leave();
+        return true;
+      }
       if (game.status !== 'playing' || game.moves.length === 0) return true;
       busy = true;
       const ok = await confirmDialog({
@@ -645,6 +814,9 @@ function gameScreen(
       player?.dispose();
       player = null;
       unsubscribe();
+      offSession?.();
+      offOffers?.();
+      banner?.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();
       replace(root);

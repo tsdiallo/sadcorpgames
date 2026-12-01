@@ -78,7 +78,9 @@ export type LudoEvent =
   | { seq: number; type: 'finish'; color: LudoColor; token: number }
   | { seq: number; type: 'extra-turn'; color: LudoColor; reason: 'six' | 'capture' }
   | { seq: number; type: 'third-six-cancelled'; color: LudoColor }
-  | { seq: number; type: 'game-won'; color: LudoColor };
+  | { seq: number; type: 'game-won'; color: LudoColor }
+  /** Classement complet : un joueur suivant termine (place 2, 3…) ; le dernier est classé d'office. */
+  | { seq: number; type: 'player-finished'; color: LudoColor; place: number };
 
 /** Événement sans numéro, avant insertion dans la file. */
 export type LudoEventInput = LudoEvent extends infer E
@@ -100,8 +102,13 @@ export interface LudoGameState {
   currentPlayer: LudoColor;
   phase: LudoPhase;
   winner: LudoColor | null;
-  /** Ordre d'arrivée (au MVP, la partie s'arrête au premier). */
+  /** Ordre d'arrivée (le premier est le gagnant). */
   rank: LudoColor[];
+  /**
+   * Classement complet (bonus) : la partie continue après le premier arrivé jusqu'à ce qu'il ne
+   * reste qu'un joueur. Absent ou false : la partie s'arrête au premier arrivé (règle du MVP).
+   */
+  fullRanking?: boolean;
   /** Les EVENTS_KEPT événements les plus récents ; `nextSeq` continue sans jamais revenir à zéro. */
   events: LudoEvent[];
   nextSeq: number;

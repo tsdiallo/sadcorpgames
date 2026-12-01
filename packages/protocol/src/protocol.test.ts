@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_MESSAGE_BYTES,
+  ROOM_CODE_ALPHABET,
+  parseClientMessage,
+  parseServerMessage,
+  roomCodeSchema,
+} from './index.js';
+
+describe('codes de salle', () => {
+  it('alphabet sans caractères ambigus (0/O, 1/I/L)', () => {
+    for (const c of ['0', 'O', '1', 'I', 'L']) expect(ROOM_CODE_ALPHABET).not.toContain(c);
+  });
+
+  it('6 caractères de l’alphabet uniquement', () => {
+    expect(roomCodeSchema.safeParse('K7M2XQ').success).toBe(true);
+    expect(roomCodeSchema.safeParse('K7M2X').success).toBe(false);
+    expect(roomCodeSchema.safeParse('K7M2XO').success).toBe(false);
+    expect(roomCodeSchema.safeParse('k7m2xq').success).toBe(false);
+  });
+});
+
+describe('messages client', () => {
+  it('création de salle échecs et Ludo, avec valeurs par défaut', () => {
+    const chess = parseClientMessage(
+      JSON.stringify({ type: 'create_room', game: 'chess', options: {} }),
+    );
+    expect(chess.ok && chess.message).toEqual({
+      type: 'create_room',
+      game: 'chess',
+      options: { hostColor: 'w' },
+    });
+    const ludo = parseClientMessage(
+      JSON.stringify({ type: 'create_room', game: 'ludo', options: { playerCount: 4, humans: 2 } }),
+    );
+    expect(ludo.ok && ludo.message).toEqual({
+      type: 'create_room',
+      game: 'ludo',
+      options: { playerCount: 4, humans: 2, aiLevel: 'normal', fullRanking: false },
+    });
+  });
+
+  it('refuse plus d’humains que de places', () => {
+    const r = parseClientMessage(
+      JSON.stringify({ type: 'create_room', game: 'ludo', options: { playerCount: 2, humans: 3 } }),
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it('coup d’échecs : cases et promotion validées', () => {
+    expect(parseClientMessage('{"type":"chess_move","from":"e2","to":"e4"}').ok).toBe(true);
+    expect(parseClientMessage('{"type":"chess_move","from":"e2","to":"e9"}').ok).toBe(false);
+    expect(
+      parseClientMessage('{"type":"chess_move","from":"a7","to":"a8","promotion":"k"}').ok,
+    ).toBe(false);
+  });
+
+  it('refuse un type inconnu, du JSON invalide, un pion hors bornes, un playerId malformé', () => {
+    expect(parseClientMessage('{"type":"start_game"}').ok).toBe(false);
+    expect(parseClientMessage('{').ok).toBe(false);
+    expect(parseClientMessage('{"type":"ludo_choose_token","token":4}').ok).toBe(false);
+    expect(parseClientMessage('{"type":"join_room","code":"K7M2XQ","playerId":"abc"}').ok).toBe(
+      false,
+    );
+  });
+
+  it('la taille maximale est raisonnable', () => {
+    expect(MAX_MESSAGE_BYTES).toBeLessThanOrEqual(8192);
+  });
+});
+
+describe('messages serveur', () => {
+  it('état de salle et état de jeu', () => {
+    const room = parseServerMessage(
+      JSON.stringify({
+        type: 'room_state',
+        code: 'K7M2XQ',
+        game: 'chess',
+        you: { playerId: 'a'.repeat(32), seat: 'w' },
+        seats: [{ seat: 'w', kind: 'human', connected: true, displayName: 'Blancs' }],
+        started: false,
+        waitingFor: 1,
+      }),
+    );
+    expect(room.ok).toBe(true);
+    expect(
+      parseServerMessage(
+        JSON.stringify({ type: 'game_state', code: 'K7M2XQ', game: 'ludo', state: {} }),
+      ).ok,
+    ).toBe(true);
+  });
+});

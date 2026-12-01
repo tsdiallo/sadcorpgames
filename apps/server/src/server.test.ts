@@ -1,0 +1,270 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChessGameState } from '@jeux/chess-core';
+import type { LudoGameState } from '@jeux/ludo-core';
+import { TIMINGS, type ServerMessage } from '@jeux/protocol';
+import { ChessRoom } from './chess-room.js';
+import { isOriginAllowed, loadConfig } from './config.js';
+import { ClientConnection } from './connection.js';
+import { LudoRoom } from './ludo-room.js';
+import { RateLimiter, createGameLimiter, createRoomLimiter } from './rate-limit.js';
+import { RoomRegistry } from './rooms.js';
+
+// --- Banc d'essai : de fausses sockets reliées à de vraies ClientConnection -------------
+
+class FakeSocket {
+  sent: ServerMessage[] = [];
+  closedWith: number | null = null;
+  send(data: string) {
+    this.sent.push(JSON.parse(data) as ServerMessage);
+  }
+  close(code?: number) {
+    this.closedWith = code ?? 1000;
+  }
+  last<T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }> | undefined {
+    return [...this.sent].reverse().find((m) => m.type === type) as
+      Extract<ServerMessage, { type: T }> | undefined;
+  }
+}
+
+function harness() {
+  const registry = new RoomRegistry((code, game, options) =>
+    game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
+  );
+  const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
+  const client = (ip = '10.0.0.1') => {
+    const socket = new FakeSocket();
+    const conn = new ClientConnection(socket, ip, registry, limits);
+    const send = (msg: object) => conn.receive(JSON.stringify(msg));
+    return { socket, conn, send };
+  };
+  return { registry, client };
+}
+
+const chessState = (s: FakeSocket) => s.last('game_state')?.state as ChessGameState | undefined;
+const ludoState = (s: FakeSocket) => s.last('game_state')?.state as LudoGameState | undefined;
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+// --- Échecs ------------------------------------------------------------------------------------
+
+describe('salle d’échecs', () => {
+  function startedChess() {
+    const h = harness();
+    const host = h.client('10.0.0.1');
+    host.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = host.socket.last('room_created')?.code ?? '';
+    const guest = h.client('10.0.0.2');
+    guest.send({ type: 'join_room', code });
+    return { ...h, host, guest, code };
+  }
+
+  it('la partie démarre dès le 2ᵉ joueur, sans action de l’hôte ; hôte = Blancs', () => {
+    const { host, guest } = startedChess();
+    expect(host.socket.last('game_started')).toBeDefined();
+    expect(guest.socket.last('game_started')).toBeDefined();
+    expect(host.socket.last('room_state')?.you.seat).toBe('w');
+    expect(guest.socket.last('room_state')?.you.seat).toBe('b');
+    expect(chessState(guest.socket)?.status).toBe('playing');
+  });
+
+  it('autorité du serveur : coup hors tour et coup illégal refusés, état officiel renvoyé', () => {
+    const { host, guest } = startedChess();
+    guest.send({ type: 'chess_move', from: 'e7', to: 'e5' });
+    expect(guest.socket.last('invalid_action')?.reason).toBe('not-your-turn');
+    host.send({ type: 'chess_move', from: 'e2', to: 'e5' });
+    expect(host.socket.last('invalid_action')?.reason).toBe('illegal-move');
+    expect(chessState(host.socket)?.moves).toHaveLength(0);
+    host.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    expect(chessState(guest.socket)?.moves.map((m) => m.san)).toEqual(['e4']);
+  });
+
+  it('abandon : même résultat chez les deux joueurs', () => {
+    const { host, guest } = startedChess();
+    guest.send({ type: 'resign' });
+    expect(chessState(host.socket)?.winner).toBe('w');
+    expect(host.socket.last('game_over')?.summary).toBe(guest.socket.last('game_over')?.summary);
+  });
+
+  it('nulle : proposée par l’un, acceptée par l’autre seulement', () => {
+    const { host, guest } = startedChess();
+    host.send({ type: 'offer_draw' });
+    host.send({ type: 'accept_draw' });
+    expect(host.socket.last('invalid_action')?.reason).toBe('not-allowed');
+    guest.send({ type: 'accept_draw' });
+    expect(chessState(host.socket)?.status).toBe('draw-agreement');
+  });
+
+  it('salle pleine et salle inconnue', () => {
+    const { client, code } = startedChess();
+    const third = client('10.0.0.3');
+    third.send({ type: 'join_room', code });
+    expect(third.socket.last('error')?.code).toBe('room-full');
+    third.send({ type: 'join_room', code: 'ZZZZZZ' });
+    expect(third.socket.last('error')?.code).toBe('room-not-found');
+  });
+
+  it('reconnexion dans les 3 minutes avec le même playerId : même siège', () => {
+    const { host, guest, client, code } = startedChess();
+    const playerId = guest.socket.last('room_state')?.you.playerId;
+    guest.conn.closed();
+    expect(host.socket.last('opponent_disconnected')?.seat).toBe('b');
+    vi.advanceTimersByTime(TIMINGS.seatGrace - 1000);
+    const back = client('10.0.0.2');
+    back.send({ type: 'join_room', code, playerId });
+    expect(back.socket.last('room_state')?.you.seat).toBe('b');
+    expect(host.socket.last('opponent_reconnected')?.seat).toBe('b');
+    expect(chessState(back.socket)?.status).toBe('playing');
+  });
+
+  it('un autre onglet ne peut pas prendre un siège encore connecté', () => {
+    const { host, client, code } = startedChess();
+    const playerId = host.socket.last('room_state')?.you.playerId;
+    const tab = client('10.0.0.1');
+    tab.send({ type: 'join_room', code, playerId });
+    expect(tab.socket.last('error')?.code).toBe('seat-taken');
+  });
+
+  it('au-delà de 3 minutes sans reconnexion : partie interrompue (aborted)', () => {
+    const { host, guest } = startedChess();
+    guest.conn.closed();
+    vi.advanceTimersByTime(TIMINGS.seatGrace + 10);
+    expect(chessState(host.socket)?.status).toBe('aborted');
+    expect(host.socket.last('game_over')).toBeDefined();
+  });
+
+  it('5 minutes sans jouer à son tour : avertissement puis défaite', () => {
+    const { host } = startedChess();
+    vi.advanceTimersByTime(TIMINGS.turnInactivity - TIMINGS.turnInactivityWarning + 10);
+    expect(host.socket.last('inactivity_warning')?.seat).toBe('w');
+    vi.advanceTimersByTime(TIMINGS.turnInactivityWarning);
+    expect(chessState(host.socket)?.status).toBe('resigned');
+    expect(chessState(host.socket)?.winner).toBe('b');
+  });
+});
+
+// --- Ludo ----------------------------------------------------------------------------------------
+
+describe('salle de Ludo', () => {
+  function startedLudo(playerCount: 2 | 3 | 4, humans: number) {
+    const h = harness();
+    const host = h.client('10.0.1.1');
+    host.send({ type: 'create_room', game: 'ludo', options: { playerCount, humans } });
+    const code = host.socket.last('room_created')?.code ?? '';
+    const guests = Array.from({ length: humans - 1 }, (_, i) => {
+      const g = h.client(`10.0.1.${i + 2}`);
+      g.send({ type: 'join_room', code });
+      return g;
+    });
+    return { ...h, host, guests, code };
+  }
+
+  it('démarre quand le nombre d’humains est atteint ; les autres places sont à l’IA ; Rouge commence', () => {
+    const { host, guests } = startedLudo(4, 2);
+    expect(host.socket.last('game_started')).toBeDefined();
+    const state = ludoState(host.socket);
+    expect(state?.currentPlayer).toBe('red');
+    expect(state?.players.map((p) => p.type)).toEqual(['remote', 'remote', 'ai', 'ai']);
+    expect(guests[0]?.socket.last('room_state')?.you.seat).toBe('green');
+  });
+
+  it('seul le joueur au trait peut lancer ; le dé est tiré par le serveur', () => {
+    const { host, guests } = startedLudo(2, 2);
+    guests[0]?.send({ type: 'ludo_roll' });
+    expect(guests[0]?.socket.last('invalid_action')?.reason).toBe('not-your-turn');
+    host.send({ type: 'ludo_roll' });
+    const v = ludoState(host.socket)?.dice.value;
+    expect(v).toBeGreaterThanOrEqual(1);
+    expect(v).toBeLessThanOrEqual(6);
+  });
+
+  it('les places IA jouent seules, côté serveur', () => {
+    const { host, guests } = startedLudo(3, 2);
+    const guest = guests[0];
+    if (!guest) throw new Error('invité manquant');
+    // Les humains (Rouge, Vert) jouent jusqu'à ce que ce soit le tour de Jaune (IA).
+    for (let i = 0; i < 300 && ludoState(host.socket)?.currentPlayer !== 'yellow'; i++) {
+      const s = ludoState(host.socket);
+      if (!s) break;
+      const actor = s.currentPlayer === 'red' ? host : guest;
+      if (s.phase === 'rolling') actor.send({ type: 'ludo_roll' });
+      else {
+        const token = (s.tokens[s.currentPlayer] ?? []).findIndex((_, t) => {
+          actor.send({ type: 'ludo_choose_token', token: t });
+          return ludoState(host.socket) !== s;
+        });
+        expect(token).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expect(ludoState(host.socket)?.currentPlayer).toBe('yellow');
+    const before = ludoState(host.socket)?.nextSeq ?? 0;
+    vi.advanceTimersByTime(1500); // délai de l'IA : elle lance seule
+    const after = ludoState(host.socket);
+    expect(
+      after?.events.some((e) => e.seq >= before && e.type === 'roll' && e.color === 'yellow'),
+    ).toBe(true);
+  });
+
+  it('un humain déconnecté plus de 3 minutes est remplacé par l’IA', () => {
+    const { host, guests } = startedLudo(2, 2);
+    guests[0]?.conn.closed();
+    vi.advanceTimersByTime(TIMINGS.seatGrace + 10);
+    expect(host.socket.last('seat_replaced_by_ai')?.seat).toBe('yellow');
+    expect(ludoState(host.socket)?.players.find((p) => p.color === 'yellow')?.type).toBe('ai');
+  });
+});
+
+// --- Registre, limites, origine ---------------------------------------------------------------
+
+describe('registre et sécurité', () => {
+  it('une salle inactive depuis 15 minutes est détruite', () => {
+    const h = harness();
+    const c = h.client();
+    c.send({ type: 'create_room', game: 'chess', options: {} });
+    expect(h.registry.size).toBe(1);
+    vi.advanceTimersByTime(TIMINGS.roomExpiry + 1000);
+    h.registry.sweep();
+    expect(h.registry.size).toBe(0);
+  });
+
+  it('rafale de créations de salles : limitée par IP', () => {
+    const h = harness();
+    const c = h.client('10.9.9.9');
+    for (let i = 0; i < 6; i++) c.send({ type: 'create_room', game: 'chess', options: {} });
+    expect(c.socket.last('error')).toBeUndefined();
+    c.send({ type: 'create_room', game: 'chess', options: {} });
+    expect(c.socket.last('error')?.code).toBe('rate-limited');
+    // Une autre IP n'est pas affectée.
+    const other = h.client('10.9.9.10');
+    other.send({ type: 'create_room', game: 'chess', options: {} });
+    expect(other.socket.last('room_created')).toBeDefined();
+  });
+
+  it('messages de jeu : 20 par seconde au plus', () => {
+    let t = 0;
+    const limiter = new RateLimiter(20, 20, () => t);
+    expect(Array.from({ length: 20 }, () => limiter.take('ip')).every(Boolean)).toBe(true);
+    expect(limiter.take('ip')).toBe(false);
+    t += 1000;
+    expect(limiter.take('ip')).toBe(true);
+  });
+
+  it('message invalide refusé', () => {
+    const h = harness();
+    const c = h.client();
+    c.conn.receive('{"type":"start_game"}');
+    expect(c.socket.last('error')?.code).toBe('bad-message');
+  });
+
+  it('origine WebSocket : même hôte ou liste explicite ; jamais sans origine', () => {
+    expect(isOriginAllowed('http://192.168.1.20:8080', '192.168.1.20:8080', [])).toBe(true);
+    expect(isOriginAllowed('http://evil.example', '192.168.1.20:8080', [])).toBe(false);
+    expect(isOriginAllowed(undefined, 'localhost:8080', [])).toBe(false);
+    expect(
+      isOriginAllowed('http://localhost:5173', 'localhost:8080', ['http://localhost:5173']),
+    ).toBe(true);
+    expect(loadConfig({ ALLOWED_ORIGINS: '*, http://a.test' }).allowedOrigins).toEqual([
+      'http://a.test',
+    ]);
+  });
+});

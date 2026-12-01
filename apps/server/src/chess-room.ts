@@ -1,0 +1,152 @@
+import {
+  acceptDraw,
+  applyMove,
+  createGame,
+  declineDraw,
+  offerDraw,
+  resign,
+  type ChessGameState,
+  type Color,
+  type Square,
+} from '@jeux/chess-core';
+import { chessRoomOptionsSchema, type Seat } from '@jeux/protocol';
+import { Room, type GameMessage, type Member } from './rooms.js';
+
+/**
+ * Salle d'échecs : deux humains. L'hôte prend la couleur choisie (Blancs par défaut, ou au
+ * hasard) ; la partie démarre dès que le second joueur rejoint, sans bouton « lancer ».
+ * Chaque coup est validé par chess-core ; un coup illégal est refusé et l'état officiel renvoyé.
+ * Un joueur déconnecté plus de 3 min : partie interrompue (`aborted`). Un joueur au trait
+ * inactif 5 min : il perd par abandon.
+ */
+export class ChessRoom extends Room {
+  private readonly seats: [Color, Color];
+  private match: ChessGameState | null = null;
+
+  constructor(code: string, rawOptions: unknown) {
+    super(code, 'chess');
+    const options = chessRoomOptionsSchema.parse(rawOptions);
+    const host: Color =
+      options.hostColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : options.hostColor;
+    this.seats = [host, host === 'w' ? 'b' : 'w'];
+  }
+
+  protected humanSeats(): Seat[] {
+    return this.seats;
+  }
+
+  protected seatName(seat: Seat): string {
+    return seat === 'w' ? 'Blancs' : 'Noirs';
+  }
+
+  protected start(): void {
+    this.match = createGame({
+      id: this.code,
+      mode: 'online',
+      players: [
+        { color: 'w', type: 'remote', displayName: 'Blancs' },
+        { color: 'b', type: 'remote', displayName: 'Noirs' },
+      ],
+    });
+  }
+
+  protected gameState(): unknown {
+    return this.match;
+  }
+
+  protected seatToPlay(): Seat | null {
+    return this.match && this.match.status === 'playing' ? this.match.turn : null;
+  }
+
+  isOver(): boolean {
+    return this.match !== null && this.match.status !== 'playing';
+  }
+
+  handle(member: Member, message: GameMessage): void {
+    this.touch();
+    const game = this.match;
+    if (!game) return this.reject(member, 'game-not-started', 'La partie n’a pas commencé.');
+    if (game.status !== 'playing')
+      return this.reject(member, 'game-over', 'La partie est terminée.');
+    const color = member.seat as Color;
+
+    switch (message.type) {
+      case 'chess_move': {
+        if (game.turn !== color)
+          return this.reject(member, 'not-your-turn', 'Ce n’est pas ton tour.');
+        // Cases déjà validées par le schéma du protocole (a1–h8).
+        const from = message.from as Square;
+        const to = message.to as Square;
+        const res = applyMove(
+          game,
+          message.promotion ? { from, to, promotion: message.promotion } : { from, to },
+        );
+        if (!res.ok) return this.reject(member, 'illegal-move', 'Coup illégal.');
+        this.update(res.value.state);
+        return;
+      }
+      case 'resign':
+        this.update(resign(game, color));
+        return;
+      case 'offer_draw':
+        if (game.drawOfferBy !== null)
+          return this.reject(member, 'not-allowed', 'Une proposition est déjà en cours.');
+        this.update(offerDraw(game, color));
+        return;
+      case 'accept_draw': {
+        if (game.drawOfferBy === null || game.drawOfferBy === color) {
+          return this.reject(member, 'not-allowed', 'Aucune proposition de nulle à accepter.');
+        }
+        this.update(acceptDraw(game, color));
+        return;
+      }
+      case 'decline_draw':
+        if (game.drawOfferBy === null || game.drawOfferBy === color) {
+          return this.reject(member, 'not-allowed', 'Aucune proposition de nulle à refuser.');
+        }
+        this.update(declineDraw(game));
+        return;
+      default:
+        return this.reject(member, 'not-allowed', 'Action impossible dans une partie d’échecs.');
+    }
+  }
+
+  protected onSeatLost(member: Member, reason: 'disconnected' | 'inactive'): void {
+    const game = this.match;
+    if (!game || game.status !== 'playing') return;
+    if (reason === 'inactive') {
+      // Inactif au trait 5 min : défaite par abandon.
+      this.match = resign(game, member.seat as Color);
+    } else {
+      this.match = { ...game, status: 'aborted', winner: null, drawOfferBy: null };
+    }
+    this.announceEnd();
+  }
+
+  private update(next: ChessGameState): void {
+    this.match = next;
+    this.afterChange();
+    if (next.status !== 'playing') this.announceEnd();
+  }
+
+  private announceEnd(): void {
+    const g = this.match;
+    if (!g) return;
+    const name = (c: Color | null) => (c === 'w' ? 'Blancs' : 'Noirs');
+    const summary: Record<string, string> = {
+      checkmate: `Échec et mat : les ${name(g.winner)} gagnent.`,
+      resigned: `Abandon : les ${name(g.winner)} gagnent.`,
+      stalemate: 'Pat : partie nulle.',
+      'draw-fifty': 'Partie nulle (règle des 50 coups).',
+      'draw-threefold': 'Partie nulle (triple répétition).',
+      'draw-material': 'Partie nulle (matériel insuffisant).',
+      'draw-agreement': 'Partie nulle d’un commun accord.',
+      aborted: 'Partie interrompue : un joueur ne s’est pas reconnecté à temps.',
+    };
+    this.broadcast({
+      type: 'game_over',
+      code: this.code,
+      summary: summary[g.status] ?? 'Partie terminée.',
+    });
+  }
+}

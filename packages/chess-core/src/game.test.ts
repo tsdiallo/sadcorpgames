@@ -244,3 +244,12 @@ describe('restauration d’une sauvegarde', () => {
     expect(restoreGame({ ...g, initialFen: 'pas une fen' })).toBeNull();
   });
 });
+
+describe('partie en ligne interrompue', () => {
+  it('restaure le statut aborted envoyé par le serveur', () => {
+    const g = { ...play(newGame(), 'e2e4'), status: 'aborted' as const, winner: null };
+    const restored = restoreGame(JSON.parse(JSON.stringify(g)));
+    expect(restored?.status).toBe('aborted');
+    expect(restored?.moves).toHaveLength(1);
+  });
+});

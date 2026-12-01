@@ -37,6 +37,8 @@ export interface CreateLudoOptions {
   playerCount: 2 | 3 | 4;
   /** Type de chaque couleur présente ; une couleur non précisée est humaine. */
   seats?: SeatConfig[];
+  /** Jouer jusqu'au classement complet (défaut : arrêt au premier arrivé). */
+  fullRanking?: boolean;
 }
 
 export function createLudoGame(options: CreateLudoOptions): LudoGameState {
@@ -69,6 +71,7 @@ export function createLudoGame(options: CreateLudoOptions): LudoGameState {
     rank: [],
     events: [],
     nextSeq: 1,
+    ...(options.fullRanking ? { fullRanking: true } : {}),
   };
   return withEvents(state, [
     { type: 'game-start', colors },
@@ -209,10 +212,31 @@ export function chooseToken(state: LudoGameState, token: number): Result<LudoGam
   };
 
   if (own.every((p) => p === 'finished')) {
-    events.push({ type: 'game-won', color });
-    next = { ...next, phase: 'game-over', winner: color, rank: [...next.rank, color] };
-    next = { ...next, dice: { ...next.dice, rollsRemaining: 0 } };
-    return { ok: true, value: withEvents(next, events) };
+    const rank = [...next.rank, color];
+    events.push(
+      rank.length === 1
+        ? { type: 'game-won', color }
+        : { type: 'player-finished', color, place: rank.length },
+    );
+    const remaining = next.players.map((p) => p.color).filter((c) => !rank.includes(c));
+    const over = !next.fullRanking || remaining.length <= 1;
+    if (over && next.fullRanking) {
+      // Classement complet : le dernier joueur restant est classé d'office.
+      for (const c of remaining) {
+        rank.push(c);
+        events.push({ type: 'player-finished', color: c, place: rank.length });
+      }
+    }
+    next = {
+      ...next,
+      rank,
+      winner: rank[0] ?? color,
+      // Le joueur arrivé quitte le tour : ses lancers bonus éventuels sont perdus.
+      dice: { ...next.dice, rollsRemaining: 0 },
+      ...(over ? { phase: 'game-over' as const } : {}),
+    };
+    next = withEvents(next, events);
+    return { ok: true, value: over ? next : endTurn(next) };
   }
 
   next = withEvents(next, events);
@@ -245,10 +269,15 @@ function capturesAt(state: LudoGameState, color: LudoColor, to: TokenPosition): 
   return captured;
 }
 
+/** Joueur suivant dans l'ordre horaire, en sautant ceux qui ont déjà terminé. */
 function nextColor(state: LudoGameState): LudoColor {
   const order = state.players.map((p) => p.color);
   const idx = order.indexOf(state.currentPlayer);
-  return order[(idx + 1) % order.length] ?? state.currentPlayer;
+  for (let step = 1; step <= order.length; step++) {
+    const c = order[(idx + step) % order.length];
+    if (c && !state.rank.includes(c)) return c;
+  }
+  return state.currentPlayer;
 }
 
 function endTurn(state: LudoGameState): LudoGameState {

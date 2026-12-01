@@ -20,7 +20,9 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "server": "npm run dev -w @jeux/server",
+    "build:server": "npm run build -w @jeux/server"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

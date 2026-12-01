@@ -46,6 +46,7 @@ export default defineConfig({
     // Three.js seul pèse ~600 ko non compressés ; il n'est chargé qu'à l'entrée dans un jeu.
     chunkSizeWarningLimit: 800,
   },
-  server: { host: true },
-  preview: { host: true },
+  // Développement : le WebSocket /ws est relayé vers le serveur de jeu (npm run server, port 8080).
+  server: { host: true, proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } } },
+  preview: { host: true, proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } } },
 });

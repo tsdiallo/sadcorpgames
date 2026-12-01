@@ -31,6 +31,8 @@ export function describeEvent(e: LudoEvent): string | null {
       return 'Troisième 6 d’affilée : lancer annulé, fin du tour.';
     case 'game-won':
       return `${COLOR_NAMES_FR[e.color]} a rentré ses 4 pions et gagne la partie !`;
+    case 'player-finished':
+      return `${COLOR_NAMES_FR[e.color]} termine ${e.place === 1 ? '1er' : `${e.place}e`}.`;
   }
 }
 

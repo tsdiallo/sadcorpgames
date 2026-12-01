@@ -1,0 +1,208 @@
+/**
+ * @jeux/protocol — source unique des messages échangés entre le client web et le serveur
+ * (étape E, jeu en LAN). Chaque message est un objet JSON `{ type, ... }` validé par zod
+ * des deux côtés ; les types TypeScript sont dérivés des schémas.
+ *
+ * Le serveur est la source de vérité : le client propose (coup, lancer, choix de pion), le serveur
+ * valide avec chess-core / ludo-core et diffuse l'état officiel.
+ */
+import { z } from 'zod';
+
+/** Taille maximale d'un message (octets) ; au-delà, la connexion est refusée ou fermée. */
+export const MAX_MESSAGE_BYTES = 4096;
+
+/** Codes de salle : 6 caractères lisibles, sans 0/O ni 1/I/L. */
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_LENGTH = 6;
+export const roomCodeSchema = z
+  .string()
+  .length(ROOM_CODE_LENGTH)
+  .regex(new RegExp(`^[${ROOM_CODE_ALPHABET}]+$`));
+
+/** Identifiant de siège attribué par le serveur (aléatoire, 128 bits en hexadécimal). */
+export const playerIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+
+const square = z.string().regex(/^[a-h][1-8]$/);
+const chessColor = z.enum(['w', 'b']);
+const ludoColor = z.enum(['red', 'green', 'yellow', 'blue']);
+
+// ---------------------------------------------------------------------------
+// Client → serveur
+
+export const chessRoomOptionsSchema = z.object({
+  /** Couleur de l'hôte (Blancs par défaut). */
+  hostColor: z.enum(['w', 'b', 'random']).default('w'),
+});
+
+export const ludoRoomOptionsSchema = z
+  .object({
+    playerCount: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+    /** Nombre d'humains attendus ; les autres places sont tenues par l'IA du serveur. */
+    humans: z.number().int().min(2).max(4),
+    aiLevel: z.enum(['easy', 'normal']).default('normal'),
+    /** Jouer jusqu'au classement complet (sinon la partie s'arrête au premier arrivé). */
+    fullRanking: z.boolean().default(false),
+  })
+  .refine((o) => o.humans <= o.playerCount, { message: 'Plus d’humains que de places' });
+
+/** Création de salle : discriminée par le jeu. */
+export const createRoomSchema = z.discriminatedUnion('game', [
+  z.object({
+    type: z.literal('create_room'),
+    game: z.literal('chess'),
+    options: chessRoomOptionsSchema,
+  }),
+  z.object({
+    type: z.literal('create_room'),
+    game: z.literal('ludo'),
+    options: ludoRoomOptionsSchema,
+  }),
+]);
+
+const otherClientMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('join_room'),
+    code: roomCodeSchema,
+    /** Fourni pour reprendre son siège après une déconnexion. */
+    playerId: playerIdSchema.optional(),
+  }),
+  z.object({ type: z.literal('leave_room') }),
+  z.object({
+    type: z.literal('chess_move'),
+    from: square,
+    to: square,
+    promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
+  }),
+  z.object({ type: z.literal('ludo_roll') }),
+  z.object({ type: z.literal('ludo_choose_token'), token: z.number().int().min(0).max(3) }),
+  z.object({ type: z.literal('resign') }),
+  z.object({ type: z.literal('offer_draw') }),
+  z.object({ type: z.literal('accept_draw') }),
+  z.object({ type: z.literal('decline_draw') }),
+  z.object({ type: z.literal('pong'), t: z.number() }),
+]);
+
+export const clientMessageSchema = z.union([createRoomSchema, otherClientMessageSchema]);
+export type ClientMessage = z.infer<typeof clientMessageSchema>;
+
+// ---------------------------------------------------------------------------
+// Serveur → client
+
+export const seatSchema = z.union([chessColor, ludoColor]);
+export type Seat = z.infer<typeof seatSchema>;
+
+export const seatInfoSchema = z.object({
+  seat: seatSchema,
+  kind: z.enum(['human', 'ai', 'open']),
+  connected: z.boolean(),
+  displayName: z.string().max(40),
+});
+export type SeatInfo = z.infer<typeof seatInfoSchema>;
+
+export const invalidReasonSchema = z.enum([
+  'not-your-turn',
+  'illegal-move',
+  'wrong-phase',
+  'game-not-started',
+  'game-over',
+  'not-in-room',
+  'not-allowed',
+]);
+export type InvalidReason = z.infer<typeof invalidReasonSchema>;
+
+export const errorCodeSchema = z.enum([
+  'bad-message',
+  'room-not-found',
+  'room-full',
+  'rate-limited',
+  'seat-taken',
+  'server-error',
+]);
+export type ErrorCode = z.infer<typeof errorCodeSchema>;
+
+export const serverMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('room_created'), code: roomCodeSchema, playerId: playerIdSchema }),
+  z.object({
+    type: z.literal('room_state'),
+    code: roomCodeSchema,
+    game: z.enum(['chess', 'ludo']),
+    you: z.object({ playerId: playerIdSchema, seat: seatSchema }),
+    seats: z.array(seatInfoSchema),
+    started: z.boolean(),
+    /** Humains encore attendus avant le démarrage. */
+    waitingFor: z.number().int().min(0),
+  }),
+  z.object({ type: z.literal('game_started'), code: roomCodeSchema }),
+  /** État officiel de la partie (ChessGameState ou LudoGameState, relu par le client). */
+  z.object({
+    type: z.literal('game_state'),
+    code: roomCodeSchema,
+    game: z.enum(['chess', 'ludo']),
+    state: z.unknown(),
+  }),
+  z.object({
+    type: z.literal('invalid_action'),
+    reason: invalidReasonSchema,
+    message: z.string(),
+  }),
+  z.object({ type: z.literal('opponent_disconnected'), seat: seatSchema }),
+  z.object({ type: z.literal('opponent_reconnected'), seat: seatSchema }),
+  z.object({ type: z.literal('seat_replaced_by_ai'), seat: seatSchema }),
+  z.object({
+    type: z.literal('game_over'),
+    code: roomCodeSchema,
+    /** Résumé lisible, en français. */
+    summary: z.string(),
+  }),
+  z.object({
+    type: z.literal('inactivity_warning'),
+    seat: seatSchema,
+    secondsLeft: z.number().int().min(0),
+  }),
+  z.object({ type: z.literal('error'), code: errorCodeSchema, message: z.string() }),
+  z.object({ type: z.literal('ping'), t: z.number() }),
+]);
+export type ServerMessage = z.infer<typeof serverMessageSchema>;
+
+// ---------------------------------------------------------------------------
+// Aides
+
+export type ParseResult<T> = { ok: true; message: T } | { ok: false; error: string };
+
+/** Lit un message brut (texte JSON) et le valide. Ne lève jamais d'exception. */
+export function parseClientMessage(raw: string): ParseResult<ClientMessage> {
+  return parse(raw, clientMessageSchema);
+}
+
+export function parseServerMessage(raw: string): ParseResult<ServerMessage> {
+  return parse(raw, serverMessageSchema);
+}
+
+function parse<T>(raw: string, schema: z.ZodType<T>): ParseResult<T> {
+  if (raw.length > MAX_MESSAGE_BYTES * 64) return { ok: false, error: 'message trop long' };
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'JSON invalide' };
+  }
+  const result = schema.safeParse(data);
+  return result.success
+    ? { ok: true, message: result.data }
+    : { ok: false, error: result.error.issues[0]?.message ?? 'message invalide' };
+}
+
+/** Durées du protocole (millisecondes), partagées par le client et le serveur. */
+export const TIMINGS = {
+  /** Intervalle des pings serveur. */
+  pingInterval: 15_000,
+  /** Un siège déconnecté est gardé ce temps (bascule d'appli, veille mobile). */
+  seatGrace: 3 * 60_000,
+  /** Salle vide ou inactive détruite après ce délai. */
+  roomExpiry: 15 * 60_000,
+  /** Inactivité d'un joueur au trait : avertissement puis abandon. */
+  turnInactivity: 5 * 60_000,
+  turnInactivityWarning: 60_000,
+  /** Copie d'identité en localStorage : valable 90 s (secours si sessionStorage a été vidé). */
+  identityFallback: 90_000,
+} as const;

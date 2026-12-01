@@ -1,0 +1,12 @@
+# Lancement local / LAN : docker compose up --build
+# Puis http://localhost:8080 (ou http://<IP-de-cette-machine>:8080 depuis un autre appareil du réseau).
+services:
+  jeux:
+    build: .
+    image: salle-de-jeux-3d:local
+    ports:
+      - '${PORT:-8080}:8080'
+    environment:
+      # Origines WebSocket supplémentaires (la même origine est toujours acceptée). Jamais « * ».
+      ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:-}'
+    restart: unless-stopped

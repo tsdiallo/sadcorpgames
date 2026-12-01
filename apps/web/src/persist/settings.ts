@@ -7,7 +7,7 @@ export interface ChessSettings {
   rotateBoard: boolean;
   showCoordinates: boolean;
   /** Dernier mode choisi sur l'écran de configuration. */
-  mode: 'local-hotseat' | 'ai';
+  mode: 'local-hotseat' | 'ai' | 'online';
   aiLevel: AiLevelId;
   /** Couleur jouée par l'humain contre l'IA. */
   humanColor: 'w' | 'b' | 'random';
@@ -31,7 +31,7 @@ export function loadChessSettings(): ChessSettings {
   return {
     rotateBoard: bool('rotateBoard'),
     showCoordinates: bool('showCoordinates'),
-    mode: r['mode'] === 'ai' ? 'ai' : 'local-hotseat',
+    mode: r['mode'] === 'ai' || r['mode'] === 'online' ? r['mode'] : 'local-hotseat',
     aiLevel: AI_LEVEL_IDS.find((id) => id === r['aiLevel']) ?? DEFAULTS.aiLevel,
     humanColor: r['humanColor'] === 'b' || r['humanColor'] === 'random' ? r['humanColor'] : 'w',
   };

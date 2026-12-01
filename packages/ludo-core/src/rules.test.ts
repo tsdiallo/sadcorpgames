@@ -341,3 +341,54 @@ describe('fin de partie', () => {
     expect(new Set(seqs).size).toBe(seqs.length);
   });
 });
+
+describe('classement complet (bonus)', () => {
+  const full = (n: 2 | 3 | 4) => createLudoGame({ id: 'f', playerCount: n, fullRanking: true });
+
+  it('sans l’option, la partie s’arrête au premier arrivé (règle du MVP)', () => {
+    const s = setup({ red: ['finished', 'finished', 'finished', { homeColumn: 4 }] });
+    const after = ok(chooseToken(ok(roll(s, 1)), 3));
+    expect(after.phase).toBe('game-over');
+    expect(after.rank).toEqual(['red']);
+  });
+
+  it('avec l’option, la partie continue en sautant le joueur arrivé', () => {
+    const s = setup(
+      { red: ['finished', 'finished', 'finished', { homeColumn: 4 }] },
+      'red',
+      full(4),
+    );
+    const after = ok(chooseToken(ok(roll(s, 1)), 3));
+    expect(after.phase).toBe('rolling');
+    expect(after.winner).toBe('red');
+    expect(after.rank).toEqual(['red']);
+    expect(after.currentPlayer).toBe('green');
+    // Le tour suivant de Bleu passe directement à Vert (Rouge est sauté).
+    const blue = { ...after, currentPlayer: 'blue' as const };
+    const next = ok(roll(blue, 3));
+    expect(next.currentPlayer).toBe('green');
+  });
+
+  it('quand il ne reste qu’un joueur, il est classé dernier et la partie se termine', () => {
+    let s = setup(
+      {
+        red: ['finished', 'finished', 'finished', 'finished'],
+        green: ['finished', 'finished', 'finished', { homeColumn: 4 }],
+      },
+      'green',
+      full(3),
+    );
+    s = { ...s, rank: ['red'], winner: 'red' };
+    const after = ok(chooseToken(ok(roll(s, 1)), 3));
+    expect(after.phase).toBe('game-over');
+    expect(after.rank).toEqual(['red', 'green', 'yellow']);
+    expect(after.winner).toBe('red');
+    expect(types(newEvents(s, after))).toEqual([
+      'roll',
+      'move',
+      'finish',
+      'player-finished',
+      'player-finished',
+    ]);
+  });
+});

@@ -196,3 +196,35 @@ describe('restauration', () => {
     expect(restoreLudoGame({ ...g, phase: 'game-over' })).toBeNull(); // sans gagnant
   });
 });
+
+describe('classement complet simulé', () => {
+  it('4 joueurs IA : la partie va jusqu’au classement des 4 couleurs', () => {
+    const rng = mulberry32(42);
+    let s = createLudoGame({
+      id: 'full',
+      playerCount: 4,
+      fullRanking: true,
+      seats: (['red', 'green', 'yellow', 'blue'] as const).map((color) => ({
+        color,
+        type: 'ai' as const,
+      })),
+    });
+    for (let i = 0; i < 20000 && s.phase !== 'game-over'; i++) {
+      if (s.phase === 'rolling') {
+        const r = roll(s, rollDie(rng));
+        if (!r.ok) throw new Error(r.error);
+        s = r.value;
+      } else {
+        const m = chooseAiMove(s, 'normal', rng);
+        if (!m) throw new Error('aucun coup');
+        const r = chooseToken(s, m.token);
+        if (!r.ok) throw new Error(r.error);
+        s = r.value;
+      }
+    }
+    expect(s.phase).toBe('game-over');
+    expect([...s.rank].sort()).toEqual(['blue', 'green', 'red', 'yellow']);
+    expect(s.winner).toBe(s.rank[0]);
+    expect(restoreLudoGame(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+});

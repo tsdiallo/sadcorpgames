@@ -8,6 +8,7 @@ import {
   finishedCount,
   legalMoves,
   playerOf,
+  restoreLudoGame,
   type LudoColor,
   type LudoGameState,
   type LudoMove,
@@ -23,6 +24,8 @@ import { RendererUnavailableError } from '../scene/renderer';
 import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
+import { lobbyScreen, onlineBanner } from '../net/lobby';
+import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
 import { describeEvent } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
@@ -35,16 +38,83 @@ const AI_CHOOSE_DELAY = 350;
 /** Écran /ludo : configuration puis partie locale (humains sur cet appareil + IA). */
 export const ludoScreen: ScreenFactory = (root, ctx) => {
   let active: Screen | null = null;
+  let session: OnlineSession | null = null;
   const show = (build: () => Screen): void => {
     active?.unmount();
     active = null;
     active = build();
   };
-  const startGame = (game: LudoGameState): void =>
-    show(() => gameScreen(root, ctx, game, startSetup));
-  const startSetup = (): void => show(() => setupScreen(root, startGame));
+  const startGame = (game: LudoGameState, online?: OnlineContext): void =>
+    show(() => gameScreen(root, ctx, game, startSetup, online));
+  const startSetup = (): void =>
+    show(() =>
+      setupScreen(root, startGame, {
+        create: (options) => void createRoom(options),
+        join: (code) => ctx.navigate(`/ludo/room/${code}`),
+      }),
+    );
 
-  if (ctx.params.get('resume') === '1') {
+  // --- En ligne (étape E)
+  const leaveRoom = (): void => {
+    session?.leave();
+    session = null;
+    ctx.navigate('/ludo');
+  };
+  const enterRoom = (s: OnlineSession): void => {
+    session = s;
+    history.replaceState(null, '', `/ludo/room/${s.code}`);
+    let started = false;
+    const startOnline = (): void => {
+      const game = s.state ? restoreLudoGame(s.state) : null;
+      const color = s.mySeat as LudoColor | null;
+      if (started || !game || !color || !COLORS.includes(color)) return;
+      started = true;
+      startGame(game, { session: s, color, onLeave: leaveRoom });
+    };
+    if (s.room?.started && s.state) startOnline();
+    else {
+      show(() =>
+        lobbyScreen(root, s, {
+          title: 'Ludo en ligne',
+          onStarted: startOnline,
+          onLeave: leaveRoom,
+        }),
+      );
+    }
+  };
+  const createRoom = async (options: OnlineLudoOptions): Promise<void> => {
+    replace(
+      root,
+      h(
+        'div',
+        { class: 'loader', role: 'status' },
+        h('div', { class: 'loader-bar' }),
+        'Création de la salle…',
+      ),
+    );
+    try {
+      enterRoom(await OnlineSession.create('ludo', { type: 'create_room', game: 'ludo', options }));
+    } catch (err) {
+      startSetup();
+      toast(describeOnlineError(err), 6000);
+    }
+  };
+
+  const roomCode = ctx.route['code'];
+  if (roomCode) {
+    replace(
+      root,
+      h(
+        'div',
+        { class: 'loader', role: 'status' },
+        h('div', { class: 'loader-bar' }),
+        'Connexion à la salle…',
+      ),
+    );
+    OnlineSession.join('ludo', roomCode.toUpperCase()).then(enterRoom, (err: unknown) =>
+      show(() => errorScreen(root, 'Impossible de rejoindre la salle', describeOnlineError(err))),
+    );
+  } else if (ctx.params.get('resume') === '1') {
     const saved = loadLudoGame();
     if (saved) startGame(saved);
     else {
@@ -55,11 +125,29 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
     startSetup();
   }
   return {
-    unmount: () => active?.unmount(),
+    unmount: () => {
+      active?.unmount();
+      // Navigation hors de la salle : déconnexion sans libérer le siège (gardé 3 min).
+      session?.dispose();
+      session = null;
+    },
     canLeave: () => active?.canLeave?.() ?? Promise.resolve(true),
     leave: () => active?.leave?.() ?? Promise.resolve(),
   };
 };
+
+interface OnlineLudoOptions {
+  playerCount: 2 | 3 | 4;
+  humans: number;
+  aiLevel: 'easy' | 'normal';
+  fullRanking: boolean;
+}
+
+interface OnlineContext {
+  session: OnlineSession;
+  color: LudoColor;
+  onLeave(): void;
+}
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -69,12 +157,21 @@ type SeatChoice = 'human' | 'ai-easy' | 'ai-normal';
 interface LudoSetupSettings {
   playerCount: 2 | 3 | 4;
   seats: Record<LudoColor, SeatChoice>;
+  /** Bonus : jouer jusqu'au classement complet. */
+  fullRanking: boolean;
+  online: boolean;
+  humans: number;
+  aiLevel: 'easy' | 'normal';
 }
 
 const SETTINGS_KEY = 'settings:ludo';
 const DEFAULT_SETUP: LudoSetupSettings = {
   playerCount: 2,
   seats: { red: 'human', green: 'ai-normal', yellow: 'ai-normal', blue: 'ai-normal' },
+  fullRanking: false,
+  online: false,
+  humans: 2,
+  aiLevel: 'normal',
 };
 
 function loadSetup(): LudoSetupSettings {
@@ -85,16 +182,56 @@ function loadSetup(): LudoSetupSettings {
     const v = raw?.seats?.[c];
     if (v === 'human' || v === 'ai-easy' || v === 'ai-normal') seats[c] = v;
   }
-  return { playerCount: count === 3 || count === 4 ? count : 2, seats };
+  return {
+    playerCount: count === 3 || count === 4 ? count : 2,
+    seats,
+    fullRanking: raw?.fullRanking === true,
+    online: raw?.online === true,
+    humans: typeof raw?.humans === 'number' && raw.humans >= 2 && raw.humans <= 4 ? raw.humans : 2,
+    aiLevel: raw?.aiLevel === 'easy' ? 'easy' : 'normal',
+  };
 }
 
 function presentColors(count: 2 | 3 | 4): LudoColor[] {
   return createLudoGame({ id: 'x', playerCount: count }).players.map((p) => p.color);
 }
 
-function setupScreen(root: HTMLElement, onStart: (game: LudoGameState) => void): Screen {
+function setupScreen(
+  root: HTMLElement,
+  onStart: (game: LudoGameState) => void,
+  online: { create(options: OnlineLudoOptions): void; join(code: string): void },
+): Screen {
   const settings = loadSetup();
   const saved = loadLudoGame();
+  const modeLocal = h('input', {
+    type: 'radio',
+    name: 'ludo-mode',
+    value: 'local',
+    checked: !settings.online,
+  });
+  const modeOnline = h('input', {
+    type: 'radio',
+    name: 'ludo-mode',
+    value: 'online',
+    checked: settings.online,
+  });
+  const fullRanking = h('input', { type: 'checkbox', checked: settings.fullRanking });
+  const humansSelect = h('select', { class: 'select', 'aria-label': 'Nombre de joueurs humains' });
+  const aiLevelSelect = h(
+    'select',
+    { class: 'select', 'aria-label': 'Niveau de l’ordinateur' },
+    h('option', { value: 'normal' }, 'Ordinateur — normal'),
+    h('option', { value: 'easy' }, 'Ordinateur — facile'),
+  );
+  aiLevelSelect.value = settings.aiLevel;
+  const codeInput = h('input', {
+    class: 'code-input',
+    type: 'text',
+    autocomplete: 'off',
+    maxlength: 6,
+    'aria-label': 'Code de la salle',
+    placeholder: 'CODE',
+  });
 
   const countInputs = ([2, 3, 4] as const).map((n) =>
     h('input', {
@@ -136,8 +273,17 @@ function setupScreen(root: HTMLElement, onStart: (game: LudoGameState) => void):
     const count = Number(countInputs.find((i) => i.checked)?.value ?? 2) as 2 | 3 | 4;
     const seats = { ...DEFAULT_SETUP.seats };
     for (const c of COLORS) seats[c] = (seatSelects.get(c)?.value ?? 'human') as SeatChoice;
-    return { playerCount: count, seats };
+    return {
+      playerCount: count,
+      seats,
+      fullRanking: fullRanking.checked,
+      online: modeOnline.checked,
+      humans: Math.min(count, Number(humansSelect.value) || 2),
+      aiLevel: aiLevelSelect.value === 'easy' ? 'easy' : 'normal',
+    };
   };
+  const localBox = h('div', {});
+  const onlineBox = h('div', {});
   const refresh = (): void => {
     const s = read();
     const present = presentColors(s.playerCount);
@@ -145,10 +291,40 @@ function setupScreen(root: HTMLElement, onStart: (game: LudoGameState) => void):
       const row = seatRows.get(c);
       if (row) row.hidden = !present.includes(c); // une couleur absente n'apparaît pas
     }
-    writeJson(SETTINGS_KEY, s);
+    // Humains en ligne : de 2 au nombre de places.
+    const wanted = Math.min(Math.max(2, s.humans), s.playerCount);
+    replace(
+      humansSelect,
+      ...Array.from({ length: s.playerCount - 1 }, (_, i) =>
+        h('option', { value: String(i + 2) }, `${i + 2} humains`),
+      ),
+    );
+    humansSelect.value = String(wanted);
+    localBox.hidden = s.online;
+    onlineBox.hidden = !s.online;
+    fullRankingNote.textContent = s.fullRanking
+      ? 'La partie continue jusqu’à ce qu’il ne reste qu’un joueur.'
+      : 'La partie s’arrête dès qu’un joueur a rentré ses 4 pions.';
+    writeJson(SETTINGS_KEY, { ...s, humans: wanted });
   };
-  for (const i of countInputs) i.addEventListener('change', refresh);
-  for (const s of seatSelects.values()) s.addEventListener('change', refresh);
+  const fullRankingNote = h('span', { class: 'muted' });
+  for (const i of [...countInputs, modeLocal, modeOnline, fullRanking])
+    i.addEventListener('change', refresh);
+  for (const sel of [...seatSelects.values(), humansSelect, aiLevelSelect])
+    sel.addEventListener('change', refresh);
+  const joinRoom = (): void => {
+    const code = codeInput.value.trim().toUpperCase();
+    if (!/^[A-Z2-9]{6}$/.test(code)) {
+      codeInput.setCustomValidity('Le code fait 6 caractères.');
+      codeInput.reportValidity();
+      return;
+    }
+    online.join(code);
+  };
+  codeInput.addEventListener('input', () => codeInput.setCustomValidity(''));
+  codeInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') joinRoom();
+  });
 
   const start = async (): Promise<void> => {
     if (saved) {
@@ -173,9 +349,76 @@ function setupScreen(root: HTMLElement, onStart: (game: LudoGameState) => void):
         id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()),
         playerCount: s.playerCount,
         seats,
+        fullRanking: s.fullRanking,
       }),
     );
   };
+
+  replace(
+    localBox,
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Qui joue chaque couleur ?'),
+      ...COLORS.map((c) => seatRows.get(c) ?? null),
+    ),
+    h(
+      'button',
+      { class: 'btn btn-primary', type: 'button', onclick: () => void start() },
+      'Commencer la partie',
+    ),
+  );
+  replace(
+    onlineBox,
+    h(
+      'p',
+      { class: 'muted', style: 'margin-top:0' },
+      'Chaque joueur humain rejoint depuis son appareil, sur le même réseau. Les places restantes sont tenues par l’ordinateur du serveur. Le serveur de jeu doit être lancé (npm run server ou docker compose up).',
+    ),
+    h(
+      'label',
+      { class: 'seat-row' },
+      h('span', {}, ''),
+      h('span', {}, 'Joueurs humains'),
+      humansSelect,
+    ),
+    h(
+      'label',
+      { class: 'seat-row' },
+      h('span', {}, ''),
+      h('span', {}, 'Places libres'),
+      aiLevelSelect,
+    ),
+    h(
+      'button',
+      {
+        class: 'btn btn-primary',
+        type: 'button',
+        style: 'margin-top:12px',
+        onclick: () => {
+          const s = read();
+          online.create({
+            playerCount: s.playerCount,
+            humans: Math.min(s.humans, s.playerCount),
+            aiLevel: s.aiLevel,
+            fullRanking: s.fullRanking,
+          });
+        },
+      },
+      'Créer une salle',
+    ),
+    h(
+      'fieldset',
+      { style: 'margin-top:16px' },
+      h('legend', {}, 'Ou rejoindre une salle'),
+      h(
+        'div',
+        { class: 'btn-row', style: 'align-items:center' },
+        codeInput,
+        h('button', { class: 'btn', type: 'button', onclick: joinRoom }, 'Rejoindre'),
+      ),
+    ),
+  );
 
   replace(
     root,
@@ -232,14 +475,19 @@ function setupScreen(root: HTMLElement, onStart: (game: LudoGameState) => void):
         h(
           'fieldset',
           {},
-          h('legend', {}, 'Qui joue chaque couleur ?'),
-          ...COLORS.map((c) => seatRows.get(c) ?? null),
+          h('legend', {}, 'Où jouer ?'),
+          h('label', { class: 'check' }, modeLocal, 'Sur cet appareil (humains et ordinateur)'),
+          h('label', { class: 'check' }, modeOnline, 'En ligne (réseau local)'),
         ),
         h(
-          'button',
-          { class: 'btn btn-primary', type: 'button', onclick: () => void start() },
-          'Commencer la partie',
+          'fieldset',
+          {},
+          h('legend', {}, 'Fin de partie'),
+          h('label', { class: 'check' }, fullRanking, 'Jouer jusqu’au classement complet'),
+          fullRankingNote,
         ),
+        localBox,
+        onlineBox,
       ),
     ),
   );
@@ -255,9 +503,16 @@ function gameScreen(
   ctx: ScreenContext,
   initial: LudoGameState,
   onNewGame: () => void,
+  online?: OnlineContext,
 ): Screen {
   const store = createLudoStore(initial);
-  const humans = initial.players.filter((p) => p.type === 'human').map((p) => p.color);
+  // Humains sur cet appareil (hotseat) ; en ligne, seul ce joueur agit ici.
+  const humans = online
+    ? [online.color]
+    : initial.players.filter((p) => p.type === 'human').map((p) => p.color);
+  const banner = online
+    ? onlineBanner(online.session, (seat) => COLOR_NAMES_FR[seat as LudoColor])
+    : null;
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
@@ -283,7 +538,25 @@ function gameScreen(
   const side = h(
     'aside',
     { class: 'side', 'aria-label': 'Commandes de la partie' },
-    h('div', { class: 'side-header' }, h('h1', {}, `Ludo — ${initial.playerCount} joueurs`)),
+    h(
+      'div',
+      { class: 'side-header' },
+      h(
+        'h1',
+        {},
+        online
+          ? `Ludo en ligne — ${initial.playerCount} joueurs`
+          : `Ludo — ${initial.playerCount} joueurs`,
+      ),
+    ),
+    online
+      ? h(
+          'p',
+          { class: 'muted', style: 'margin:0' },
+          `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
+        )
+      : null,
+    banner?.element ?? null,
     handoff,
     resultBox,
     h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, dieInfo)),
@@ -337,7 +610,8 @@ function gameScreen(
   motionQuery.addEventListener('change', onMotionChange);
 
   const game = (): LudoGameState => store.getState().game;
-  const isHumanTurn = (g: LudoGameState): boolean => playerOf(g, g.currentPlayer)?.type === 'human';
+  const isHumanTurn = (g: LudoGameState): boolean =>
+    online ? g.currentPlayer === online.color : playerOf(g, g.currentPlayer)?.type === 'human';
   /** L'humain dont c'est le tour peut-il agir maintenant ? */
   const humanCanAct = (): boolean => {
     const g = game();
@@ -395,7 +669,14 @@ function gameScreen(
       handoff.hidden = true;
     }
 
-    if (over && g.winner) {
+    if (over && g.winner && g.rank.length > 1) {
+      replace(
+        resultBox,
+        h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
+        h('ol', { class: 'ranking' }, ...g.rank.map((c) => h('li', {}, COLOR_NAMES_FR[c]))),
+      );
+      resultBox.hidden = false;
+    } else if (over && g.winner) {
       replace(
         resultBox,
         h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
@@ -465,11 +746,14 @@ function gameScreen(
   const roll = (): void => {
     if (!humanCanAct() || game().phase !== 'rolling') return;
     lastHuman = game().currentPlayer;
-    store.dispatch({ type: 'roll', value: secureDie() });
+    // En ligne, le dé est tiré par le serveur.
+    if (online) online.session.send({ type: 'ludo_roll' });
+    else store.dispatch({ type: 'roll', value: secureDie() });
   };
   const choose = (token: number): void => {
     if (!humanCanAct() || game().phase !== 'choosing-token') return;
-    store.dispatch({ type: 'choose', token });
+    if (online) online.session.send({ type: 'ludo_choose_token', token });
+    else store.dispatch({ type: 'choose', token });
   };
   function confirmHandoff(): void {
     lastHuman = handoffPending;
@@ -487,7 +771,9 @@ function gameScreen(
       return;
     }
     const player = playerOf(g, g.currentPlayer);
-    if (player?.type === 'ai') {
+    if (online) {
+      // En ligne, l'IA et les autres joueurs sont gérés par le serveur.
+    } else if (player?.type === 'ai') {
       handoffPending = null;
       aiTimer = window.setTimeout(
         () => {
@@ -521,7 +807,7 @@ function gameScreen(
     if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
     if (state.game === previous.game) return;
     const g = state.game;
-    saveLudoGame(g);
+    if (!online) saveLudoGame(g); // en ligne, la partie vit sur le serveur
     view.setSelectable([]);
     view.update(g);
     const fresh = g.events.filter((e) => e.seq > lastAnnounced);
@@ -582,7 +868,15 @@ function gameScreen(
       : `Partie reprise. Au tour de ${COLOR_NAMES_FR[initial.currentPlayer]}.`,
   );
   announce(log[0] ?? '');
-  saveLudoGame(initial);
+  if (!online) saveLudoGame(initial);
+  const offSession = online?.session.on((e) => {
+    if (e.kind === 'state') {
+      const game = restoreLudoGame(e.state);
+      if (game) store.dispatch({ type: 'load', game });
+    } else if (e.kind === 'message' && e.message.type === 'game_over') {
+      announce(e.message.summary);
+    }
+  });
   step();
 
   // Transition d'entrée : le plateau arrive en travelling avec un fondu.
@@ -591,6 +885,21 @@ function gameScreen(
   return {
     leave: () => view.outro(),
     async canLeave() {
+      if (online) {
+        if (game().phase !== 'game-over') {
+          busy = true;
+          const ok = await confirmDialog({
+            title: 'Quitter la salle ?',
+            message: 'Tu quittes la partie en ligne : ta place sera reprise par l’ordinateur.',
+            confirmLabel: 'Quitter la salle',
+            danger: true,
+          });
+          busy = false;
+          if (!ok) return false;
+        }
+        online.session.leave();
+        return true;
+      }
       if (game().phase === 'game-over') return true;
       busy = true;
       const ok = await confirmDialog({
@@ -606,6 +915,8 @@ function gameScreen(
       disposed = true;
       window.clearTimeout(aiTimer);
       unsubscribe();
+      offSession?.();
+      banner?.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();
       replace(root);

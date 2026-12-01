@@ -16,7 +16,7 @@ import type {
  * Relit un état sauvegardé (localStorage) de façon défensive.
  *
  * On ne fait confiance qu'aux champs d'entrée (position initiale, coups, joueurs, et les fins
- * de partie non dérivables de la position : abandon, nulle par accord). Tout le reste est
+ * de partie non dérivables de la position : abandon, nulle par accord, partie interrompue). Tout le reste est
  * recalculé en rejouant chaque coup avec `applyMove`, donc un coup illégal invalide la sauvegarde.
  * Retourne null si la donnée est absente, d'une autre version ou incohérente.
  */
@@ -55,6 +55,9 @@ export function restoreGame(raw: unknown): ChessGameState | null {
         state = { ...state, status: 'resigned', winner };
       } else if (status === 'draw-agreement') {
         state = { ...state, status: 'draw-agreement', winner: null };
+      } else if (status === 'aborted') {
+        // Partie en ligne interrompue (joueur non revenu à temps) : non dérivable de la position.
+        state = { ...state, status: 'aborted', winner: null, drawOfferBy: null };
       } else if (drawOfferBy === 'w' || drawOfferBy === 'b') {
         state = { ...state, drawOfferBy };
       }

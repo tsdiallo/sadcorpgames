@@ -13,6 +13,8 @@ import { h, replace } from './ui/dom';
 export interface ScreenContext {
   navigate(path: string): void;
   params: URLSearchParams;
+  /** Paramètres de chemin, par exemple { code: 'K7M2XQ' } pour /chess/room/:code. */
+  route: Record<string, string>;
 }
 
 export interface Screen {
@@ -94,10 +96,16 @@ export class Router {
       this.current = null;
 
       const path = normalize(location.pathname);
-      const route = this.routes.find((r) => r.path === path);
+      let routeParams: Record<string, string> = {};
+      const route = this.routes.find((r) => {
+        const m = matchPath(r.path, path);
+        if (m) routeParams = m;
+        return m !== null;
+      });
       const ctx: ScreenContext = {
         navigate: (p) => void this.navigate(p),
         params: new URLSearchParams(location.search),
+        route: routeParams,
       };
 
       if (!route) {
@@ -155,6 +163,23 @@ export function errorScreen(root: HTMLElement, title: string, message: string): 
     ),
   );
   return { unmount: () => replace(root) };
+}
+
+/** Compare un motif (« /chess/room/:code ») à un chemin ; retourne ses paramètres ou null. */
+export function matchPath(pattern: string, path: string): Record<string, string> | null {
+  const a = pattern.split('/');
+  const b = path.split('/');
+  if (a.length !== b.length) return null;
+  const params: Record<string, string> = {};
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i] ?? '';
+    const v = b[i] ?? '';
+    if (p.startsWith(':')) {
+      if (!v) return null;
+      params[p.slice(1)] = decodeURIComponent(v);
+    } else if (p !== v) return null;
+  }
+  return params;
 }
 
 function normalize(path: string): string {
