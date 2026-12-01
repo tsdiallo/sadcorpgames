@@ -228,10 +228,25 @@ Plateau en croix de 15 × 15 cases (`apps/web/src/ludo/layout.ts`, testé) :
 - **Couleurs absentes** : leur quartier est grisé et n'a pas de pions.
 - **Angles intérieurs** : le parcours y passe en diagonale, comme sur un plateau classique.
 
-La vue 3D consomme `events[]` : le dé tourne puis s'arrête sur la valeur tirée, un pion saute
-vers sa case, un pion pris s'efface puis réapparaît dans son écurie. L'état est ensuite recalé
-sur ludo-core. Pendant ces animations (un état d'UI, pas une phase du moteur), les actions sont
-désactivées. Le déplacement **case par case** relève de l'étape D.
+La vue 3D consomme `events[]` puis recale l'état sur ludo-core. Pendant ces animations, qui sont
+un état d'UI et non une phase du moteur, les actions sont désactivées.
+
+- **Lancer du dé** : animation scriptée, sans moteur physique, d'environ 1 s.
+  - Le dé part du côté du joueur qui lance et tombe en roulant dans le sens de sa trajectoire.
+  - Il rebondit trois fois en perdant de la hauteur, glisse, puis s'arrête à un endroit et sous
+    un angle différents à chaque lancer. Son coin le plus bas ne traverse jamais le plateau, et
+    une ombre suit le dé.
+  - La valeur est tirée et appliquée **avant** l'animation, qui calcule l'orientation finale pour
+    la montrer.
+  - Le panneau (« … », « Le dé roule… »), l'historique et l'annonce vocale ne révèlent le résultat
+    qu'à l'arrêt du dé.
+- **Hasard** : `crypto.getRandomValues` avec rejet du biais modulo. Un test vérifie l'uniformité
+  (χ² sur 60 000 lancers). Une mesure sur 600 000 lancers donne de 16,60 % à 16,78 % par face.
+  - Rappel : la probabilité de ne faire aucun 6 en 3 lancers est de 58 %.
+  - Les longues attentes en début de partie, quand tous les pions sont à l'écurie, sont donc
+    normales avec la règle « sortie sur 6 uniquement ».
+- **Pions** : un pion saute vers sa case ; un pion pris s'efface puis réapparaît dans son écurie.
+  Le déplacement **case par case** relève de l'étape D.
 
 La partie locale est sauvegardée après chaque lancer et chaque coup ; le hub propose de la
 reprendre.
@@ -276,7 +291,7 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 
 27. **Configuration** : `/ludo` → 2, 3 ou 4 joueurs ; à 2, seules Rouge et Jaune apparaissent ; à 3, pas de Bleu. Pour chaque couleur : Humain, Ordinateur normal ou facile.
 28. **Partie à 2** (Rouge humain, Jaune IA) : Rouge commence. Lancer le dé (bouton ou clic sur le dé) ; sans 6, aucun pion ne sort et le tour passe ; sur un 6, les pions jouables ont un anneau blanc et sont listés dans le panneau ; un 6 donne un lancer bonus (« Lancers restants »).
-29. **Dé** : la valeur du panneau et la face du dessus du dé 3D sont toujours identiques.
+29. **Dé** : le dé est lancé depuis le côté du joueur, roule et rebondit, puis s'arrête ; le résultat n'apparaît dans le panneau et l'historique qu'à l'arrêt, et il est identique à la face du dessus.
 30. **IA** : Jaune joue seul ses lancers et ses choix, puis rend la main ; l'interface reste fluide.
 31. **Prise et bonus** : quand un pion s'arrête sur une case non sûre occupée par un adversaire, ce dernier rentre à l'écurie et l'historique affiche « prend … » puis « Lancer bonus (prise) ».
 32. **Partie à 4** (Rouge humain, 3 IA) jusqu'à un gagnant : le panneau annonce « … gagne ! ».

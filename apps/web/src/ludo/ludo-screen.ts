@@ -323,6 +323,10 @@ function gameScreen(
   let handoffPending: LudoColor | null = null;
   let lastHuman: LudoColor | null = null;
   const log: string[] = [];
+  /** État affiché dans le panneau (rattrape l'état réel à la fin de chaque animation). */
+  let shown = initial;
+  /** Un lancer est en cours d'animation : le résultat est masqué. */
+  let rolling = false;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const onMotionChange = (): void => view.setReducedMotion(motionQuery.matches);
@@ -345,7 +349,7 @@ function gameScreen(
 
   // --- Rendu du panneau
   const render = (): void => {
-    const g = game();
+    const g = shown; // état affiché : le dernier dont les animations sont terminées
     const current = g.currentPlayer;
     const player = playerOf(g, current);
     const over = g.phase === 'game-over';
@@ -393,14 +397,17 @@ function gameScreen(
       resultBox.hidden = true;
     }
 
-    dieValue.textContent = g.dice.value === null ? '–' : String(g.dice.value);
-    dieInfo.textContent = over
-      ? ''
-      : g.phase === 'choosing-token'
-        ? player?.type === 'ai'
-          ? 'L’ordinateur choisit un pion…'
-          : 'Choisis un pion.'
-        : `Lancers restants : ${g.dice.rollsRemaining}`;
+    // Le résultat n'apparaît qu'une fois le dé arrêté (même valeur que la face du dessus).
+    dieValue.textContent = rolling ? '…' : g.dice.value === null ? '–' : String(g.dice.value);
+    dieInfo.textContent = rolling
+      ? 'Le dé roule…'
+      : over
+        ? ''
+        : g.phase === 'choosing-token'
+          ? player?.type === 'ai'
+            ? 'L’ordinateur choisit un pion…'
+            : 'Choisis un pion.'
+          : `Lancers restants : ${g.dice.rollsRemaining}`;
 
     const canAct = humanCanAct();
     btnRoll.disabled = !(canAct && g.phase === 'rolling');
@@ -507,11 +514,18 @@ function gameScreen(
     const fresh = g.events.filter((e) => e.seq > lastAnnounced);
     lastAnnounced = g.nextSeq - 1;
     const lines = fresh.map(describeEvent).filter((l): l is string => l !== null);
-    log.push(...lines);
-    if (log.length > 50) log.splice(0, log.length - 50);
-    if (lines.length) announce(lines.join(' '));
-    render(); // boutons grisés pendant l'animation
-    void view.idle().then(step);
+    rolling = fresh.some((e) => e.type === 'roll');
+    render(); // boutons grisés pendant l'animation, résultat masqué pendant le lancer
+    void view.idle().then(() => {
+      if (disposed) return;
+      // Historique, annonce et panneau suivent le plateau : rien n'est révélé avant le dé.
+      rolling = false;
+      shown = game();
+      log.push(...lines);
+      if (log.length > 50) log.splice(0, log.length - 50);
+      if (lines.length) announce(lines.join(' '));
+      step();
+    });
   });
 
   view.onDieClick = roll;

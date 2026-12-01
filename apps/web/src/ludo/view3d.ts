@@ -7,6 +7,7 @@ import {
   Group,
   HemisphereLight,
   LatheGeometry,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -35,7 +36,7 @@ import {
 import { attachRenderer, getRenderer } from '../scene/renderer';
 import { TweenRunner, easeOutCubic } from '../scene/tween';
 import { LUDO_COLORS, drawDieFace, drawLudoBoard, drawTokenLabel } from './board-texture';
-import { GRID, cellKey, gridPointOf, toWorld } from './layout';
+import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
 
 /**
  * Vue 3D du Ludo. Elle n'applique aucune règle : elle consomme la file `events` d'un état déjà
@@ -61,6 +62,8 @@ interface TokenMesh {
 const BOARD_EXTENT = GRID + 1.2;
 const DEFAULT_PHI = 0.62;
 const DIE_SIZE = 0.8;
+/** Durée d'un lancer (vol, trois rebonds, arrêt). Animation fonctionnelle : elle révèle le résultat. */
+const DIE_ROLL_MS = 1050;
 const CLICK_SLOP_PX = 10;
 
 /** Faces du dé dans l'ordre des matériaux de BoxGeometry : +x, -x, +y, -y, +z, -z. */
@@ -85,6 +88,7 @@ export class LudoView {
   private readonly markers = new Group();
   private readonly owned: { dispose(): void }[] = [];
   private readonly die: Mesh;
+  private readonly dieShadow: Mesh;
   private readonly detach: () => void;
   private readonly canvas: HTMLCanvasElement;
   private readonly markerGeo: BufferGeometry;
@@ -181,6 +185,18 @@ export class LudoView {
     this.die.quaternion.copy(dieQuaternion(this.dieValue, 0.4));
     this.scene.add(this.die);
     this.owned.push(dieGeo, ...dieMats);
+    const shadowGeo = new CircleGeometry(0.5, 32).rotateX(-Math.PI / 2);
+    const shadowMat = new MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    });
+    this.dieShadow = new Mesh(shadowGeo, shadowMat);
+    this.dieShadow.renderOrder = 1;
+    this.scene.add(this.dieShadow);
+    this.owned.push(shadowGeo, shadowMat);
+    this.placeShadow(0);
 
     this.sync(initial);
 
@@ -299,7 +315,7 @@ export class LudoView {
   private async animate(event: LudoEvent, state: LudoGameState): Promise<void> {
     switch (event.type) {
       case 'roll':
-        await this.rollDie(event.value);
+        await this.rollDie(event.color, event.value);
         return;
       case 'enter':
       case 'move': {
@@ -322,23 +338,64 @@ export class LudoView {
     }
   }
 
-  /** Le dé tourne puis s'arrête exactement sur la valeur tirée par ludo-core. */
-  private async rollDie(value: number): Promise<void> {
+  /**
+   * Lancer du dé (animation scriptée, pas de moteur physique) : le dé part du côté du joueur,
+   * tombe en roulant dans le sens de sa trajectoire, rebondit trois fois en perdant de la hauteur,
+   * glisse et s'immobilise à un endroit et sous un angle différents à chaque lancer.
+   * La valeur a été tirée AVANT par ludo-core : l'orientation finale est calculée pour la montrer,
+   * jamais l'inverse.
+   */
+  private async rollDie(color: LudoColor, value: number): Promise<void> {
+    const up = new Vector3(0, 1, 0);
+    // Arrivée aléatoire au centre, sans recouvrir les pions arrivés sur les triangles.
+    const end = new Vector3((Math.random() - 0.5) * 0.7, 0, (Math.random() - 0.5) * 0.7);
+    // Départ : au-dessus du plateau, entre l'écurie du joueur et le centre.
+    const [ox, oy] = YARD_ORIGIN[color];
+    const yard = toWorld({ x: ox + 3, y: oy + 3 });
+    const start = new Vector3(yard.x * 0.5, 0, yard.z * 0.5);
+    const dir = new Vector3(end.x - start.x, 0, end.z - start.z).normalize();
+    // Rouler « vers l'avant » : rotation autour de l'axe horizontal perpendiculaire au trajet.
+    const rollAxis = new Vector3().crossVectors(up, dir).normalize();
+    const wobbleAxis = new Vector3(
+      Math.random() - 0.5,
+      Math.random() - 0.5,
+      Math.random() - 0.5,
+    ).normalize();
+    const rollAngle = Math.PI * 2 * (2 + Math.random() * 1.5);
+    const wobbleAngle = (Math.random() - 0.5) * Math.PI * 2;
     const target = dieQuaternion(value, Math.random() * Math.PI * 2);
-    const axis = new Vector3(Math.random() - 0.5, 1, Math.random() - 0.5).normalize();
-    const spin = Math.PI * 4;
-    const tmp = new Quaternion();
-    const baseY = DIE_SIZE / 2 + 0.02;
+    const qRoll = new Quaternion();
+    const qWobble = new Quaternion();
+
     await this.tweens.run(
-      this.reducedMotion ? 0 : 550,
-      (k) => {
-        tmp.setFromAxisAngle(axis, spin * (1 - k));
-        this.die.quaternion.copy(tmp).multiply(target);
-        this.die.position.y = baseY + Math.sin(Math.PI * k) * 0.9;
+      this.reducedMotion ? 0 : DIE_ROLL_MS,
+      (t) => {
+        // Rotation de plus en plus lente, nulle à l'arrêt (le dé montre alors `value`).
+        const remaining = (1 - t) ** 3;
+        qRoll.setFromAxisAngle(rollAxis, rollAngle * remaining);
+        qWobble.setFromAxisAngle(wobbleAxis, wobbleAngle * remaining);
+        this.die.quaternion.copy(qRoll).multiply(qWobble).multiply(target);
+        // Trajet horizontal freiné, terminé un peu avant la fin (le dé glisse puis s'arrête).
+        const travel = easeOutCubic(Math.min(1, t / 0.9));
+        const height = bounceHeight(t);
+        this.die.position.set(
+          start.x + (end.x - start.x) * travel,
+          restHeight(this.die.quaternion) + height,
+          start.z + (end.z - start.z) * travel,
+        );
+        this.placeShadow(height);
       },
-      easeOutCubic,
+      (t) => t,
     );
     this.dieValue = value;
+    this.placeShadow(0);
+  }
+
+  /** Ombre portée simulée : un disque sombre sous le dé, plus petit et plus net au sol. */
+  private placeShadow(height: number): void {
+    this.dieShadow.position.set(this.die.position.x, 0.015, this.die.position.z);
+    this.dieShadow.scale.setScalar(1 + height * 0.35);
+    (this.dieShadow.material as MeshBasicMaterial).opacity = 0.4 * Math.max(0.15, 1 - height / 2.6);
   }
 
   /** Saut court d'un pion vers sa case d'arrivée (le trajet case par case vient à l'étape D). */
@@ -432,7 +489,9 @@ export class LudoView {
       this.die.quaternion.copy(dieQuaternion(state.dice.value, 0.4));
       this.dieValue = state.dice.value;
     }
-    this.die.position.y = DIE_SIZE / 2 + 0.02;
+    // Le dé reste là où il s'est arrêté ; seule sa hauteur est recalée (posé à plat).
+    this.die.position.y = restHeight(this.die.quaternion);
+    this.placeShadow(0);
     this.dirty = true;
   }
 
@@ -513,6 +572,36 @@ export class LudoView {
     if (hit.object === this.die) this.onDieClick();
     else this.onTokenClick(hit.object.userData as TokenRef);
   };
+}
+
+/**
+ * Hauteur au-dessus du point de contact pendant le lancer : une chute depuis la main, puis trois
+ * rebonds de plus en plus bas (paraboles), puis le dé reste au sol.
+ */
+function bounceHeight(t: number): number {
+  const arcs: [start: number, end: number, peak: number][] = [
+    [0.36, 0.62, 0.55],
+    [0.62, 0.8, 0.2],
+    [0.8, 0.9, 0.06],
+  ];
+  if (t < 0.36) return 2.2 * (1 - (t / 0.36) ** 2);
+  for (const [a, b, peak] of arcs) {
+    if (t < b) {
+      const u = (t - a) / (b - a);
+      return 4 * peak * u * (1 - u);
+    }
+  }
+  return 0;
+}
+
+const rotation = new Matrix4();
+
+/** Hauteur du centre du dé pour que son coin le plus bas touche le plateau, quelle que soit l'orientation. */
+function restHeight(q: Quaternion): number {
+  const e = rotation.makeRotationFromQuaternion(q).elements;
+  const halfExtentY =
+    (DIE_SIZE / 2) * (Math.abs(e[1] ?? 0) + Math.abs(e[5] ?? 0) + Math.abs(e[9] ?? 0));
+  return halfExtentY + 0.02;
 }
 
 /** Orientation du dé montrant `value` sur la face du dessus, tournée de `yaw` autour de la verticale. */
