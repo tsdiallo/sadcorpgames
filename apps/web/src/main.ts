@@ -1,6 +1,5 @@
 import './styles/main.css';
 import { hubScreen } from './hub/hub';
-import { ludoWaitingScreen } from './hub/ludo-waiting';
 import { notFoundScreen } from './hub/not-found';
 import { Router } from './router';
 
@@ -20,7 +19,8 @@ const router = new Router(
     {
       path: '/ludo',
       title: 'Ludo — Salle de jeux 3D',
-      load: () => Promise.resolve(ludoWaitingScreen),
+      // Code-splitting : ludo-core et la scène du Ludo ne sont chargés qu'à l'entrée dans le jeu.
+      load: () => import('./ludo/ludo-screen').then((m) => m.ludoScreen),
     },
   ],
   notFoundScreen,

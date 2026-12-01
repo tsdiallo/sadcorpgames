@@ -132,7 +132,7 @@ export class ChessView {
     const topGeo = new PlaneGeometry(BOARD_EXTENT, BOARD_EXTENT).rotateX(-Math.PI / 2);
     const topMat = new MeshStandardMaterial({ map: this.boardTexture, roughness: 0.7 });
     this.boardTop = new Mesh(topGeo, topMat);
-    const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.176, 0);
+    const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.195, 0);
     const baseMat = new MeshStandardMaterial({ color: 0x2e2119, roughness: 0.8 });
     this.scene.add(new Mesh(baseGeo, baseMat), this.boardTop);
     this.owned.push(topGeo, topMat, baseGeo, baseMat, this.boardTexture);

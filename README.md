@@ -3,8 +3,8 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : étape B livrée** (échecs en solo contre Stockfish), en attente de validation.
-> Étape A validée. Le Ludo n'est qu'une page d'attente jusqu'à l'étape C.
+> **État : étape C livrée** (Ludo local, 2 à 4 joueurs, IA sur les places choisies), en attente
+> de validation. Étapes A et B validées.
 
 ## Lancement
 
@@ -45,20 +45,22 @@ ne correspond pas à un fichier → `/index.html` (status 200).
 apps/web/                 Vite + Three.js + UI HTML
   src/main.ts             routes / , /chess , /ludo
   src/router.ts           routeur History API, fondu entre écrans, écrans d'erreur
-  src/hub/                accueil, page d'attente Ludo, page 404
+  src/hub/                accueil, page 404
   src/ui/                 aide DOM, dialogues (<dialog>), toasts
   src/scene/              WebGLRenderer unique, interpolations, libération GPU
   src/chess/              vue 3D, pièces procédurales, sélection, store, écrans
   src/chess/engine/       client UCI, Worker Stockfish, niveaux, adversaire IA
+  src/ludo/               plateau en croix, vue 3D, dé, écrans du Ludo
   scripts/                copie du moteur, calibration des niveaux
   public/stockfish/       moteur copié depuis node_modules (non versionné, régénéré)
   src/persist/            sauvegarde locale (localStorage) et préférences
   src/a11y/               région aria-live, préférence « réduire les animations »
 packages/chess-core/      règles d'échecs pures (wrapper typé de chess.js) + tests
+packages/ludo-core/       règles du Ludo, IA heuristique, événements + tests (voir son README)
 ```
 
-Conformément au cahier des charges, `packages/ludo-core`, `apps/server` et `packages/protocol`
-n'existent pas encore (ils arrivent aux étapes C et E).
+Conformément au cahier des charges, `apps/server` et `packages/protocol` n'existent pas encore
+(ils arrivent à l'étape E).
 
 Principes appliqués :
 
@@ -98,6 +100,11 @@ Ambiguïtés tranchées (une phrase chacune) :
 - **Couleur « Au hasard »** : tirée au moment de commencer, puis enregistrée dans la partie.
 - **Délai minimal de réflexion** : 0,4 à 0,6 s selon le niveau (aucun en Expert), pour que la réponse ne soit pas instantanée ; sans effet sur la force.
 - **Coup moteur inattendu** : s'il n'est pas dans la liste des coups légaux de chess-core (jamais observé), il est remplacé par un coup légal au hasard et signalé en console.
+- **Ludo, choix du pion** : toujours manuel, même s'il n'existe qu'un seul coup légal (pas de jeu automatique) ; un tap sur le pion ou un bouton du panneau le joue.
+- **Ludo, plusieurs humains sur l'appareil** : quand le tour passe à un autre humain, un bandeau « C’est au tour de … » demande de confirmer « j’ai pris l’appareil » avant de pouvoir lancer.
+- **Ludo, rythme de l'IA** : 0,45 s avant un lancer, 0,35 s avant un choix, après la fin des animations, pour qu'on puisse suivre son tour.
+- **Ludo, dé** : tirage par `crypto.getRandomValues` sans biais modulo ; la valeur est tirée, appliquée par ludo-core, puis seulement animée.
+- **Ludo, 3ᵉ six** : un lancer bonus encore dû au moment du 3ᵉ six d'affilée est perdu (le tour se termine), voir `packages/ludo-core/README.md`.
 - **Position de test** : `/chess?fen=…` démarre une partie depuis une FEN (outil du script de test manuel) ; elle remplace la sauvegarde dès le premier coup.
 
 ## Règles d'échecs et fins de partie
@@ -206,6 +213,29 @@ encore un peu moins de la moitié contre « Débutant ». Chaque niveau domine n
 **Limite assumée** : le « joueur faible » est un programme ; la sensation face à un humain
 débutant reste à confirmer en relecture (étape 21 du script de test).
 
+## Ludo
+
+Règles, index figés, événements et IA : voir [`packages/ludo-core/README.md`](packages/ludo-core/README.md).
+
+Plateau en croix de 15 × 15 cases (`apps/web/src/ludo/layout.ts`, testé) :
+
+- **Écuries** : Rouge en haut à gauche, Vert en haut à droite, Jaune en bas à droite, Bleu en bas
+  à gauche, soit l'ordre horaire vu du dessus.
+- **Couleurs** : les quatre sont très distinctes, et chaque pion porte en plus sa lettre
+  (R, V, J, B), pour ne pas dépendre de la seule couleur.
+- **Cases sûres** : des étoiles marquent les cases 8, 21, 34 et 47 ; les départs sont colorés et
+  étoilés.
+- **Couleurs absentes** : leur quartier est grisé et n'a pas de pions.
+- **Angles intérieurs** : le parcours y passe en diagonale, comme sur un plateau classique.
+
+La vue 3D consomme `events[]` : le dé tourne puis s'arrête sur la valeur tirée, un pion saute
+vers sa case, un pion pris s'efface puis réapparaît dans son écurie. L'état est ensuite recalé
+sur ludo-core. Pendant ces animations (un état d'UI, pas une phase du moteur), les actions sont
+désactivées. Le déplacement **case par case** relève de l'étape D.
+
+La partie locale est sauvegardée après chaque lancer et chaque coup ; le hub propose de la
+reprendre.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -242,6 +272,17 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 25. **WASM absent** : pendant que `npm run dev` tourne, renommer `apps/web/public/stockfish/stockfish-19-lite-single.wasm`, puis commencer ou reprendre une partie contre l’ordinateur → en moins de 2 s, « L’adversaire n’a pas pu démarrer », avec les prérequis, « Retour à l’accueil » et « Réessayer ». Remettre le fichier, puis « Réessayer » relance la partie.
 26. **Arrêt du Worker** : DevTools → onglet Sources (Chrome) ou Debugger (Firefox), section Threads / Workers : un Worker `stockfish-19-lite-single.js` existe pendant la partie et disparaît après « Accueil ».
 
+Étape C (Ludo) :
+
+27. **Configuration** : `/ludo` → 2, 3 ou 4 joueurs ; à 2, seules Rouge et Jaune apparaissent ; à 3, pas de Bleu. Pour chaque couleur : Humain, Ordinateur normal ou facile.
+28. **Partie à 2** (Rouge humain, Jaune IA) : Rouge commence. Lancer le dé (bouton ou clic sur le dé) ; sans 6, aucun pion ne sort et le tour passe ; sur un 6, les pions jouables ont un anneau blanc et sont listés dans le panneau ; un 6 donne un lancer bonus (« Lancers restants »).
+29. **Dé** : la valeur du panneau et la face du dessus du dé 3D sont toujours identiques.
+30. **IA** : Jaune joue seul ses lancers et ses choix, puis rend la main ; l'interface reste fluide.
+31. **Prise et bonus** : quand un pion s'arrête sur une case non sûre occupée par un adversaire, ce dernier rentre à l'écurie et l'historique affiche « prend … » puis « Lancer bonus (prise) ».
+32. **Partie à 4** (Rouge humain, 3 IA) jusqu'à un gagnant : le panneau annonce « … gagne ! ».
+33. **Plusieurs humains** : avec deux couleurs humaines, le bandeau « j’ai pris l’appareil » apparaît à chaque changement de joueur humain.
+34. **Reprise** : quitter en cours de partie (confirmation), puis « Reprendre la partie » sur le hub.
+
 ## Critères de l'étape A
 
 | Critère                                                     | Vérification                                    |
@@ -274,6 +315,19 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 | Quitter arrête le Worker, plus de messages UCI ensuite                                         | étape 26 ; tests `UciEngine` ; vérifié dans le navigateur (`terminate()`, 0 message après) |
 | README : GPL-3.0, `COPYING.txt`, variante, version, source, options UCI                        | sections « Stockfish » et « Licence »                                                      |
 | Tests                                                                                          | 62 tests : 38 `chess-core`, 24 web (client UCI, IA, store, sélection)                      |
+
+## Critères de l'étape C
+
+| Critère                                                                                                                                                     | Vérification                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Tests des index : départs, étoiles, entrées, 51 pas, cases sûres                                                                                            | `packages/ludo-core/src/board.test.ts`                                               |
+| Tests de règles : sortie sur 6, 3ᵉ six, prise et bonus, 6 qui prend, compte exact, prises (empilées, case sûre), pas de barrière, tour passé, Rouge premier | `packages/ludo-core/src/rules.test.ts`                                               |
+| `events[]` avec `seq`, pas de phase « animating »                                                                                                           | `rules.test.ts` (« expose events[] numérotés… »)                                     |
+| Parties 2 joueurs (humain contre IA) et 4 joueurs (1 humain + 3 IA) jusqu'à un gagnant                                                                      | `ai.test.ts` (parties simulées) + parties jouées dans le navigateur, étapes 28 et 32 |
+| À 3 joueurs, la 4ᵉ couleur n'apparaît pas                                                                                                                   | `rules.test.ts`, `ai.test.ts`, étape 27                                              |
+| Le dé affiché est la valeur appliquée                                                                                                                       | la vue anime vers la valeur de l'état, puis se recale dessus ; étape 29              |
+| L'IA (normale) joue seule sans bloquer l'UI                                                                                                                 | étape 30                                                                             |
+| Tests                                                                                                                                                       | 126 tests : 38 `chess-core`, 57 `ludo-core`, 31 web                                  |
 
 ## Licence
 

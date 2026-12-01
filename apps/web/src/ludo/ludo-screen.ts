@@ -1,0 +1,596 @@
+import {
+  COLORS,
+  COLOR_LETTERS,
+  COLOR_NAMES_FR,
+  START_SQUARE,
+  chooseAiMove,
+  createLudoGame,
+  finishedCount,
+  legalMoves,
+  playerOf,
+  type LudoColor,
+  type LudoGameState,
+  type LudoMove,
+  type SeatConfig,
+  type TokenPosition,
+  type TokenRef,
+} from '@jeux/ludo-core';
+import { announce, prefersReducedMotion } from '../a11y/live';
+import { clearLudoGame, loadLudoGame, saveLudoGame } from '../persist/ludo-save';
+import { readJson, writeJson } from '../persist/storage';
+import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from '../router';
+import { RendererUnavailableError } from '../scene/renderer';
+import { confirmDialog } from '../ui/dialogs';
+import { h, replace } from '../ui/dom';
+import { toast } from '../ui/toast';
+import { LUDO_COLORS } from './board-texture';
+import { describeEvent } from './describe';
+import { createLudoStore, secureDie } from './ludo-store';
+import { LudoView } from './view3d';
+
+/** Délais (ms) entre deux actions de l'IA, pour qu'on puisse suivre son tour. */
+const AI_ROLL_DELAY = 450;
+const AI_CHOOSE_DELAY = 350;
+
+/** Écran /ludo : configuration puis partie locale (humains sur cet appareil + IA). */
+export const ludoScreen: ScreenFactory = (root, ctx) => {
+  let active: Screen | null = null;
+  const show = (build: () => Screen): void => {
+    active?.unmount();
+    active = null;
+    active = build();
+  };
+  const startGame = (game: LudoGameState): void =>
+    show(() => gameScreen(root, ctx, game, startSetup));
+  const startSetup = (): void => show(() => setupScreen(root, startGame));
+
+  if (ctx.params.get('resume') === '1') {
+    const saved = loadLudoGame();
+    if (saved) startGame(saved);
+    else {
+      startSetup();
+      toast('Aucune partie à reprendre.');
+    }
+  } else {
+    startSetup();
+  }
+  return {
+    unmount: () => active?.unmount(),
+    canLeave: () => active?.canLeave?.() ?? Promise.resolve(true),
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Configuration
+
+type SeatChoice = 'human' | 'ai-easy' | 'ai-normal';
+
+interface LudoSetupSettings {
+  playerCount: 2 | 3 | 4;
+  seats: Record<LudoColor, SeatChoice>;
+}
+
+const SETTINGS_KEY = 'settings:ludo';
+const DEFAULT_SETUP: LudoSetupSettings = {
+  playerCount: 2,
+  seats: { red: 'human', green: 'ai-normal', yellow: 'ai-normal', blue: 'ai-normal' },
+};
+
+function loadSetup(): LudoSetupSettings {
+  const raw = readJson(SETTINGS_KEY) as Partial<LudoSetupSettings> | null;
+  const count = raw?.playerCount;
+  const seats = { ...DEFAULT_SETUP.seats };
+  for (const c of COLORS) {
+    const v = raw?.seats?.[c];
+    if (v === 'human' || v === 'ai-easy' || v === 'ai-normal') seats[c] = v;
+  }
+  return { playerCount: count === 3 || count === 4 ? count : 2, seats };
+}
+
+function presentColors(count: 2 | 3 | 4): LudoColor[] {
+  return createLudoGame({ id: 'x', playerCount: count }).players.map((p) => p.color);
+}
+
+function setupScreen(root: HTMLElement, onStart: (game: LudoGameState) => void): Screen {
+  const settings = loadSetup();
+  const saved = loadLudoGame();
+
+  const countInputs = ([2, 3, 4] as const).map((n) =>
+    h('input', {
+      type: 'radio',
+      name: 'count',
+      value: String(n),
+      checked: settings.playerCount === n,
+    }),
+  );
+  const seatSelects = new Map<LudoColor, HTMLSelectElement>();
+  const seatRows = new Map<LudoColor, HTMLElement>();
+  for (const c of COLORS) {
+    const select = h(
+      'select',
+      { class: 'select', 'aria-label': `Joueur ${COLOR_NAMES_FR[c]}` },
+      h('option', { value: 'human' }, 'Humain (cet appareil)'),
+      h('option', { value: 'ai-normal' }, 'Ordinateur — normal'),
+      h('option', { value: 'ai-easy' }, 'Ordinateur — facile'),
+    );
+    select.value = settings.seats[c];
+    seatSelects.set(c, select);
+    seatRows.set(
+      c,
+      h(
+        'label',
+        { class: 'seat-row' },
+        h(
+          'span',
+          { class: `token-chip`, style: `background:${LUDO_COLORS[c]}`, 'aria-hidden': 'true' },
+          COLOR_LETTERS[c],
+        ),
+        h('span', { class: 'seat-name' }, COLOR_NAMES_FR[c]),
+        select,
+      ),
+    );
+  }
+
+  const read = (): LudoSetupSettings => {
+    const count = Number(countInputs.find((i) => i.checked)?.value ?? 2) as 2 | 3 | 4;
+    const seats = { ...DEFAULT_SETUP.seats };
+    for (const c of COLORS) seats[c] = (seatSelects.get(c)?.value ?? 'human') as SeatChoice;
+    return { playerCount: count, seats };
+  };
+  const refresh = (): void => {
+    const s = read();
+    const present = presentColors(s.playerCount);
+    for (const c of COLORS) {
+      const row = seatRows.get(c);
+      if (row) row.hidden = !present.includes(c); // une couleur absente n'apparaît pas
+    }
+    writeJson(SETTINGS_KEY, s);
+  };
+  for (const i of countInputs) i.addEventListener('change', refresh);
+  for (const s of seatSelects.values()) s.addEventListener('change', refresh);
+
+  const start = async (): Promise<void> => {
+    if (saved) {
+      const ok = await confirmDialog({
+        title: 'Nouvelle partie ?',
+        message: 'La partie de Ludo sauvegardée sur cet appareil sera effacée.',
+        confirmLabel: 'Effacer et commencer',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    clearLudoGame();
+    const s = read();
+    const seats: SeatConfig[] = presentColors(s.playerCount).map((color) => {
+      const choice = s.seats[color];
+      return choice === 'human'
+        ? { color, type: 'human' }
+        : { color, type: 'ai', aiLevel: choice === 'ai-easy' ? 'easy' : 'normal' };
+    });
+    onStart(
+      createLudoGame({
+        id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()),
+        playerCount: s.playerCount,
+        seats,
+      }),
+    );
+  };
+
+  replace(
+    root,
+    h(
+      'div',
+      { class: 'page' },
+      h(
+        'div',
+        { class: 'page-header' },
+        h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
+        h('h1', {}, 'Ludo'),
+      ),
+      saved
+        ? h(
+            'div',
+            { class: 'resume', style: 'margin-bottom:16px' },
+            h(
+              'div',
+              {},
+              h('strong', {}, 'Partie en cours'),
+              h(
+                'div',
+                { class: 'muted' },
+                `${saved.playerCount} joueurs — au tour de ${COLOR_NAMES_FR[saved.currentPlayer]}.`,
+              ),
+            ),
+            h(
+              'button',
+              { class: 'btn btn-primary', type: 'button', onclick: () => onStart(saved) },
+              'Reprendre',
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'panel-box' },
+        h(
+          'fieldset',
+          {},
+          h('legend', {}, 'Nombre de joueurs'),
+          h(
+            'div',
+            { class: 'btn-row' },
+            ...countInputs.map((input, i) =>
+              h('label', { class: 'check' }, input, `${i + 2} joueurs`),
+            ),
+          ),
+          h(
+            'p',
+            { class: 'muted', style: 'margin:4px 0 0' },
+            'À 2 joueurs : Rouge contre Jaune (face à face). À 3 : sans Bleu. Rouge commence toujours.',
+          ),
+        ),
+        h(
+          'fieldset',
+          {},
+          h('legend', {}, 'Qui joue chaque couleur ?'),
+          ...COLORS.map((c) => seatRows.get(c) ?? null),
+        ),
+        h(
+          'button',
+          { class: 'btn btn-primary', type: 'button', onclick: () => void start() },
+          'Commencer la partie',
+        ),
+      ),
+    ),
+  );
+  refresh();
+  return { unmount: () => replace(root) };
+}
+
+// ---------------------------------------------------------------------------
+// Partie
+
+function gameScreen(
+  root: HTMLElement,
+  ctx: ScreenContext,
+  initial: LudoGameState,
+  onNewGame: () => void,
+): Screen {
+  const store = createLudoStore(initial);
+  const humans = initial.players.filter((p) => p.type === 'human').map((p) => p.color);
+
+  // --- Structure
+  const stage = h('div', { class: 'stage' });
+  const turnPill = h('div', { class: 'turn-pill' });
+  stage.append(h('div', { class: 'stage-overlay' }, turnPill));
+
+  const handoff = h('div', { class: 'result', hidden: true });
+  const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
+  const dieValue = h('span', { class: 'die-value', 'aria-hidden': 'true' }, '–');
+  const dieInfo = h('span', { class: 'muted' });
+  const btnRoll = h('button', { class: 'btn btn-primary', type: 'button' }, 'Lancer le dé');
+  const moveList = h('div', { class: 'move-list', role: 'group', 'aria-label': 'Pions jouables' });
+  const scores = h('ul', { class: 'scores', 'aria-label': 'Pions arrivés' });
+  const history = h('ol', { class: 'event-log', 'aria-label': 'Derniers événements' });
+  const btnView = h(
+    'button',
+    { class: 'btn', type: 'button', 'aria-pressed': 'false' },
+    'Bouger la vue',
+  );
+  const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
+  const btnHome = h('button', { class: 'btn', type: 'button' }, 'Accueil');
+
+  const side = h(
+    'aside',
+    { class: 'side', 'aria-label': 'Commandes de la partie' },
+    h(
+      'div',
+      { class: 'side-header' },
+      h('h1', {}, `Ludo — ${initial.playerCount} joueurs`),
+      btnHome,
+    ),
+    handoff,
+    resultBox,
+    h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, btnRoll, dieInfo)),
+    moveList,
+    h('div', { class: 'btn-row' }, btnView, btnNew),
+    h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
+    h('details', { open: true }, h('summary', {}, 'Historique'), history),
+  );
+  replace(root, h('div', { class: 'game' }, stage, side));
+
+  // --- Vue 3D
+  let view: LudoView;
+  try {
+    view = new LudoView(stage, initial, {
+      present: initial.players.map((p) => p.color),
+      reducedMotion: prefersReducedMotion(),
+    });
+  } catch (err) {
+    if (!(err instanceof RendererUnavailableError)) console.error(err);
+    return errorScreen(
+      root,
+      'La 3D n’a pas pu démarrer',
+      'Ton navigateur ou ta carte graphique ne permet pas d’afficher WebGL. Mets ton navigateur à jour, ou active l’accélération matérielle, puis réessaie.',
+    );
+  }
+
+  // --- État d'UI
+  let disposed = false;
+  let freeView = false;
+  let busy = false; // dialogue ouvert
+  let aiTimer: number | undefined;
+  /** Hotseat à plusieurs humains : couleur qui doit confirmer avoir pris l'appareil. */
+  let handoffPending: LudoColor | null = null;
+  let lastHuman: LudoColor | null = null;
+  const log: string[] = [];
+
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const onMotionChange = (): void => view.setReducedMotion(motionQuery.matches);
+  motionQuery.addEventListener('change', onMotionChange);
+
+  const game = (): LudoGameState => store.getState().game;
+  const isHumanTurn = (g: LudoGameState): boolean => playerOf(g, g.currentPlayer)?.type === 'human';
+  /** L'humain dont c'est le tour peut-il agir maintenant ? */
+  const humanCanAct = (): boolean => {
+    const g = game();
+    return (
+      !disposed &&
+      !busy &&
+      !view.busy &&
+      handoffPending === null &&
+      g.phase !== 'game-over' &&
+      isHumanTurn(g)
+    );
+  };
+
+  // --- Rendu du panneau
+  const render = (): void => {
+    const g = game();
+    const current = g.currentPlayer;
+    const player = playerOf(g, current);
+    const over = g.phase === 'game-over';
+
+    replace(
+      turnPill,
+      h('span', {
+        class: 'chip',
+        style: `background:${LUDO_COLORS[current]}`,
+        'aria-hidden': 'true',
+      }),
+      over
+        ? 'Partie terminée'
+        : `C’est au tour de ${COLOR_NAMES_FR[current]}${player?.type === 'ai' ? ' (ordinateur)' : ''}`,
+    );
+
+    if (handoffPending) {
+      replace(
+        handoff,
+        h('strong', {}, `C’est au tour de ${COLOR_NAMES_FR[handoffPending]}.`),
+        'Passe l’appareil, puis confirme.',
+        h(
+          'div',
+          { class: 'btn-row', style: 'margin-top:8px' },
+          h(
+            'button',
+            { class: 'btn btn-primary', type: 'button', onclick: confirmHandoff },
+            `${COLOR_NAMES_FR[handoffPending]} : j’ai pris l’appareil`,
+          ),
+        ),
+      );
+      handoff.hidden = false;
+    } else {
+      handoff.hidden = true;
+    }
+
+    if (over && g.winner) {
+      replace(
+        resultBox,
+        h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
+        'Ses 4 pions sont arrivés.',
+      );
+      resultBox.hidden = false;
+    } else {
+      resultBox.hidden = true;
+    }
+
+    dieValue.textContent = g.dice.value === null ? '–' : String(g.dice.value);
+    dieInfo.textContent = over
+      ? ''
+      : g.phase === 'choosing-token'
+        ? player?.type === 'ai'
+          ? 'L’ordinateur choisit un pion…'
+          : 'Choisis un pion.'
+        : `Lancers restants : ${g.dice.rollsRemaining}`;
+
+    const canAct = humanCanAct();
+    btnRoll.disabled = !(canAct && g.phase === 'rolling');
+
+    // Pions jouables : boutons (clavier, lecteur d'écran) + anneaux sur le plateau.
+    const moves = canAct && g.phase === 'choosing-token' ? legalMoves(g) : [];
+    replace(
+      moveList,
+      ...moves.map((m) =>
+        h(
+          'button',
+          { class: 'btn', type: 'button', onclick: () => choose(m.token) },
+          describeMove(current, m),
+        ),
+      ),
+    );
+    view.setSelectable(moves.map((m): TokenRef => ({ color: current, token: m.token })));
+
+    replace(
+      scores,
+      ...g.players.map((p) =>
+        h(
+          'li',
+          {},
+          h(
+            'span',
+            {
+              class: 'token-chip',
+              style: `background:${LUDO_COLORS[p.color]}`,
+              'aria-hidden': 'true',
+            },
+            COLOR_LETTERS[p.color],
+          ),
+          `${COLOR_NAMES_FR[p.color]}${p.type === 'ai' ? ' (IA)' : ''} : ${finishedCount(g, p.color)}/4`,
+        ),
+      ),
+    );
+    replace(history, ...log.slice(-8).map((line) => h('li', {}, line)));
+  };
+
+  // --- Actions
+  const roll = (): void => {
+    if (!humanCanAct() || game().phase !== 'rolling') return;
+    lastHuman = game().currentPlayer;
+    store.dispatch({ type: 'roll', value: secureDie() });
+  };
+  const choose = (token: number): void => {
+    if (!humanCanAct() || game().phase !== 'choosing-token') return;
+    store.dispatch({ type: 'choose', token });
+  };
+  function confirmHandoff(): void {
+    lastHuman = handoffPending;
+    handoffPending = null;
+    render();
+  }
+
+  /** Étape suivante, une fois les animations terminées : tour de l'IA ou passage d'appareil. */
+  const step = (): void => {
+    if (disposed) return;
+    window.clearTimeout(aiTimer);
+    const g = game();
+    if (g.phase === 'game-over') {
+      render();
+      return;
+    }
+    const player = playerOf(g, g.currentPlayer);
+    if (player?.type === 'ai') {
+      handoffPending = null;
+      aiTimer = window.setTimeout(
+        () => {
+          if (disposed) return;
+          if (busy) {
+            // Un dialogue est ouvert : l'IA attend qu'il soit fermé.
+            aiTimer = window.setTimeout(step, 300);
+            return;
+          }
+          const now = game();
+          if (now.currentPlayer !== player.color || now.phase === 'game-over') return;
+          if (now.phase === 'rolling') {
+            store.dispatch({ type: 'roll', value: secureDie() });
+          } else {
+            const move = chooseAiMove(now, player.aiLevel ?? 'normal');
+            if (move) store.dispatch({ type: 'choose', token: move.token });
+          }
+        },
+        g.phase === 'rolling' ? AI_ROLL_DELAY : AI_CHOOSE_DELAY,
+      );
+    } else if (humans.length > 1 && lastHuman !== g.currentPlayer) {
+      // Plusieurs humains sur le même appareil : on évite un lancer par la mauvaise personne.
+      handoffPending = g.currentPlayer;
+    }
+    render();
+  };
+
+  // --- Abonnement : sauvegarde, animation, annonces, puis étape suivante
+  let lastAnnounced = initial.nextSeq - 1;
+  const unsubscribe = store.subscribe((state, previous) => {
+    if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
+    if (state.game === previous.game) return;
+    const g = state.game;
+    saveLudoGame(g);
+    view.setSelectable([]);
+    view.update(g);
+    const fresh = g.events.filter((e) => e.seq > lastAnnounced);
+    lastAnnounced = g.nextSeq - 1;
+    const lines = fresh.map(describeEvent).filter((l): l is string => l !== null);
+    log.push(...lines);
+    if (log.length > 50) log.splice(0, log.length - 50);
+    if (lines.length) announce(lines.join(' '));
+    render(); // boutons grisés pendant l'animation
+    void view.idle().then(step);
+  });
+
+  view.onDieClick = roll;
+  view.onTokenClick = (ref) => {
+    if (ref.color === game().currentPlayer) choose(ref.token);
+  };
+
+  btnRoll.addEventListener('click', roll);
+  btnView.addEventListener('click', () => {
+    freeView = !freeView;
+    view.setFreeCamera(freeView);
+    btnView.setAttribute('aria-pressed', String(freeView));
+    btnView.textContent = freeView ? 'Recadrer' : 'Bouger la vue';
+    announce(
+      freeView ? 'Vue libre : fais glisser pour tourner, pince pour zoomer.' : 'Vue recadrée.',
+    );
+    render();
+  });
+  btnNew.addEventListener('click', () => {
+    void (async () => {
+      busy = true;
+      const ok =
+        game().phase === 'game-over' ||
+        (await confirmDialog({
+          title: 'Nouvelle partie ?',
+          message: 'La partie en cours et sa sauvegarde seront effacées.',
+          confirmLabel: 'Effacer et recommencer',
+          danger: true,
+        }));
+      busy = false;
+      if (!ok) return;
+      clearLudoGame();
+      onNewGame();
+    })();
+  });
+  btnHome.addEventListener('click', () => ctx.navigate('/'));
+
+  log.push(
+    initial.nextSeq <= 3
+      ? 'La partie commence. Rouge joue en premier.'
+      : `Partie reprise. Au tour de ${COLOR_NAMES_FR[initial.currentPlayer]}.`,
+  );
+  announce(log[0] ?? '');
+  saveLudoGame(initial);
+  step();
+
+  return {
+    async canLeave() {
+      if (game().phase === 'game-over') return true;
+      busy = true;
+      const ok = await confirmDialog({
+        title: 'Quitter vers l’accueil ?',
+        message:
+          'Ta partie est sauvegardée sur cet appareil : tu pourras la reprendre depuis l’accueil.',
+        confirmLabel: 'Quitter',
+      });
+      busy = false;
+      return ok;
+    },
+    unmount() {
+      disposed = true;
+      window.clearTimeout(aiTimer);
+      unsubscribe();
+      motionQuery.removeEventListener('change', onMotionChange);
+      view.dispose();
+      replace(root);
+    },
+  };
+}
+
+function place(color: LudoColor, pos: TokenPosition): string {
+  if (pos === 'yard') return 'écurie';
+  if (pos === 'finished') return 'arrivée';
+  if ('track' in pos) return pos.track === START_SQUARE[color] ? 'départ' : `case ${pos.track}`;
+  return `couloir ${pos.homeColumn + 1}`;
+}
+
+function describeMove(color: LudoColor, m: LudoMove): string {
+  const label = `Pion ${COLOR_LETTERS[color]}${m.token + 1}`;
+  const capture = m.captures.length > 0 ? ' — prise !' : '';
+  return `${label} : ${place(color, m.from)} → ${place(color, m.to)}${capture}`;
+}

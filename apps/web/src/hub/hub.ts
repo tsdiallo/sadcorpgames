@@ -1,26 +1,27 @@
-import { hasChessSave } from '../persist/chess-save-peek';
+import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
 
 /** Écran d'accueil : choix du jeu, reprise de partie, mentions de licence. */
 export const hubScreen: ScreenFactory = (root) => {
-  const resume = hasChessSave()
-    ? h(
-        'section',
-        { class: 'resume', 'aria-label': 'Partie en cours' },
-        h(
-          'div',
-          {},
-          h('strong', {}, 'Une partie d’échecs est en cours.'),
-          h('div', { class: 'muted' }, 'Elle a été sauvegardée sur cet appareil.'),
-        ),
-        h(
-          'a',
-          { class: 'btn btn-primary', href: '/chess?resume=1', 'data-link': true },
-          'Reprendre la partie',
-        ),
-      )
-    : null;
+  const resumeBox = (text: string, href: string): HTMLElement =>
+    h(
+      'section',
+      { class: 'resume', 'aria-label': 'Partie en cours' },
+      h(
+        'div',
+        {},
+        h('strong', {}, text),
+        h('div', { class: 'muted' }, 'Elle a été sauvegardée sur cet appareil.'),
+      ),
+      h('a', { class: 'btn btn-primary', href, 'data-link': true }, 'Reprendre la partie'),
+    );
+  const resume = h(
+    'div',
+    { class: 'resume-list' },
+    hasChessSave() ? resumeBox('Une partie d’échecs est en cours.', '/chess?resume=1') : null,
+    hasLudoSave() ? resumeBox('Une partie de Ludo est en cours.', '/ludo?resume=1') : null,
+  );
 
   replace(
     root,
@@ -50,7 +51,6 @@ export const hubScreen: ScreenFactory = (root) => {
           h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '🎲'),
           h('h2', {}, 'Ludo'),
           h('p', {}, 'De 2 à 4 joueurs, avec l’ordinateur sur les places libres.'),
-          h('span', { class: 'badge' }, 'Bientôt disponible'),
         ),
       ),
       h(

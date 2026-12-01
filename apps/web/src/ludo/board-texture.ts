@@ -1,0 +1,215 @@
+import { COLORS, COLOR_LETTERS, START_SQUARE, STAR_SQUARES, type LudoColor } from '@jeux/ludo-core';
+import { GRID, HOME_COLUMN_CELLS, TRACK_CELLS, YARD_ORIGIN } from './layout';
+
+/** Couleurs des bases (très distinctes, et doublées d'une lettre sur les pions). */
+export const LUDO_COLORS: Readonly<Record<LudoColor, string>> = {
+  red: '#d9433d',
+  green: '#2b9a57',
+  yellow: '#e4b020',
+  blue: '#2f6bd3',
+};
+
+const PAPER = '#f4efe4';
+const LINE = '#4b4237';
+const ABSENT = '#9c968b';
+
+/**
+ * Dessine le plateau en croix dans un canvas utilisé comme texture :
+ * écuries colorées, anneau, cases de départ colorées, étoiles sur les cases sûres (8, 21, 34, 47),
+ * couloirs colorés, triangles d'arrivée. Les couleurs absentes sont grisées.
+ */
+export function drawLudoBoard(canvas: HTMLCanvasElement, present: readonly LudoColor[]): void {
+  const size = 1024;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const u = size / GRID;
+  const colorOf = (c: LudoColor): string => (present.includes(c) ? LUDO_COLORS[c] : ABSENT);
+
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, size, size);
+
+  // Écuries : quartier coloré, cour claire, quatre emplacements et la lettre de la couleur.
+  for (const c of COLORS) {
+    const [ox, oy] = YARD_ORIGIN[c];
+    ctx.fillStyle = colorOf(c);
+    ctx.fillRect(ox * u, oy * u, 6 * u, 6 * u);
+    ctx.fillStyle = PAPER;
+    roundRect(ctx, (ox + 0.75) * u, (oy + 0.75) * u, 4.5 * u, 4.5 * u, u * 0.4);
+    ctx.fill();
+    for (const [sx, sy] of [
+      [1.75, 1.75],
+      [4.25, 1.75],
+      [1.75, 4.25],
+      [4.25, 4.25],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc((ox + sx) * u, (oy + sy) * u, u * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = colorOf(c);
+      ctx.globalAlpha = 0.35;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = colorOf(c);
+    ctx.font = `700 ${Math.round(u * 1.1)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = 0.5;
+    ctx.fillText(COLOR_LETTERS[c], (ox + 3) * u, (oy + 3) * u);
+    ctx.globalAlpha = 1;
+  }
+
+  // Anneau.
+  TRACK_CELLS.forEach(([x, y]) => cell(ctx, x, y, u, PAPER));
+  // Départs colorés.
+  for (const c of COLORS) {
+    const start = TRACK_CELLS[START_SQUARE[c]];
+    if (start) cell(ctx, start[0], start[1], u, colorOf(c));
+  }
+  // Couloirs.
+  for (const c of COLORS) for (const [x, y] of HOME_COLUMN_CELLS[c]) cell(ctx, x, y, u, colorOf(c));
+  // Étoiles (cases sûres) : forme, pas seulement couleur.
+  for (const s of STAR_SQUARES) {
+    const at = TRACK_CELLS[s];
+    if (at) star(ctx, (at[0] + 0.5) * u, (at[1] + 0.5) * u, u * 0.36, u * 0.15);
+  }
+  // Une étoile claire sur les départs aussi (ils sont sûrs).
+  for (const c of COLORS) {
+    const at = TRACK_CELLS[START_SQUARE[c]];
+    if (at) star(ctx, (at[0] + 0.5) * u, (at[1] + 0.5) * u, u * 0.3, u * 0.12, PAPER);
+  }
+
+  // Centre : quatre triangles d'arrivée.
+  const cx = 7.5 * u;
+  const cy = 7.5 * u;
+  const tri: Record<LudoColor, [number, number, number, number]> = {
+    red: [6, 6, 6, 9],
+    green: [6, 6, 9, 6],
+    yellow: [9, 6, 9, 9],
+    blue: [6, 9, 9, 9],
+  };
+  for (const c of COLORS) {
+    const [x1, y1, x2, y2] = tri[c];
+    ctx.beginPath();
+    ctx.moveTo(x1 * u, y1 * u);
+    ctx.lineTo(x2 * u, y2 * u);
+    ctx.lineTo(cx, cy);
+    ctx.closePath();
+    ctx.fillStyle = colorOf(c);
+    ctx.fill();
+    ctx.strokeStyle = LINE;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+function cell(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, fill: string): void {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x * u, y * u, u, u);
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x * u + 1, y * u + 1, u - 2, u - 2);
+}
+
+function star(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  outer: number,
+  inner: number,
+  fill = '#3a332b',
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outer : inner;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  hgt: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + hgt, r);
+  ctx.arcTo(x + w, y + hgt, x, y + hgt, r);
+  ctx.arcTo(x, y + hgt, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Texture de face de dé : points noirs sur fond clair. */
+export function drawDieFace(canvas: HTMLCanvasElement, value: number): void {
+  const size = 128;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#fbf8f1';
+  ctx.fillRect(0, 0, size, size);
+  const pips: Record<number, [number, number][]> = {
+    1: [[0.5, 0.5]],
+    2: [
+      [0.25, 0.25],
+      [0.75, 0.75],
+    ],
+    3: [
+      [0.25, 0.25],
+      [0.5, 0.5],
+      [0.75, 0.75],
+    ],
+    4: [
+      [0.25, 0.25],
+      [0.75, 0.25],
+      [0.25, 0.75],
+      [0.75, 0.75],
+    ],
+    5: [
+      [0.25, 0.25],
+      [0.75, 0.25],
+      [0.5, 0.5],
+      [0.25, 0.75],
+      [0.75, 0.75],
+    ],
+    6: [
+      [0.25, 0.22],
+      [0.75, 0.22],
+      [0.25, 0.5],
+      [0.75, 0.5],
+      [0.25, 0.78],
+      [0.75, 0.78],
+    ],
+  };
+  ctx.fillStyle = '#1d1b18';
+  for (const [px, py] of pips[value] ?? []) {
+    ctx.beginPath();
+    ctx.arc(px * size, py * size, size * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Texture du disque supérieur d'un pion : la lettre de sa couleur. */
+export function drawTokenLabel(canvas: HTMLCanvasElement, color: LudoColor): void {
+  const size = 128;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = LUDO_COLORS[color];
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = color === 'yellow' ? '#1d1b18' : '#ffffff';
+  ctx.font = `800 ${size * 0.62}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(COLOR_LETTERS[color], size / 2, size / 2 + size * 0.04);
+}

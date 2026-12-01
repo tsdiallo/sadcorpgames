@@ -18,7 +18,7 @@ export default tseslint.config(
   },
   {
     // Règles de jeu : pas de DOM, pas de Three.js (section 1.3).
-    files: ['packages/chess-core/**/*.ts'],
+    files: ['packages/chess-core/**/*.ts', 'packages/ludo-core/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: ['three', 'three/*'] }],
       'no-restricted-globals': ['error', 'window', 'document', 'localStorage'],

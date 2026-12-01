@@ -1,0 +1,23 @@
+/**
+ * @jeux/ludo-core — règles du Ludo (variante classique figée, section 3.2), pures et testées.
+ * Aucun DOM, aucun Three.js : utilisable par le client, les tests et, à l'étape E, le serveur.
+ */
+export * from './types.js';
+export * from './board.js';
+export {
+  EVENTS_KEPT,
+  chooseToken,
+  createLudoGame,
+  finishedCount,
+  isGameOver,
+  legalMoves,
+  movesFor,
+  playerOf,
+  roll,
+  rollDie,
+  tokensOf,
+  type CreateLudoOptions,
+  type SeatConfig,
+} from './game.js';
+export { LOW_GAIN, NEAR_ARRIVAL, chooseAiMove, isThreatened } from './ai.js';
+export { restoreLudoGame } from './serialize.js';
