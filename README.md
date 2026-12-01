@@ -3,8 +3,8 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : étape A livrée** (fondations + échecs à deux sur le même appareil), en attente de
-> validation. Le Ludo n'est qu'une page d'attente à cette étape.
+> **État : étape B livrée** (échecs en solo contre Stockfish), en attente de validation.
+> Étape A validée. Le Ludo n'est qu'une page d'attente jusqu'à l'étape C.
 
 ## Lancement
 
@@ -26,6 +26,9 @@ npm run dev          # serveur de dev : http://localhost:5173
 | `npm run lint`      | ESLint.                                                  |
 | `npm run format`    | Prettier (`format:check` pour vérifier sans écrire).     |
 
+`npm install` copie aussi le moteur Stockfish dans `apps/web/public/stockfish/` (script
+`apps/web/scripts/copy-stockfish.mjs`, relancé avant chaque `dev` et `build`, voir « Stockfish »).
+
 Le serveur de dev et `preview` écoutent aussi sur le réseau local (`host: true`), pour essayer
 depuis un téléphone sur le même Wi-Fi.
 
@@ -45,7 +48,10 @@ apps/web/                 Vite + Three.js + UI HTML
   src/hub/                accueil, page d'attente Ludo, page 404
   src/ui/                 aide DOM, dialogues (<dialog>), toasts
   src/scene/              WebGLRenderer unique, interpolations, libération GPU
-  src/chess/              vue 3D, pièces procédurales, sélection, store, écran
+  src/chess/              vue 3D, pièces procédurales, sélection, store, écrans
+  src/chess/engine/       client UCI, Worker Stockfish, niveaux, adversaire IA
+  scripts/                copie du moteur, calibration des niveaux
+  public/stockfish/       moteur copié depuis node_modules (non versionné, régénéré)
   src/persist/            sauvegarde locale (localStorage) et préférences
   src/a11y/               région aria-live, préférence « réduire les animations »
 packages/chess-core/      règles d'échecs pures (wrapper typé de chess.js) + tests
@@ -66,14 +72,15 @@ Principes appliqués :
 
 ## Choix techniques (options laissées ouvertes par le cahier des charges)
 
-| Sujet       | Choix                                                             | Justification                                                                                                                                                                                                       |
-| ----------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Monorepo    | npm workspaces                                                    | npm est déjà présent avec Node ; aucun outil supplémentaire à installer. Les paquets internes sont consommés en source TypeScript.                                                                                  |
-| Couche UI   | HTML + CSS + TypeScript, sans framework (`ui/dom.ts`, ~40 lignes) | L'UI est faite de quelques panneaux et dialogues : un framework n'apporterait que du poids. Les dialogues natifs `<dialog>` donnent focus piégé et touche Échap. Aucune injection HTML possible (texte uniquement). |
-| État client | Reducer maison (`store.ts`)                                       | Une vingtaine de lignes : état sérialisable, transitions pures testables, abonnements explicites. Redux Toolkit ou Zustand n'ajouteraient rien à cette échelle.                                                     |
-| Pièces 3D   | Géométries procédurales                                           | Aucun fichier binaire, donc aucune question de licence d'asset ; poids 3D quasi nul. Silhouettes distinctes (boule, créneaux, mitre, couronne, croix, tête de cheval de profil).                                    |
-| Rendu       | Un seul `WebGLRenderer`, rendu à la demande                       | Le canvas est déplacé d'un écran à l'autre ; chaque écran libère sa scène (géométries, matériaux, textures). On ne redessine que pendant une animation ou après un changement.                                      |
-| Ombres      | Désactivées                                                       | Coupées sur mobile par défaut (section 4.5) ; non activées sur bureau à l'étape A, pour garder un seul chemin de rendu.                                                                                             |
+| Sujet       | Choix                                                                              | Justification                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Monorepo    | npm workspaces                                                                     | npm est déjà présent avec Node ; aucun outil supplémentaire à installer. Les paquets internes sont consommés en source TypeScript.                                                                                  |
+| Couche UI   | HTML + CSS + TypeScript, sans framework (`ui/dom.ts`, ~40 lignes)                  | L'UI est faite de quelques panneaux et dialogues : un framework n'apporterait que du poids. Les dialogues natifs `<dialog>` donnent focus piégé et touche Échap. Aucune injection HTML possible (texte uniquement). |
+| État client | Reducer maison (`store.ts`)                                                        | Une vingtaine de lignes : état sérialisable, transitions pures testables, abonnements explicites. Redux Toolkit ou Zustand n'ajouteraient rien à cette échelle.                                                     |
+| Pièces 3D   | Géométries procédurales                                                            | Aucun fichier binaire, donc aucune question de licence d'asset ; poids 3D quasi nul. Silhouettes distinctes (boule, créneaux, mitre, couronne, croix, tête de cheval de profil).                                    |
+| Rendu       | Un seul `WebGLRenderer`, rendu à la demande                                        | Le canvas est déplacé d'un écran à l'autre ; chaque écran libère sa scène (géométries, matériaux, textures). On ne redessine que pendant une animation ou après un changement.                                      |
+| IA d'échecs | Stockfish dans un Web Worker, client UCI maison (`engine/uci.ts`, sans dépendance) | Le client UCI est indépendant du transport : le même code pilote le Worker dans le navigateur et un processus Node dans le script de calibration.                                                                   |
+| Ombres      | Désactivées                                                                        | Coupées sur mobile par défaut (section 4.5) ; non activées sur bureau à l'étape A, pour garder un seul chemin de rendu.                                                                                             |
 
 Ambiguïtés tranchées (une phrase chacune) :
 
@@ -85,6 +92,12 @@ Ambiguïtés tranchées (une phrase chacune) :
 - **Coordonnées** : dessinées sur le cadre de l'échiquier, retournées quand la vue passe du côté des Noirs.
 - **« Tourner le plateau »** : activé par défaut, désactivable dans la configuration et en partie.
 - **Thème clair** : non livré à l'étape A (critère de l'étape D) ; toutes les couleurs passent déjà par des variables CSS.
+- **Contre l'IA, « Annuler le coup »** : revient avant le dernier coup de l'humain (son coup et la réponse du moteur) ; désactivé pendant la réflexion.
+- **Contre l'IA, pas de bouton « Proposer nulle »** : seules les nulles constatées par chess.js existent ; l'abandon reste possible à tout moment (il interrompt la réflexion).
+- **Contre l'IA, orientation** : le plateau reste du côté de l'humain (l'option « Tourner le plateau » est masquée).
+- **Couleur « Au hasard »** : tirée au moment de commencer, puis enregistrée dans la partie.
+- **Délai minimal de réflexion** : 0,4 à 0,6 s selon le niveau (aucun en Expert), pour que la réponse ne soit pas instantanée ; sans effet sur la force.
+- **Coup moteur inattendu** : s'il n'est pas dans la liste des coups légaux de chess-core (jamais observé), il est remplacé par un coup légal au hasard et signalé en console.
 - **Position de test** : `/chess?fen=…` démarre une partie depuis une FEN (outil du script de test manuel) ; elle remplace la sauvegarde dès le premier coup.
 
 ## Règles d'échecs et fins de partie
@@ -121,6 +134,78 @@ le navigateur les encode), par exemple
 Triple répétition depuis la position initiale : Cg1-f3, Cg8-f6, Cf3-g1, Cf6-g8, deux fois de suite
 (au 8e demi-coup).
 
+## Stockfish : intégration et niveaux
+
+### Intégration
+
+- Paquet npm **`stockfish@19.0.1`** (épinglé), variante **`stockfish-19-lite-single`** :
+  `.js` (28 ko) + `.wasm` (1,8 Mo). Chargement rapide, aucun en-tête COOP/COEP ni
+  `SharedArrayBuffer` requis, donc compatible avec un hébergement statique simple et Safari.
+- `scripts/copy-stockfish.mjs` copie les deux fichiers côte à côte (plus la licence du moteur) dans
+  `apps/web/public/stockfish/`. Il vérifie la version 19.0.1 et tourne en `postinstall`, `predev`
+  et `prebuild`. Le dossier copié n'est pas versionné.
+- Types MIME vérifiés (`curl`) en dev **et** en preview : `.js` → `text/javascript`,
+  `.wasm` → `application/wasm`.
+- Chargement par `new Worker('/stockfish/stockfish-19-lite-single.js')` (URL relative au site),
+  jamais par `require` / `import` du module npm : le moteur n'est pas dans le bundle.
+- Avant de lancer le Worker, une requête `HEAD` vérifie que le `.wasm` est servi avec le bon type.
+  Sans cette vérification, un `.wasm` absent n'était détecté qu'au bout de 15 s : l'échec de
+  compilation a lieu dans le Worker et ne déclenche pas son événement `error` (le repli SPA
+  renvoie même `index.html` à la place du fichier).
+- Un seul moteur à la fois. Quitter la partie (accueil, nouvelle partie, erreur) envoie
+  `stop` + `quit` puis `terminate()` au Worker ; les messages reçus ensuite sont ignorés.
+
+Options UCI **réellement exposées** par `stockfish-19-lite-single` (relevé de la réponse à `uci`) :
+`Threads` (bloqué à 1), `Hash`, `Clear Hash`, `Ponder`, `MultiPV`, **`Skill Level` (0–20)**,
+`Move Overhead`, `nodestime`, `UCI_Chess960`, **`UCI_LimitStrength`**, **`UCI_Elo` (1320–3190)**,
+`UCI_ShowWDL`, `EvalFile`. `Skill Level` et `UCI_Elo` sont bien **honorées** :
+à profondeur 1 identique, Skill 0 perd 4 parties sur 4 contre Skill 20 ; avec
+`UCI_LimitStrength` + `UCI_Elo 1320`, le moteur perd 20 parties sur 20 contre sa pleine force.
+Les niveaux n'utilisent que `Skill Level` : même à son minimum, `UCI_Elo 1320` reste bien trop
+fort pour un débutant (il bat largement le niveau Débutant, voir le tableau ci-dessous).
+
+### Niveaux (calibrés, figés)
+
+Réglages dans `apps/web/src/chess/engine/levels.ts`. « Hasard » est la part de coups choisis
+uniformément parmi les coups légaux, sans interroger le moteur.
+
+| Niveau        | Hasard | Skill Level | Limite de recherche  |
+| ------------- | ------ | ----------- | -------------------- |
+| Très facile   | 40 %   | 0           | profondeur 1, 50 ms  |
+| Débutant      | 30 %   | 0           | profondeur 2, 80 ms  |
+| Intermédiaire | 12 %   | 2           | profondeur 3, 100 ms |
+| Avancé        | 0 %    | 10          | 500 ms               |
+| Expert        | 0 %    | 20          | 1 500 ms             |
+
+**Méthode de calibration.** `npm run calibrate -w @jeux/web -- <joueurA> <joueurB> [parties]`
+joue des parties complètes en Node, avec le même moteur, le même client UCI et la même table de
+niveaux que l'application. Les couleurs alternent, et une partie qui dépasse 300 demi-coups est
+déclarée nulle. Faute de joueurs humains, la référence « joueur faible » est un programme
+volontairement naïf (`weak` dans le script) :
+
+- il prend la pièce la plus chère disponible ;
+- il évite de laisser une pièce en prise au coup suivant ;
+- il joue le mat en un quand il le voit ;
+- il joue 15 % de coups au hasard ;
+- il ne voit ni fourchette ni combinaison.
+
+Il bat le jeu au hasard 19–0 (1 nulle) sur 20 parties.
+
+| Partie (graine 1)                             | Parties | V-N-D du premier | Score de l'adversaire |
+| --------------------------------------------- | ------- | ---------------- | --------------------- |
+| Très facile contre joueur faible              | 40      | 7 – 11 – 22      | **69 %**              |
+| Débutant contre joueur faible                 | 40      | 20 – 5 – 15      | **44 %**              |
+| Intermédiaire contre joueur faible            | 40      | 34 – 4 – 2       | 10 %                  |
+| Intermédiaire contre Stockfish `UCI_Elo 1320` | 20      | 7 – 1 – 12       | 63 %                  |
+| Avancé contre Intermédiaire                   | 20      | 20 – 0 – 0       | 0 %                   |
+| Avancé contre Stockfish `UCI_Elo 1320`        | 20      | 20 – 0 – 0       | 0 %                   |
+| Expert contre Avancé                          | 10      | 10 – 0 – 0       | 0 %                   |
+
+Lecture : le joueur faible gagne la majorité de ses parties contre « Très facile », et
+encore un peu moins de la moitié contre « Débutant ». Chaque niveau domine nettement le précédent.
+**Limite assumée** : le « joueur faible » est un programme ; la sensation face à un humain
+débutant reste à confirmer en relecture (étape 21 du script de test).
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -146,6 +231,17 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 17. **Mobile (360 px de large)** : plateau entier visible, commandes sous le plateau, aucune commande principale masquée ; un double-tap sur le plateau ne zoome pas la page.
 18. **Erreur WebGL** : désactiver WebGL (Firefox : `webgl.disabled` dans `about:config`) puis ouvrir `/chess` et commencer → message « La 3D n’a pas pu démarrer » et bouton de retour, sans écran blanc.
 
+Étape B (contre Stockfish) :
+
+19. **Configuration** : `/chess` → « Contre l’ordinateur » → choisir sa couleur (Blancs, Noirs, Au hasard) et un des 5 niveaux → « Commencer la partie ».
+20. **Réflexion** : après ton coup, le bandeau affiche « L’adversaire réfléchit… ». Pendant ce temps, cliquer une pièce ne sélectionne rien et « Annuler le coup » est grisé ; « Accueil » et « Abandonner » restent utilisables. En niveau Expert (1,5 s de réflexion), faire défiler le panneau et utiliser « Bouger la vue » : tout reste fluide.
+21. **Partie complète** : jouer une partie entière en « Très facile » puis en « Débutant » ; le moteur joue toujours un coup légal. En jouant prudemment, la victoire doit être à ta portée.
+22. **Noirs** : choisir les Noirs ; l’ordinateur joue le premier coup tout seul et le plateau reste orienté de ton côté.
+23. **Annuler** : « Annuler le coup » retire ton dernier coup et la réponse du moteur.
+24. **Reprise** : quitter en cours de partie, puis « Reprendre la partie » depuis l’accueil : la position, ta couleur et le niveau sont restaurés.
+25. **WASM absent** : pendant que `npm run dev` tourne, renommer `apps/web/public/stockfish/stockfish-19-lite-single.wasm`, puis commencer ou reprendre une partie contre l’ordinateur → en moins de 2 s, « L’adversaire n’a pas pu démarrer », avec les prérequis, « Retour à l’accueil » et « Réessayer ». Remettre le fichier, puis « Réessayer » relance la partie.
+26. **Arrêt du Worker** : DevTools → onglet Sources (Chrome) ou Debugger (Firefox), section Threads / Workers : un Worker `stockfish-19-lite-single.js` existe pendant la partie et disparaît après « Accueil ».
+
 ## Critères de l'étape A
 
 | Critère                                                     | Vérification                                    |
@@ -165,32 +261,50 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 | Abandon                                                     | test unitaire + étape 12                        |
 | Tap = sélection, pas de zoom double-tap, caméra verrouillée | `touch-action: none` sur le canvas + étape 15   |
 
+## Critères de l'étape B
+
+| Critère                                                                                        | Vérification                                                                               |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| WASM lite-single de `stockfish@19.0.1` copié dans `public/`, bon MIME, chargé par `new Worker` | `copy-stockfish.mjs`, `curl` (dev et preview), `worker-transport.ts`                       |
+| UI fluide pendant un coup moteur (Worker)                                                      | étape 20                                                                                   |
+| Partie complète possible contre chaque niveau, coups toujours légaux                           | calibration (centaines de parties complètes), étapes 21–22                                 |
+| Un joueur faible peut gagner en Très facile et Débutant ; réglages calibrés et figés           | tableau de calibration ci-dessus                                                           |
+| Pas de second coup pendant la réflexion ; quitter toujours possible                            | étape 20, garde `humanCanPlay` dans `chess-screen.ts`                                      |
+| WASM retiré → erreur compréhensible, retour au hub, pas d'écran blanc                          | étape 25 (vérifié dans le navigateur)                                                      |
+| Quitter arrête le Worker, plus de messages UCI ensuite                                         | étape 26 ; tests `UciEngine` ; vérifié dans le navigateur (`terminate()`, 0 message après) |
+| README : GPL-3.0, `COPYING.txt`, variante, version, source, options UCI                        | sections « Stockfish » et « Licence »                                                      |
+| Tests                                                                                          | 62 tests : 38 `chess-core`, 24 web (client UCI, IA, store, sélection)                      |
+
 ## Licence
 
 Ce projet est distribué sous **GNU General Public License v3.0** (`GPL-3.0-only`). Le texte
 complet est dans [`COPYING.txt`](COPYING.txt). Le code source correspondant de l'application est
 ce dépôt.
 
-Bibliothèques tierces embarquées dans le build, dont les notices d'origine sont conservées
-(copiées dans `dist/licenses/` à chaque build) :
+Bibliothèques tierces distribuées avec le build, dont les notices d'origine sont conservées
+(copiées dans `dist/licenses/` à chaque build ; celle de Stockfish dans `dist/stockfish/COPYING.txt`) :
 
 | Bibliothèque | Version | Licence      |
 | ------------ | ------- | ------------ |
 | chess.js     | 1.4.0   | BSD-2-Clause |
 | three        | 0.187.0 | MIT          |
+| stockfish    | 19.0.1  | GPL-3.0      |
 
 Ces licences sont compatibles avec un dépôt GPL-3.0. Aucun asset tiers (modèle, texture, son)
 n'est inclus : pièces et échiquier sont générés par le code.
 
-### Stockfish (étape B, pas encore intégré)
+### Stockfish
 
-Le mode solo utilisera le paquet npm **`stockfish@19.0.1`** (stockfish.js, port WebAssembly de
-Stockfish 19, GPL-3.0), variante **`stockfish-19-lite-single`** (`.js` + `.wasm`, ≈ 1,8 Mo) :
-chargement rapide, aucun en-tête COOP/COEP ni `SharedArrayBuffer` requis, donc compatible avec un
-hébergement statique simple et Safari. Le moteur tournera dans un Web Worker (UCI par
-`postMessage`) pour ne jamais bloquer le rendu. Code source correspondant :
-https://github.com/nmrugg/stockfish.js/tree/v19.0.1 — c'est cette licence GPL-3.0 qui impose
-celle du dépôt.
+Le moteur est **stockfish.js 19.0.1** (port WebAssembly de Stockfish 19, GPL-3.0), variante
+`stockfish-19-lite-single`. Code source correspondant :
+https://github.com/nmrugg/stockfish.js/tree/v19.0.1 (et celui de Stockfish lui-même :
+https://github.com/official-stockfish/Stockfish). C'est cette licence GPL-3.0 qui impose celle
+du dépôt ; le code de l'application est ce dépôt, sous la même licence.
+
+**Bonus documenté, non livré** : passer à `stockfish-19-lite.js` ou au moteur complet
+multi-threads (≈ 94 Mo) exige que le serveur envoie `Cross-Origin-Opener-Policy: same-origin` et
+`Cross-Origin-Embedder-Policy: require-corp` (sinon `SharedArrayBuffer` est indisponible). Ce
+n'est pas activé tant que l'étape B n'est pas validée avec lite-single.
 
 ## Hors périmètre
 

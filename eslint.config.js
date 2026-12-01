@@ -24,5 +24,10 @@ export default tseslint.config(
       'no-restricted-globals': ['error', 'window', 'document', 'localStorage'],
     },
   },
+  {
+    // Scripts en ligne de commande : la sortie console est leur résultat.
+    files: ['apps/web/scripts/**'],
+    rules: { 'no-console': 'off' },
+  },
   prettier,
 );

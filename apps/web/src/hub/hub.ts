@@ -42,7 +42,7 @@ export const hubScreen: ScreenFactory = (root) => {
           { class: 'card', href: '/chess', 'data-link': true },
           h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '♞'),
           h('h2', {}, 'Échecs'),
-          h('p', {}, 'Deux joueurs sur le même appareil, sur un échiquier en 3D.'),
+          h('p', {}, 'Contre l’ordinateur (5 niveaux) ou à deux sur le même appareil, en 3D.'),
         ),
         h(
           'a',

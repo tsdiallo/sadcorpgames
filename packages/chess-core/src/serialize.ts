@@ -1,6 +1,9 @@
 import { applyMove, createGame } from './game.js';
+import { AI_LEVEL_IDS } from './types.js';
 import type {
+  AiLevelId,
   ChessGameState,
+  EngineInfo,
   GameMode,
   MoveInput,
   PlayerInfo,
@@ -22,9 +25,22 @@ export function restoreGame(raw: unknown): ChessGameState | null {
   const { id, mode, initialFen, moves, players } = raw;
   if (typeof id !== 'string' || !isMode(mode) || typeof initialFen !== 'string') return null;
   if (!Array.isArray(moves) || !isPlayers(players)) return null;
+  // Mode 'ai' : exactement un joueur IA avec un niveau, et un moteur décrit.
+  const engine = toEngine(raw['engine']);
+  const aiPlayers = players.filter((p) => p.type === 'ai');
+  if (
+    mode === 'ai' &&
+    (!engine || aiPlayers.length !== 1 || aiPlayers[0]?.aiLevel !== engine.level)
+  ) {
+    return null;
+  }
+  if (mode !== 'ai' && (engine || aiPlayers.length > 0)) return null;
 
   try {
-    let state = createGame({ id, mode, players, initialFen });
+    // Le moteur repart toujours au repos (une réflexion interrompue par la fermeture est relancée).
+    let state = createGame(
+      engine ? { id, mode, players, initialFen, engine } : { id, mode, players, initialFen },
+    );
     for (const m of moves) {
       const input = toMoveInput(m);
       if (!input) return null;
@@ -58,6 +74,18 @@ function toMoveInput(m: unknown): MoveInput | null {
   return { from: m['from'], to: m['to'], promotion };
 }
 
+function toEngine(v: unknown): Omit<EngineInfo, 'status'> | null {
+  if (!isRecord(v) || !isAiLevel(v['level'])) return null;
+  const { movetimeMs, depth } = v;
+  if (typeof movetimeMs !== 'number' || movetimeMs <= 0 || movetimeMs > 60000) return null;
+  if (depth !== null && (typeof depth !== 'number' || depth < 1 || depth > 99)) return null;
+  return { level: v['level'], movetimeMs, depth };
+}
+
+function isAiLevel(v: unknown): v is AiLevelId {
+  return typeof v === 'string' && (AI_LEVEL_IDS as readonly string[]).includes(v);
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -86,6 +114,7 @@ function isPlayers(v: unknown): v is [PlayerInfo, PlayerInfo] {
       (p['color'] === 'w' || p['color'] === 'b') &&
       isPlayerType(p['type']) &&
       typeof p['displayName'] === 'string' &&
-      p['displayName'].length <= 40,
+      p['displayName'].length <= 40 &&
+      (p['aiLevel'] === undefined || isAiLevel(p['aiLevel'])),
   );
 }

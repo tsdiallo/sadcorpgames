@@ -2,6 +2,7 @@ import { Chess, DEFAULT_POSITION, type Move } from 'chess.js';
 import type {
   ChessGameState,
   Color,
+  EngineInfo,
   GameMode,
   GameStatus,
   MoveError,
@@ -22,6 +23,8 @@ export interface CreateGameOptions {
   players?: [PlayerInfo, PlayerInfo];
   /** Position de départ. Réservé aux tests et aux positions documentées dans le README. */
   initialFen?: string;
+  /** Mode 'ai' : moteur adverse (l'état démarre toujours à 'idle'). */
+  engine?: Omit<EngineInfo, 'status'>;
 }
 
 /** Joueurs par défaut d'une partie sur le même appareil. */
@@ -44,7 +47,22 @@ export function createGame(options: CreateGameOptions): ChessGameState {
     players: options.players ?? defaultHotseatPlayers(),
     moves: [],
     drawOfferBy: null,
+    ...(options.engine ? { engine: { ...options.engine, status: 'idle' as const } } : {}),
   });
+}
+
+/** Mode 'ai' : passe le moteur en réflexion ou au repos (sans effet hors mode 'ai'). */
+export function setEngineStatus(
+  state: ChessGameState,
+  status: EngineInfo['status'],
+): ChessGameState {
+  if (!state.engine || state.engine.status === status) return state;
+  return { ...state, engine: { ...state.engine, status } };
+}
+
+/** Couleur jouée par l'IA (null hors mode 'ai'). */
+export function aiColor(state: ChessGameState): Color | null {
+  return state.players.find((p) => p.type === 'ai')?.color ?? null;
 }
 
 /**
@@ -197,7 +215,7 @@ export function kingSquare(fen: string, color: Color): Square | null {
 
 type BaseFields = Pick<
   ChessGameState,
-  'schemaVersion' | 'id' | 'mode' | 'initialFen' | 'players' | 'moves' | 'drawOfferBy'
+  'schemaVersion' | 'id' | 'mode' | 'initialFen' | 'players' | 'moves' | 'drawOfferBy' | 'engine'
 >;
 
 function baseOf(state: ChessGameState): BaseFields {
@@ -209,6 +227,7 @@ function baseOf(state: ChessGameState): BaseFields {
     players: state.players,
     moves: state.moves,
     drawOfferBy: state.drawOfferBy,
+    ...(state.engine ? { engine: state.engine } : {}),
   };
 }
 

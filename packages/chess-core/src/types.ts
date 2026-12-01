@@ -30,11 +30,35 @@ export type GameStatus =
 
 export type PlayerType = 'human' | 'ai' | 'remote';
 
+/** Niveaux de l'IA d'échecs (réglages chiffrés côté client, voir apps/web/src/chess/engine/levels.ts). */
+export type AiLevelId = 'very-easy' | 'beginner' | 'intermediate' | 'advanced' | 'expert';
+
+export const AI_LEVEL_IDS: readonly AiLevelId[] = [
+  'very-easy',
+  'beginner',
+  'intermediate',
+  'advanced',
+  'expert',
+];
+
 export interface PlayerInfo {
   color: Color;
   type: PlayerType;
   /** Surnom affiché (jamais d'e-mail ni de donnée personnelle). */
   displayName: string;
+  /** Niveau, pour un joueur de type 'ai'. */
+  aiLevel?: AiLevelId;
+}
+
+/**
+ * Moteur adverse (mode 'ai') : niveau, limites de recherche et état.
+ * `status` est remis à 'idle' à la restauration d'une sauvegarde.
+ */
+export interface EngineInfo {
+  level: AiLevelId;
+  movetimeMs: number;
+  depth: number | null;
+  status: 'idle' | 'thinking';
 }
 
 /** Intention de coup envoyée par l'UI (ou, plus tard, par un moteur / le réseau). */
@@ -84,6 +108,8 @@ export interface ChessGameState {
   inCheck: boolean;
   /** Camp ayant proposé la nulle, en attente de réponse. */
   drawOfferBy: Color | null;
+  /** Présent uniquement en mode 'ai'. */
+  engine?: EngineInfo;
   /** Prévu pour plus tard (horloges), absent au MVP et jamais affiché. */
   clocks?: undefined;
 }

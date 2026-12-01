@@ -610,3 +610,37 @@ dialog .btn-row {
   border: 1px solid var(--border);
   z-index: 50;
 }
+
+/* Indicateur « l'adversaire réfléchit » (pas d'animation si l'utilisateur la réduit). */
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-color: var(--accent);
+  }
+}
+
+.level-option {
+  align-items: flex-start;
+  padding: 4px 0;
+}
+
+.level-option input {
+  margin-top: 2px;
+  flex: none;
+}

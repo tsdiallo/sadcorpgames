@@ -1,6 +1,6 @@
 import {
+  aiColor,
   createGame,
-  defaultHotseatPlayers,
   kingSquare,
   opposite,
   type ChessGameState,
@@ -17,14 +17,18 @@ import { choiceDialog, confirmDialog, textDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
 import { createChessStore } from './chess-store';
+import { AiPlayer } from './engine/ai-player';
+import { levelById } from './engine/levels';
+import { EngineError } from './engine/uci';
 import { COLOR_NAME, describeMove, describeResult, sanToFrench } from './notation';
 import { handleSquareClick } from './selection';
+import { newId, setupScreen } from './setup-screen';
 import { ChessView } from './view3d';
 
 /**
- * Écran /chess : configuration puis partie à deux sur le même appareil (étape A).
- * Paramètres d'URL : `?resume=1` reprend la sauvegarde locale ; `?fen=…` démarre depuis une
- * position de test (voir README, script de test manuel).
+ * Écran /chess : configuration puis partie (deux joueurs sur le même appareil, ou contre
+ * Stockfish). Paramètres d'URL : `?resume=1` reprend la sauvegarde locale ; `?fen=…` démarre
+ * une partie à deux depuis une position de test (voir README).
  */
 export const chessScreen: ScreenFactory = (root, ctx) => {
   let active: Screen | null = null;
@@ -36,7 +40,12 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   };
 
   const startGame = (game: ChessGameState): void =>
-    show(() => gameScreen(root, ctx, game, startSetup));
+    show(() =>
+      gameScreen(root, ctx, game, {
+        onNewGame: startSetup,
+        onEngineError: (current) => show(() => engineErrorScreen(root, () => startGame(current))),
+      }),
+    );
   const startSetup = (): void => show(() => setupScreen(root, startGame));
 
   const fen = ctx.params.get('fen');
@@ -71,40 +80,8 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   };
 };
 
-function newId(): string {
-  return typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-// ---------------------------------------------------------------------------
-// Configuration
-
-function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) => void): Screen {
-  const settings = loadChessSettings();
-  const saved = loadChessGame();
-
-  const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
-  const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
-  const persist = (): void =>
-    saveChessSettings({ rotateBoard: rotate.checked, showCoordinates: coords.checked });
-  rotate.addEventListener('change', persist);
-  coords.addEventListener('change', persist);
-
-  const start = async (): Promise<void> => {
-    if (saved) {
-      const ok = await confirmDialog({
-        title: 'Nouvelle partie ?',
-        message: 'La partie sauvegardée sur cet appareil sera effacée.',
-        confirmLabel: 'Effacer et commencer',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    clearChessGame();
-    onStart(createGame({ id: newId(), mode: 'local-hotseat', players: defaultHotseatPlayers() }));
-  };
-
+/** Le moteur n'a pas pu se charger (WASM absent, navigateur trop ancien…) : jamais d'écran blanc. */
+function engineErrorScreen(root: HTMLElement, retry: () => void): Screen {
   replace(
     root,
     h(
@@ -112,55 +89,43 @@ function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) => void)
       { class: 'page' },
       h(
         'div',
-        { class: 'page-header' },
-        h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
-        h('h1', {}, 'Échecs'),
-      ),
-      saved
-        ? h(
-            'div',
-            { class: 'resume', style: 'margin-bottom:16px' },
-            h(
-              'div',
-              {},
-              h('strong', {}, 'Partie en cours'),
-              h(
-                'div',
-                { class: 'muted' },
-                `${saved.moves.length} demi-coups joués, trait aux ${COLOR_NAME[saved.turn]}.`,
-              ),
-            ),
-            h(
-              'button',
-              { class: 'btn btn-primary', type: 'button', onclick: () => onStart(saved) },
-              'Reprendre',
-            ),
-          )
-        : null,
-      h(
-        'div',
-        { class: 'panel-box' },
+        { class: 'panel-box error-box', role: 'alert' },
+        h('h1', {}, 'L’adversaire n’a pas pu démarrer'),
         h(
-          'fieldset',
+          'p',
           {},
-          h('legend', {}, 'Mode de jeu'),
+          'Le moteur d’échecs (Stockfish, en WebAssembly) ne s’est pas chargé. Ta partie est sauvegardée sur cet appareil.',
+        ),
+        h('h2', { style: 'font-size:1.05rem' }, 'Prérequis'),
+        h(
+          'ul',
+          {},
+          h('li', {}, 'Un navigateur à jour : Chrome, Edge, Firefox ou Safari récents.'),
+          h('li', {}, 'WebAssembly et les Web Workers activés (c’est le cas par défaut).'),
           h(
-            'p',
-            { style: 'margin:0' },
-            'Deux joueurs sur cet appareil : vous jouez chacun votre tour.',
+            'li',
+            {},
+            'Une connexion pour télécharger le moteur (environ 1,8 Mo) la première fois.',
           ),
         ),
         h(
-          'fieldset',
+          'p',
           {},
-          h('legend', {}, 'Affichage'),
-          h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
-          h('label', { class: 'check' }, coords, 'Afficher les coordonnées (a–h, 1–8)'),
+          h(
+            'a',
+            {
+              href: 'https://developer.mozilla.org/fr/docs/WebAssembly',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            'En savoir plus sur WebAssembly',
+          ),
         ),
         h(
-          'button',
-          { class: 'btn btn-primary', type: 'button', onclick: () => void start() },
-          'Commencer la partie',
+          'div',
+          { class: 'btn-row' },
+          h('a', { class: 'btn', href: '/', 'data-link': true }, 'Retour à l’accueil'),
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: retry }, 'Réessayer'),
         ),
       ),
     ),
@@ -171,15 +136,27 @@ function setupScreen(root: HTMLElement, onStart: (game: ChessGameState) => void)
 // ---------------------------------------------------------------------------
 // Partie
 
+interface GameCallbacks {
+  onNewGame(): void;
+  onEngineError(game: ChessGameState): void;
+}
+
 function gameScreen(
   root: HTMLElement,
   ctx: ScreenContext,
   initial: ChessGameState,
-  onNewGame: () => void,
+  callbacks: GameCallbacks,
 ): Screen {
   const settings: ChessSettings = loadChessSettings();
   const store = createChessStore(initial);
-  const orientationFor = (game: ChessGameState): Color => (settings.rotateBoard ? game.turn : 'w');
+
+  // Mode IA : couleur de l'ordinateur, de l'humain, et niveau.
+  const ai = initial.mode === 'ai' ? aiColor(initial) : null;
+  const human: Color | null = ai ? opposite(ai) : null;
+  const level = initial.engine ? levelById(initial.engine.level) : null;
+
+  const orientationFor = (game: ChessGameState): Color =>
+    human ?? (settings.rotateBoard ? game.turn : 'w');
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
@@ -195,7 +172,8 @@ function gameScreen(
   );
   const btnReplay = h('button', { class: 'btn', type: 'button' }, 'Revoir le dernier coup');
   const btnUndo = h('button', { class: 'btn', type: 'button' }, 'Annuler le coup');
-  const btnDraw = h('button', { class: 'btn', type: 'button' }, 'Proposer nulle');
+  // Contre Stockfish, pas de nulle « diplomatique » : seule une nulle constatée par chess.js existe.
+  const btnDraw = ai ? null : h('button', { class: 'btn', type: 'button' }, 'Proposer nulle');
   const btnResign = h('button', { class: 'btn btn-danger', type: 'button' }, 'Abandonner');
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
   const btnPgn = h('button', { class: 'btn', type: 'button' }, 'Copier le PGN');
@@ -203,10 +181,21 @@ function gameScreen(
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
 
+  const title = ai ? 'Échecs — contre l’ordinateur' : 'Échecs — 2 joueurs';
+  const subtitle =
+    ai && human && level
+      ? h(
+          'p',
+          { class: 'muted', style: 'margin:0' },
+          `Niveau : ${level.label}. Tu joues les ${COLOR_NAME[human]}.`,
+        )
+      : null;
+
   const side = h(
     'aside',
     { class: 'side', 'aria-label': 'Commandes de la partie' },
-    h('div', { class: 'side-header' }, h('h1', {}, 'Échecs — 2 joueurs'), btnHome),
+    h('div', { class: 'side-header' }, h('h1', {}, title), btnHome),
+    subtitle,
     resultBox,
     // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
     h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
@@ -223,7 +212,9 @@ function gameScreen(
       'details',
       {},
       h('summary', {}, 'Options'),
-      h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
+      ai
+        ? null
+        : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
       h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
     ),
   );
@@ -251,6 +242,57 @@ function gameScreen(
   let targets: { square: Square; capture: boolean }[] = [];
   let freeView = false;
   let busy = false; // un dialogue est ouvert : on ignore les clics sur le plateau
+  let disposed = false;
+
+  // --- Moteur (mode IA)
+  let player: AiPlayer | null = null;
+  let engineReady = ai === null;
+  let requestId = 0;
+
+  const isThinking = (): boolean => store.getState().game.engine?.status === 'thinking';
+  /** L'humain peut-il agir sur le plateau maintenant ? */
+  const humanCanPlay = (game: ChessGameState): boolean =>
+    ai === null || (engineReady && game.turn === human && game.engine?.status !== 'thinking');
+
+  const failEngine = (err: unknown): void => {
+    if (disposed || (err instanceof EngineError && err.code === 'disposed')) return;
+    console.error(err);
+    callbacks.onEngineError(store.getState().game);
+  };
+
+  /** Demande un coup au moteur si c'est son tour. Un seul calcul à la fois. */
+  const maybeRequestEngineMove = (): void => {
+    const game = store.getState().game;
+    if (!player || disposed || game.status !== 'playing' || game.turn !== ai || isThinking()) {
+      return;
+    }
+    const token = ++requestId;
+    store.dispatch({ type: 'engine-status', status: 'thinking' });
+    player.chooseMove(game).then((move) => {
+      if (token !== requestId || disposed) return; // demande annulée entre-temps
+      store.dispatch({ type: 'engine-move', move });
+    }, failEngine);
+  };
+
+  /** Annule la réflexion en cours (abandon, fin de partie). */
+  const cancelEngine = (): void => {
+    requestId++;
+    player?.stop();
+    if (isThinking()) store.dispatch({ type: 'engine-status', status: 'idle' });
+  };
+
+  if (ai && level) {
+    AiPlayer.create(level).then((p) => {
+      if (disposed) {
+        p.dispose();
+        return;
+      }
+      player = p;
+      engineReady = true;
+      renderPanel();
+      maybeRequestEngineMove();
+    }, failEngine);
+  }
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const onMotionChange = (): void => view.setReducedMotion(motionQuery.matches);
@@ -271,14 +313,25 @@ function gameScreen(
     });
   };
 
+  const turnText = (game: ChessGameState): string => {
+    if (game.status !== 'playing') return 'Partie terminée';
+    if (!ai) return `Trait aux ${COLOR_NAME[game.turn]}`;
+    if (!engineReady) return 'Chargement de l’adversaire…';
+    if (game.turn === ai) return 'L’adversaire réfléchit…';
+    return 'À toi de jouer';
+  };
+
   const renderPanel = (): void => {
     const game = store.getState().game;
     const playing = game.status === 'playing';
+    const waiting = ai !== null && playing && (!engineReady || game.turn === ai);
 
     replace(
       turnPill,
-      h('span', { class: `chip chip-${game.turn}`, 'aria-hidden': 'true' }),
-      playing ? `Trait aux ${COLOR_NAME[game.turn]}` : 'Partie terminée',
+      waiting
+        ? h('span', { class: 'spinner', 'aria-hidden': 'true' })
+        : h('span', { class: `chip chip-${game.turn}`, 'aria-hidden': 'true' }),
+      turnText(game),
       playing && game.inCheck ? h('span', { class: 'check-flag' }, ' — Échec !') : null,
     );
     turnPill.classList.toggle('is-check', playing && game.inCheck);
@@ -310,10 +363,13 @@ function gameScreen(
     replace(historyList, ...items);
     historyList.scrollTop = historyList.scrollHeight;
 
+    const undoable =
+      game.moves.length > 0 && game.status !== 'resigned' && game.status !== 'draw-agreement';
     btnReplay.disabled = game.lastMove === null;
-    btnUndo.disabled =
-      game.moves.length === 0 || game.status === 'resigned' || game.status === 'draw-agreement';
-    btnDraw.disabled = !playing;
+    btnUndo.disabled = ai
+      ? !undoable || !engineReady || isThinking() || !game.moves.some((m) => m.color === human)
+      : !undoable;
+    if (btnDraw) btnDraw.disabled = !playing;
     btnResign.disabled = !playing;
     btnPgn.disabled = game.moves.length === 0;
   };
@@ -325,34 +381,62 @@ function gameScreen(
     }
     if (state.game === previous.game) return;
     const game = state.game;
+    const prev = previous.game;
     saveChessGame(game);
-    clearSelection();
-    view.setState(game);
-    if (game.status === 'playing') view.setOrientation(orientationFor(game));
+
+    const positionChanged = game.fen !== prev.fen || game.moves.length !== prev.moves.length;
+    if (positionChanged) {
+      clearSelection();
+      view.setState(game);
+      if (game.status === 'playing') view.setOrientation(orientationFor(game));
+    }
     renderPanel();
     renderHighlights();
 
-    const movePlayed = game.moves.length === previous.game.moves.length + 1 && game.lastMove;
-    let message = movePlayed && game.lastMove ? describeMove(game.lastMove) : '';
-    if (game.status !== 'playing') {
-      const r = describeResult(game.status, game.winner);
-      message += ` ${r.title}. ${r.detail}`;
-    } else {
-      if (game.inCheck) message += ' Échec !';
-      message += ` Trait aux ${COLOR_NAME[game.turn]}.`;
+    // Annonces : uniquement les changements de position ou de statut (pas l'état du moteur).
+    if (positionChanged || game.status !== prev.status) {
+      const movePlayed = game.moves.length === prev.moves.length + 1 && game.lastMove;
+      let message = movePlayed && game.lastMove ? describeMove(game.lastMove) : '';
+      if (game.status !== 'playing') {
+        const r = describeResult(game.status, game.winner);
+        message += ` ${r.title}. ${r.detail}`;
+      } else {
+        if (game.inCheck) message += ' Échec !';
+        message += ai
+          ? game.turn === human
+            ? ' À toi de jouer.'
+            : ''
+          : ` Trait aux ${COLOR_NAME[game.turn]}.`;
+      }
+      announce(message.trim());
+    } else if (game.engine?.status === 'thinking' && prev.engine?.status !== 'thinking') {
+      announce('L’ordinateur réfléchit.');
     }
-    announce(message.trim());
+
+    // Hors de la pile de dispatch : éventuelle demande de coup au moteur.
+    if (ai) queueMicrotask(maybeRequestEngineMove);
   });
 
   view.setState(initial);
   renderPanel();
   renderHighlights();
-  announce(`Partie d’échecs. Trait aux ${COLOR_NAME[initial.turn]}.`);
+  announce(
+    ai && human
+      ? `Partie contre l’ordinateur, niveau ${level?.label ?? ''}. Tu joues les ${COLOR_NAME[human]}.`
+      : `Partie d’échecs. Trait aux ${COLOR_NAME[initial.turn]}.`,
+  );
 
   // --- Entrées plateau
   view.onSquareClick = (square) => {
     if (busy || freeView) return;
     const game = store.getState().game;
+    if (!humanCanPlay(game)) {
+      if (selected) {
+        clearSelection();
+        renderHighlights();
+      }
+      return;
+    }
     const outcome = handleSquareClick(game, selected, square);
     switch (outcome.kind) {
       case 'select':
@@ -390,8 +474,9 @@ function gameScreen(
       ],
     });
     busy = false;
-    if (piece) store.dispatch({ type: 'move', move: { from, to, promotion: piece } });
-    else {
+    if (piece && humanCanPlay(store.getState().game)) {
+      store.dispatch({ type: 'move', move: { from, to, promotion: piece } });
+    } else {
       clearSelection();
       renderHighlights();
     }
@@ -424,24 +509,39 @@ function gameScreen(
   });
 
   btnReplay.addEventListener('click', () => view.replayLastMove());
-  btnUndo.addEventListener('click', () => store.dispatch({ type: 'undo' }));
+
+  btnUndo.addEventListener('click', () => {
+    const game = store.getState().game;
+    if (!ai) {
+      store.dispatch({ type: 'undo', plies: 1 });
+      return;
+    }
+    if (isThinking()) return;
+    // Contre l'IA : on revient au dernier coup de l'humain (son coup et la réponse du moteur).
+    const plies = Math.min(game.moves.length, game.turn === human ? 2 : 1);
+    store.dispatch({ type: 'undo', plies });
+  });
 
   btnResign.addEventListener(
     'click',
     () =>
       void withDialog(async () => {
-        const color = store.getState().game.turn;
+        const color = human ?? store.getState().game.turn;
         const ok = await confirmDialog({
           title: 'Abandonner ?',
-          message: `Les ${COLOR_NAME[color]} abandonnent la partie. Les ${COLOR_NAME[opposite(color)]} gagnent.`,
+          message: ai
+            ? 'Tu abandonnes la partie : l’ordinateur gagne.'
+            : `Les ${COLOR_NAME[color]} abandonnent la partie. Les ${COLOR_NAME[opposite(color)]} gagnent.`,
           confirmLabel: 'Abandonner',
           danger: true,
         });
-        if (ok) store.dispatch({ type: 'resign', color });
+        if (!ok) return;
+        cancelEngine();
+        store.dispatch({ type: 'resign', color });
       }),
   );
 
-  btnDraw.addEventListener(
+  btnDraw?.addEventListener(
     'click',
     () =>
       void withDialog(async () => {
@@ -477,7 +577,7 @@ function gameScreen(
           if (!ok) return;
         }
         clearChessGame();
-        onNewGame();
+        callbacks.onNewGame();
       }),
   );
 
@@ -496,6 +596,7 @@ function gameScreen(
     }
   });
 
+  // Toujours accessible, même pendant la réflexion du moteur.
   btnHome.addEventListener('click', () => ctx.navigate('/'));
 
   rotate.addEventListener('change', () => {
@@ -525,6 +626,11 @@ function gameScreen(
       return ok;
     },
     unmount() {
+      disposed = true;
+      requestId++;
+      // Arrête le Worker : plus aucun message UCI après la destruction.
+      player?.dispose();
+      player = null;
       unsubscribe();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();

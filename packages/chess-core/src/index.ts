@@ -8,6 +8,7 @@ export * from './types.js';
 export {
   STANDARD_FEN,
   acceptDraw,
+  aiColor,
   applyMove,
   createGame,
   declineDraw,
@@ -21,6 +22,7 @@ export {
   piecesOnBoard,
   readPgn,
   resign,
+  setEngineStatus,
   toChess,
   undo,
   type CreateGameOptions,
