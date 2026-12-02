@@ -4,6 +4,10 @@ import { parseServerMessage, type ClientMessage, type ServerMessage } from '@jeu
  * Connexion WebSocket au serveur de jeu (même origine, chemin /ws). Répond aux pings, se
  * reconnecte seule après une coupure (0,5 s, 1 s, 2 s… jusqu'à 30 s environ), et signale son
  * état. Les messages reçus sont validés par le schéma du protocole.
+ *
+ * Phase 3 (G2) : avant CHAQUE ouverture (première connexion comme reconnexion), le client demande
+ * un ticket à usage unique (30 s) si un compte est connecté, et ouvre `/ws?ticket=…`. Sans compte,
+ * il ouvre `/ws` comme invité (identité d'onglet de l'étape E).
  */
 export type NetStatus = 'connecting' | 'open' | 'reconnecting' | 'failed' | 'closed';
 
@@ -12,6 +16,24 @@ const RETRY_DELAYS = [500, 1000, 2000, 4000, 8000, 15000];
 export function defaultServerUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}/ws`;
+}
+
+/** Adresse du WebSocket avec un ticket de compte si l'on est connecté, sinon en invité. */
+export async function ticketedServerUrl(): Promise<string> {
+  const base = defaultServerUrl();
+  try {
+    const res = await fetch('/api/account/ws-ticket', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    if (!res.ok) return base; // 401 : pas de compte connecté → invité
+    const { ticket } = (await res.json()) as { ticket?: string };
+    return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base;
+  } catch {
+    return base; // API injoignable : le WebSocket dira lui-même si le serveur répond
+  }
 }
 
 export class NetClient {
@@ -24,7 +46,7 @@ export class NetClient {
   private readonly statusListeners = new Set<(s: NetStatus) => void>();
   private readonly reopenListeners = new Set<() => void>();
 
-  constructor(private readonly url: string = defaultServerUrl()) {}
+  constructor(private readonly url: () => Promise<string> = ticketedServerUrl) {}
 
   get currentStatus(): NetStatus {
     return this.status;
@@ -83,9 +105,16 @@ export class NetClient {
   }
 
   private open(onFirstOpen?: () => void, onFirstFail?: () => void): void {
+    void this.url().then((url) => {
+      if (this.closedByUser) return;
+      this.openSocket(url, onFirstOpen, onFirstFail);
+    });
+  }
+
+  private openSocket(url: string, onFirstOpen?: () => void, onFirstFail?: () => void): void {
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.url);
+      ws = new WebSocket(url);
     } catch {
       onFirstFail?.();
       return;

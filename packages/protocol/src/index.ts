@@ -117,6 +117,8 @@ export const errorCodeSchema = z.enum([
   'rate-limited',
   'seat-taken',
   'server-error',
+  /** Phase 3 : le même compte a repris son siège dans un autre onglet. */
+  'moved-elsewhere',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 

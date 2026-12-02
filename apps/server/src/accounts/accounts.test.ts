@@ -9,6 +9,8 @@ import { migrate } from '../db/migrate.js';
 import { createAuth } from './auth.js';
 import { DevMailbox } from './mailer.js';
 import { createAccountRoutes } from './routes.js';
+import { saveGame } from '../games/record.js';
+import { consumeTicket } from './tickets.js';
 
 /**
  * Tests d'intégration des comptes contre un VRAI PostgreSQL (aucune base en mémoire).
@@ -413,5 +415,83 @@ describe.skipIf(!dbAvailable)('comptes (PostgreSQL réel)', () => {
       body: JSON.stringify({ confirm: body.displayUsername }),
     });
     expect(res.status).toBe(403);
+  });
+
+  // --- G2 : tickets WebSocket et parties enregistrées -----------------------------------------
+
+  const ticketFor = async (cookie: string) => {
+    const res = await call('/api/account/ws-ticket', { body: {}, cookie });
+    return { res, ticket: res.ok ? ((await res.json()) as { ticket: string }).ticket : '' };
+  };
+
+  it('ticket WebSocket : délivré à une session, usage unique, expiré refusé, absent sans compte', async () => {
+    expect((await call('/api/account/ws-ticket', { body: {} })).status).toBe(401);
+    const { cookie, body } = await signUp();
+    const { res, ticket } = await ticketFor(cookie);
+    expect(res.status).toBe(200);
+    // Seule l'empreinte est en base, jamais le ticket lui-même.
+    const stored = await pool.query('SELECT token_hash FROM ws_tickets');
+    expect(JSON.stringify(stored.rows)).not.toContain(ticket);
+
+    expect(await consumeTicket(pool, ticket)).toEqual({
+      userId: expect.any(String),
+      pseudo: body.displayUsername,
+    });
+    expect(await consumeTicket(pool, ticket)).toBeNull(); // déjà utilisé
+    expect(await consumeTicket(pool, 'ticket-inconnu-ticket-inconnu')).toBeNull();
+    expect(await consumeTicket(pool, '')).toBeNull();
+
+    const late = await ticketFor(cookie);
+    await pool.query(`UPDATE ws_tickets SET expires_at = now() - interval '1 second'
+                       WHERE consumed_at IS NULL`);
+    expect(await consumeTicket(pool, late.ticket)).toBeNull(); // expiré
+  });
+
+  it('ticket : origine étrangère refusée ; compte anonymisé refusé', async () => {
+    const { cookie, body } = await signUp();
+    const foreign = await fetch(`${base}/api/account/ws-ticket`, {
+      method: 'POST',
+      headers: { origin: 'http://ailleurs.example', 'content-type': 'application/json', cookie },
+      body: '{}',
+    });
+    expect(foreign.status).toBe(403);
+    const { ticket } = await ticketFor(cookie);
+    await call('/api/account/delete', { body: { confirm: body.displayUsername }, cookie });
+    expect(await consumeTicket(pool, ticket)).toBeNull();
+  });
+
+  it('partie enregistrée : games et game_players ; un compte ayant joué ne peut être supprimé physiquement', async () => {
+    const { cookie } = await signUp();
+    const userId = String((await me(cookie))?.user['id']);
+    const id = crypto.randomUUID();
+    await saveGame(pool, {
+      id,
+      kind: 'chess',
+      roomCode: 'ABCDEF',
+      status: 'checkmate',
+      winner: 'w',
+      ranking: [],
+      plies: 4,
+      startedAt: new Date(Date.now() - 60_000),
+      endedAt: new Date(),
+      players: [
+        { seat: 'w', kind: 'human', userId },
+        { seat: 'b', kind: 'guest', userId: null },
+      ],
+    });
+    const rows = await pool.query(
+      'SELECT seat, kind, user_id FROM game_players WHERE game_id = $1 ORDER BY seat',
+      [id],
+    );
+    expect(rows.rows).toEqual([
+      { seat: 'b', kind: 'guest', user_id: null },
+      { seat: 'w', kind: 'human', user_id: userId },
+    ]);
+    const game = await pool.query('SELECT status, result FROM games WHERE id = $1', [id]);
+    expect(game.rows[0]).toEqual({
+      status: 'checkmate',
+      result: { winner: 'w', ranking: [], plies: 4 },
+    });
+    await expect(pool.query('DELETE FROM "user" WHERE id = $1', [userId])).rejects.toThrow();
   });
 });

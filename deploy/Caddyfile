@@ -1,0 +1,27 @@
+# Préproduction TLS (phase 3, G2) : Caddy termine le TLS et relaie HTTP + WebSocket vers le
+# serveur de jeu. Les certificats viennent de l'autorité LOCALE de Caddy (tls internal) : rien
+# n'est exposé sur Internet, aucun domaine n'est nécessaire.
+#
+# Pour un vrai domaine (hébergeur choisi plus tard) : remplacer SITE_ADDRESSES par le nom de
+# domaine et retirer « tls internal » ; Caddy obtient alors un certificat public tout seul.
+{
+	# Pas d'installation de l'autorité locale dans le magasin du conteneur.
+	skip_install_trust
+}
+
+{$SITE_ADDRESSES:localhost:8443} {
+	tls internal
+
+	# Relais vers le serveur de jeu ; les WebSockets (/ws) passent sans réglage particulier.
+	# Caddy remplace l'en-tête X-Forwarded-For reçu d'un client par l'adresse réelle de
+	# celui-ci : le serveur (TRUST_PROXY=1) lit donc une adresse non falsifiable.
+	reverse_proxy jeux:8080
+
+	# HSTS seulement pour un vrai domaine : sur localhost, il gênerait les autres projets.
+	# header Strict-Transport-Security "max-age=31536000"
+
+	# Journaux d'accès désactivés : pas d'adresse IP conservée inutilement.
+	log {
+		output discard
+	}
+}

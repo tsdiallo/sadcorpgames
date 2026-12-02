@@ -10,6 +10,7 @@
  * colonnes du plugin username, générées par scripts/print-auth-schema.ts, puis complétées par
  * des valeurs par défaut et des contraintes.
  * 002 : journal de sécurité et écritures d'achat (conservées après anonymisation d'un compte).
+ * 003 : tickets WebSocket à usage unique, parties arbitrées et leurs sièges (G2).
  */
 export interface Migration {
   id: string;
@@ -122,6 +123,42 @@ create table purchases (
   updated_at timestamptz not null default now()
 );
 create index purchases_user_idx on purchases (user_id);
+`,
+  },
+  {
+    id: '003_ws_tickets_games',
+    sql: `
+-- Tickets WebSocket : seule l'empreinte SHA-256 est stockée ; usage unique, 30 s.
+create table ws_tickets (
+  token_hash text primary key,
+  user_id text not null references "user" ("id") on delete cascade,
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index ws_tickets_expires_idx on ws_tickets (expires_at);
+
+-- Parties arbitrées par le serveur : games.id identifie une partie pour les gains (G6).
+create table games (
+  id uuid primary key,
+  kind text not null check (kind in ('chess', 'ludo')),
+  mode text not null default 'online',
+  room_code text,
+  status text not null,
+  result jsonb not null default '{}'::jsonb,
+  started_at timestamptz not null,
+  ended_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create table game_players (
+  game_id uuid not null references games (id) on delete cascade,
+  seat text not null,
+  kind text not null check (kind in ('human', 'guest', 'ai')),
+  -- Un compte anonymisé garde ses parties (les adversaires voient « Joueur retiré »).
+  user_id text references "user" ("id") on delete restrict,
+  primary key (game_id, seat)
+);
+create index game_players_user_idx on game_players (user_id);
 `,
   },
 ];

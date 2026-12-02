@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChessGameState } from '@jeux/chess-core';
+import type { ServerMessage } from '@jeux/protocol';
+import { ChessRoom } from './chess-room.js';
+import { clientIp } from './config.js';
+import { ClientConnection } from './connection.js';
+import type { GameRecord } from './games/record.js';
+import { LudoRoom } from './ludo-room.js';
+import { createGameLimiter, createRoomLimiter } from './rate-limit.js';
+import { RoomRegistry } from './rooms.js';
+
+/** Phase 3, G2 : joueurs identifiés par leur compte dans les salles, et fin de partie enregistrée. */
+
+class FakeSocket {
+  sent: ServerMessage[] = [];
+  send(data: string) {
+    this.sent.push(JSON.parse(data) as ServerMessage);
+  }
+  close() {}
+  last<T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }> | undefined {
+    return [...this.sent].reverse().find((m) => m.type === type) as
+      Extract<ServerMessage, { type: T }> | undefined;
+  }
+}
+
+function harness() {
+  const records: GameRecord[] = [];
+  const registry = new RoomRegistry(
+    (code, game, options) =>
+      game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
+    (r) => records.push(r),
+  );
+  const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
+  const client = (account: { userId: string; pseudo: string } | null, ip = '10.0.0.1') => {
+    const socket = new FakeSocket();
+    const conn = new ClientConnection(socket, ip, registry, limits, account);
+    const send = (msg: object) => conn.receive(JSON.stringify(msg));
+    return { socket, conn, send };
+  };
+  return { registry, client, records };
+}
+
+const alice = { userId: 'u-alice', pseudo: 'Alice' };
+const bruno = { userId: 'u-bruno', pseudo: 'Bruno' };
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('comptes dans les salles', () => {
+  it('le pseudo du compte remplace le nom du siège', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const g = h.client(null, '10.0.0.2');
+    g.send({ type: 'join_room', code });
+    const seats = g.socket.last('room_state')?.seats ?? [];
+    expect(seats.map((s) => s.displayName)).toEqual(['Alice', 'Noirs']);
+  });
+
+  it('deux onglets du même compte : un seul siège ; le nouvel onglet le reprend, l’ancien est prévenu', () => {
+    const h = harness();
+    const tab1 = h.client(alice);
+    tab1.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = tab1.socket.last('room_created')?.code ?? '';
+    const b = h.client(bruno, '10.0.0.2');
+    b.send({ type: 'join_room', code });
+    expect(b.socket.last('game_started')).toBeDefined();
+
+    const tab2 = h.client(alice, '10.0.0.3');
+    tab2.send({ type: 'join_room', code });
+    expect(tab2.socket.last('room_state')?.you.seat).toBe('w');
+    expect(tab1.socket.last('error')?.code).toBe('moved-elsewhere');
+    // Toujours deux sièges : aucun doublon.
+    expect(tab2.socket.last('room_state')?.seats.filter((s) => s.kind === 'human')).toHaveLength(2);
+    // L'ancien onglet ne peut plus jouer ; le nouveau, si.
+    tab1.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    expect(tab1.socket.last('invalid_action')?.reason).toBe('not-in-room');
+    tab2.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    const state = b.socket.last('game_state')?.state as ChessGameState;
+    expect(state.moves).toHaveLength(1);
+    // La fermeture de l'ancien onglet ne déconnecte pas le siège repris.
+    tab1.conn.closed();
+    expect(b.socket.last('opponent_disconnected')).toBeUndefined();
+  });
+
+  it('un invité ne peut pas prendre le siège d’un compte avec son playerId', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    const created = a.socket.last('room_created');
+    const intruder = h.client(null, '10.0.0.9');
+    intruder.send({ type: 'join_room', code: created?.code, playerId: created?.playerId });
+    // Il obtient le siège libre (Noirs), pas celui d'Alice.
+    expect(intruder.socket.last('room_state')?.you.seat).toBe('b');
+  });
+
+  it('limites de débit : par compte (plusieurs comptes derrière une même IP)', () => {
+    const h = harness();
+    const ip = '203.0.113.7';
+    for (let i = 0; i < 6; i++) {
+      const c = h.client({ userId: `u-${i}`, pseudo: `J${i}` }, ip);
+      for (let k = 0; k < 6; k++) c.send({ type: 'create_room', game: 'chess', options: {} });
+      expect(c.socket.last('error')).toBeUndefined();
+    }
+  });
+});
+
+describe('fin de partie enregistrée (games)', () => {
+  it('échecs : un enregistrement, une seule fois, avec les comptes', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const g = h.client(null, '10.0.0.2');
+    g.send({ type: 'join_room', code });
+    a.send({ type: 'resign' });
+    a.send({ type: 'resign' });
+    expect(h.records).toHaveLength(1);
+    const r = h.records[0] as GameRecord;
+    expect(r.kind).toBe('chess');
+    expect(r.status).toBe('resigned');
+    expect(r.winner).toBe('b');
+    expect(r.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(r.players).toEqual([
+      { seat: 'w', kind: 'human', userId: 'u-alice' },
+      { seat: 'b', kind: 'guest', userId: null },
+    ]);
+  });
+
+  it('partie interrompue (grâce dépassée) : enregistrée « aborted »', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const b = h.client(bruno, '10.0.0.2');
+    b.send({ type: 'join_room', code });
+    b.conn.closed();
+    vi.advanceTimersByTime(3 * 60_000 + 1000);
+    expect(h.records.map((r) => r.status)).toEqual(['aborted']);
+  });
+
+  it('partie non commencée : rien n’est enregistré', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    a.send({ type: 'leave_room' });
+    expect(h.records).toHaveLength(0);
+  });
+});
+
+describe('adresse du client derrière le proxy TLS', () => {
+  const req = (xff?: string) => ({
+    socket: { remoteAddress: '172.18.0.5' },
+    headers: xff ? { 'x-forwarded-for': xff } : {},
+  });
+  it('sans TRUST_PROXY : adresse de la connexion (X-Forwarded-For ignoré)', () => {
+    expect(clientIp(req('1.2.3.4'), false)).toBe('172.18.0.5');
+  });
+  it('avec TRUST_PROXY : dernier élément posé par le proxy (un faux en-tête client est ignoré)', () => {
+    expect(clientIp(req('6.6.6.6, 198.51.100.4'), true)).toBe('198.51.100.4');
+    expect(clientIp(req(), true)).toBe('172.18.0.5');
+  });
+});

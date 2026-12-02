@@ -1,9 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { MAX_MESSAGE_BYTES, TIMINGS } from '@jeux/protocol';
 import { WebSocketServer } from 'ws';
 import { startAccounts } from './accounts/index.js';
 import { ChessRoom } from './chess-room.js';
-import { ConfigError, isOriginAllowed, loadAuthConfig, loadConfig } from './config.js';
+import { consumeTicket, sweepTickets } from './accounts/tickets.js';
+import { ConfigError, clientIp, isOriginAllowed, loadAuthConfig, loadConfig } from './config.js';
+import { createGameRecorder } from './games/record.js';
 import { ClientConnection } from './connection.js';
 import { LudoRoom } from './ludo-room.js';
 import { createGameLimiter, createRoomLimiter } from './rate-limit.js';
@@ -30,12 +33,16 @@ try {
   }
   throw err;
 }
-const accounts = await startAccounts(authConfig, config.allowedOrigins).catch((err: unknown) => {
-  console.error(`[db] démarrage impossible : ${(err as Error).message}`);
-  process.exit(1);
-});
-const registry = new RoomRegistry((code, game, options) =>
-  game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
+const accounts = await startAccounts(authConfig, config.allowedOrigins, config.trustProxy).catch(
+  (err: unknown) => {
+    console.error(`[db] démarrage impossible : ${(err as Error).message}`);
+    process.exit(1);
+  },
+);
+const registry = new RoomRegistry(
+  (code, game, options) =>
+    game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
+  createGameRecorder(accounts.pool),
 );
 const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
 const serveStatic = config.webDist ? createStaticHandler(config.webDist) : null;
@@ -81,18 +88,36 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES 
 const connections = new Set<ClientConnection>();
 
 server.on('upgrade', (req: IncomingMessage, socket, head) => {
-  const path = new URL(req.url ?? '/', 'http://local').pathname;
+  void upgrade(req, socket, head).catch(() => refuse(socket, '500 Internal Server Error'));
+});
+
+function refuse(socket: Duplex, status: string): void {
+  socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+}
+
+/**
+ * Ouverture d'un WebSocket. Sans paramètre `ticket` : invité (identité d'onglet de l'étape E).
+ * Avec `ticket` : il doit être valide (usage unique, 30 s), sinon refus 401 — jamais de repli
+ * silencieux en invité.
+ */
+async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+  const url = new URL(req.url ?? '/', 'http://local');
   if (
-    path !== '/ws' ||
+    url.pathname !== '/ws' ||
     !isOriginAllowed(req.headers.origin, req.headers.host, config.allowedOrigins)
   ) {
-    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-    socket.destroy();
-    return;
+    return refuse(socket, '403 Forbidden');
+  }
+  const ticket = url.searchParams.get('ticket');
+  let account: { userId: string; pseudo: string } | null = null;
+  if (ticket !== null) {
+    account = await consumeTicket(accounts.pool, ticket);
+    if (!account) return refuse(socket, '401 Unauthorized');
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
-    const ip = req.socket.remoteAddress ?? 'inconnue';
-    const conn = new ClientConnection(ws, ip, registry, limits);
+    const ip = clientIp(req, config.trustProxy);
+    const conn = new ClientConnection(ws, ip, registry, limits, account);
     connections.add(conn);
     ws.on('message', (data, isBinary) => {
       if (isBinary) return ws.close(1003, 'Texte uniquement');
@@ -104,7 +129,7 @@ server.on('upgrade', (req: IncomingMessage, socket, head) => {
     });
     ws.on('error', () => ws.terminate());
   });
-});
+}
 
 const pingTimer = setInterval(() => {
   for (const c of connections) c.ping();
@@ -113,6 +138,7 @@ const sweepTimer = setInterval(() => {
   registry.sweep();
   limits.game.sweep();
   limits.rooms.sweep();
+  void sweepTickets(accounts.pool).catch(() => {});
 }, 30_000);
 
 server.listen(config.port, config.host, () => {

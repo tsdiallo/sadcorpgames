@@ -106,6 +106,12 @@ export function lobbyScreen(
   render();
 
   const off = session.on((e) => {
+    if (e.kind === 'moved') {
+      waiting.textContent =
+        'Cette salle est maintenant ouverte dans un autre onglet ou sur un autre appareil connecté à ton compte. Continue là-bas, ou recharge cette page pour la reprendre ici.';
+      replace(seats);
+      return;
+    }
     if (e.kind === 'room') render();
     if (e.kind === 'state' || (e.kind === 'room' && e.room.started)) options.onStarted();
   });
@@ -142,6 +148,10 @@ export function onlineBanner(
       else if (e.status === 'failed')
         show('Impossible de joindre le serveur. Reviens à l’accueil et réessaie.');
       else if (e.status === 'open') show(opponentAway);
+    } else if (e.kind === 'moved') {
+      show(
+        'Cette partie est maintenant ouverte dans un autre onglet ou sur un autre appareil connecté à ton compte. Continue là-bas, ou recharge cette page pour la reprendre ici.',
+      );
     } else if (e.kind === 'lost') {
       show(
         'Cette salle n’existe plus (le serveur a sans doute redémarré). Reviens à l’accueil pour créer une nouvelle salle.',

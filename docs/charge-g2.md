@@ -1,0 +1,118 @@
+# Rapport de test de charge — phase 3, G2
+
+Mesures réelles du 2 décembre 2026, refaites à l'identique avec les commandes ci-dessous. Aucun
+chiffre de ce rapport n'est estimé : tout vient de `apps/server/scripts/load-test.mjs`.
+
+## Ce qui est mesuré
+
+Chaque client du test suit **le vrai chemin réseau** d'un joueur connecté :
+
+1. ticket WebSocket demandé en **HTTPS** à `/api/account/ws-ticket` avec son cookie de session ;
+2. ouverture d'un **WebSocket sécurisé (wss)** avec ce ticket, à travers le reverse proxy TLS
+   (Caddy) ;
+3. création ou entrée dans une salle d'échecs, puis partie jouée coup par coup : coups au hasard
+   parmi les coups légaux, délai de réflexion de 250 à 750 ms, abandon au 60ᵉ demi-coup pour
+   borner la durée ;
+4. à la fin, l'enregistrement de la partie en base (`games`, `game_players`) est vérifié.
+
+**Latence d'un coup** : temps entre l'envoi du coup et la réception de l'état officiel qui le
+contient (validation par chess-core, diffusion aux deux joueurs).
+
+**Erreurs comptées** : ticket refusé, WebSocket non ouvert, coup refusé, message d'erreur reçu,
+fermeture inattendue, délai dépassé.
+
+Les comptes et leurs sessions sont préparés directement dans le processus
+(`scripts/load-seed.ts`), car 100 inscriptions depuis une seule adresse seraient, à juste titre,
+bloquées par les limites de débit ; l'inscription n'est pas ce que l'on mesure.
+
+## Environnement
+
+- Un seul processus Node (image Docker du projet), un PostgreSQL 17, Caddy 2.11.9 pour le TLS :
+  `docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build`.
+- Aucun cluster, aucun bus de messages.
+- Machine : ordinateur portable, AMD Ryzen 7 4800H (8 cœurs, 16 fils), 15 Go de RAM, Windows 11,
+  Docker 29.8 (WSL 2).
+- Le client de test tourne sur la même machine : 100 clients dans un seul processus Node. Le
+  retard de sa boucle d'événements est mesuré, pour ne pas attribuer au serveur une lenteur du
+  client.
+
+## Résultats
+
+### Scénario du cahier des charges : 100 clients, 25 parties en parallèle
+
+100 clients authentifiés et connectés en wss. 50 jouent 25 parties d'échecs en parallèle ; les 50
+autres restent connectés sans jouer (ils répondent aux pings).
+
+| Mesure                                   | Résultat           |
+| ---------------------------------------- | ------------------ |
+| Connexions wss ouvertes                  | 100 / 100 (993 ms) |
+| Parties terminées / enregistrées en base | 25 / 25 / 25       |
+| Coups joués                              | 1 500 en 35 s      |
+| Latence d'un coup p50                    | 13,0 ms            |
+| **Latence d'un coup p95**                | **46,1 ms**        |
+| Latence d'un coup p99 / max              | 80,8 ms / 125,2 ms |
+| **Taux d'erreurs**                       | **0 %** (0 erreur) |
+| Retard de boucle du client (p50 / p99)   | 13,3 ms / 28,1 ms  |
+
+### Charge doublée : 100 clients, 50 parties en parallèle
+
+Les 100 clients jouent (50 parties).
+
+| Mesure                                    | Résultat                            |
+| ----------------------------------------- | ----------------------------------- |
+| Connexions wss ouvertes                   | 100 / 100 (1 070 ms)                |
+| Parties terminées / enregistrées en base  | 50 / 50 / 50                        |
+| Coups joués                               | 3 000 en 39 s (77 / s)              |
+| Latence p50 / **p95** / p99 / max         | 27,6 / **271,1** / 310,5 / 346,2 ms |
+| Taux d'erreurs                            | 0 %                                 |
+| Retard de boucle du client (p50 / p99)    | 12,5 ms / 26,7 ms                   |
+| CPU (pic relevé) : serveur / Caddy / base | 83 % / 83 % / 44 % d'un cœur        |
+| Mémoire : serveur / Caddy / base          | 153 Mo / 40 Mo / 71 Mo              |
+
+Le client n'est pas en cause (retard de boucle faible). C'est le serveur qui sature un cœur.
+
+### Contrôles du ticket (à chaque exécution)
+
+| Contrôle                                | Résultat |
+| --------------------------------------- | -------- |
+| Sans ticket : connexion invité acceptée | OK       |
+| Ticket invalide : refusé (HTTP 401)     | OK       |
+| Ticket valide : accepté                 | OK       |
+| Ticket réutilisé : refusé (HTTP 401)    | OK       |
+
+## Lecture
+
+- **La cible est tenue** : avec 100 joueurs connectés et 25 parties simultanées, p95 de 46 ms et
+  aucune erreur, sur un portable et avec un seul processus Node.
+- **Le rythme du test est très supérieur au jeu réel** : un coup toutes les 0,25 à 0,75 s par
+  joueur, contre plusieurs secondes pour un humain. La charge réelle de 100 joueurs est donc
+  nettement plus faible que celle mesurée.
+- **Limite observée** : à 77 coups par seconde (charge doublée), le serveur sature un cœur et le
+  p95 monte à 271 ms.
+  - Cause identifiée dans le code : `chess-core` reconstruit la partie en rejouant tous les coups
+    depuis le début, deux fois par coup (vérification de légalité, puis application). Le coût de
+    chaque coup grandit donc avec la longueur de la partie.
+  - L'état complet est aussi renvoyé aux deux joueurs à chaque coup.
+  - Piste, si un jour nécessaire : garder dans la salle l'instance chess.js de la partie en cours.
+  - Rien à faire pour la cible de 100 joueurs ; aucun cluster n'est envisagé.
+- **Pas encore mesurés**, faute de fonctionnalité :
+  - la diffusion du statut d'amis : le script sera relancé en G3 avec cette diffusion ;
+  - les écritures dans le ledger de monnaie : relance en G6.
+  - Les écritures de fin de partie (`games`, `game_players`), elles, sont mesurées : 25/25 et
+    50/50.
+
+## Refaire le test
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.tls.yml cp \
+  proxy:/data/caddy/pki/authorities/local/root.crt deploy/caddy-root.crt
+cd apps/server && npx tsx --env-file=../../.env scripts/load-seed.ts 100 https://localhost:8443 && cd ../..
+NODE_EXTRA_CA_CERTS=deploy/caddy-root.crt node --env-file=.env \
+  apps/server/scripts/load-test.mjs --clients 100 --games 25
+# Nettoyage des comptes et parties du test :
+cd apps/server && npx tsx --env-file=../../.env scripts/load-seed.ts --cleanup
+```
+
+Le résultat détaillé de chaque exécution est écrit dans `.loadtest/result-<date>.json` (ignoré
+par git).

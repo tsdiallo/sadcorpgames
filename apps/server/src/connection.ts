@@ -4,7 +4,7 @@ import type { Connection, Member, Room, RoomRegistry } from './rooms.js';
 
 /**
  * Une connexion WebSocket côté serveur : valide chaque message (schéma zod, taille), applique la
- * limitation de débit par IP, et route vers la salle. Indépendant de la bibliothèque `ws` pour
+ * limitation de débit (par compte, ou par IP pour un invité), et route vers la salle. Indépendant de la bibliothèque `ws` pour
  * être testé sans réseau.
  */
 export interface Socket {
@@ -31,7 +31,28 @@ export class ClientConnection implements Connection {
     readonly ip: string,
     private readonly registry: RoomRegistry,
     private readonly limits: Limits,
+    /** Compte authentifié par ticket (phase 3) ; null pour un invité. */
+    readonly account: { userId: string; pseudo: string } | null = null,
   ) {}
+
+  /**
+   * Clé des limites de débit : le compte s'il y en a un (plusieurs joueurs peuvent partager une
+   * adresse IP derrière un même routeur), sinon l'adresse IP.
+   */
+  get rateKey(): string {
+    return this.account ? `u:${this.account.userId}` : `ip:${this.ip}`;
+  }
+
+  /** Le siège a été repris par un autre onglet du même compte : on prévient puis on détache. */
+  movedElsewhere(): void {
+    this.room = null;
+    this.member = null;
+    this.send({
+      type: 'error',
+      code: 'moved-elsewhere',
+      message: 'Cette partie est maintenant ouverte dans un autre onglet.',
+    });
+  }
 
   send(message: ServerMessage): void {
     try {
@@ -63,7 +84,7 @@ export class ClientConnection implements Connection {
     }
 
     if (message.type === 'create_room' || message.type === 'join_room') {
-      if (!this.limits.rooms.take(this.ip)) {
+      if (!this.limits.rooms.take(this.rateKey)) {
         this.send({
           type: 'error',
           code: 'rate-limited',
@@ -105,7 +126,7 @@ export class ClientConnection implements Connection {
       return;
     }
 
-    if (!this.limits.game.take(this.ip)) {
+    if (!this.limits.game.take(this.rateKey)) {
       this.send({ type: 'error', code: 'rate-limited', message: 'Trop de messages.' });
       return this.penalize();
     }
@@ -126,7 +147,7 @@ export class ClientConnection implements Connection {
 
   /** Fermeture de la socket : le siège est gardé pendant le délai de grâce. */
   closed(): void {
-    if (this.room && this.member) this.room.disconnect(this.member);
+    if (this.room && this.member) this.room.disconnect(this.member, this);
     this.room = null;
     this.member = null;
   }

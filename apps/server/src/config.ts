@@ -4,6 +4,9 @@
  * - WEB_DIST : dossier du build du front servi en statique (absent en développement).
  * - ALLOWED_ORIGINS : origines acceptées en plus de la même origine (WebSocket et API de compte),
  *   séparées par des virgules (ex. http://localhost:5173). Jamais « * ».
+ * - TRUST_PROXY : « 1 » derrière le reverse proxy TLS (Caddy, G2) : l'adresse du client est lue
+ *   dans le dernier élément de X-Forwarded-For, posé par le proxy. À n'activer QUE si le port du
+ *   serveur n'est joignable que par le proxy (sinon un client pourrait choisir son adresse).
  *
  * Comptes (phase 3, G1) — voir loadAuthConfig :
  * - DATABASE_URL : PostgreSQL (obligatoire : les comptes ne vivent jamais en mémoire seule) ;
@@ -17,6 +20,7 @@ export interface ServerConfig {
   host: string;
   webDist: string | null;
   allowedOrigins: string[];
+  trustProxy: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -29,7 +33,29 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       .split(',')
       .map((o) => o.trim())
       .filter((o) => o.length > 0 && o !== '*'),
+    trustProxy: env['TRUST_PROXY'] === '1' || env['TRUST_PROXY'] === 'true',
   };
+}
+
+/**
+ * Adresse IP du client : celle de la connexion TCP, ou, derrière un proxy de confiance, le
+ * dernier élément de X-Forwarded-For (ajouté par le proxy lui-même, donc non falsifiable).
+ */
+export function clientIp(
+  req: { socket: { remoteAddress?: string | undefined }; headers: Record<string, unknown> },
+  trustProxy: boolean,
+): string {
+  if (trustProxy) {
+    const xff = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(xff) ? xff.join(',') : typeof xff === 'string' ? xff : '';
+    const last = raw
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .at(-1);
+    if (last) return last;
+  }
+  return req.socket.remoteAddress ?? 'inconnue';
 }
 
 export interface AuthConfig {

@@ -2,12 +2,13 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import type { Pool } from 'pg';
-import { isOriginAllowed } from '../config.js';
+import { clientIp, isOriginAllowed } from '../config.js';
 import { RateLimiter } from '../rate-limit.js';
 import { SECURITY_HEADERS } from '../static.js';
 import { listSecurityEvents, recordSecurityEvent } from './audit.js';
 import { AUTH_BASE_PATH, CLIENT_IP_HEADER, type Auth } from './auth.js';
 import { DevMailbox, type Mailer } from './mailer.js';
+import { TICKET_TTL_SECONDS, issueTicket } from './tickets.js';
 import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
 
 /**
@@ -15,6 +16,7 @@ import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
  * - /api/auth/*            Better Auth (inscription, connexion, sessions, réinitialisation…) ;
  * - GET  /api/account/export           « Mes données » : export JSON complet du compte ;
  * - GET  /api/meta/auth                moyens de connexion disponibles (Google, boîte de dev) ;
+ * - POST /api/account/ws-ticket        ticket WebSocket à usage unique (30 s) ;
  * - GET  /api/account/sessions         sessions ouvertes (sans jeton ni adresse IP) ;
  * - POST /api/account/sessions/revoke  révoque une session par son identifiant ;
  * - GET  /api/account/security-events  journal de sécurité du compte ;
@@ -29,6 +31,8 @@ export interface AccountRoutesDeps {
   pool: Pool;
   mailer: Mailer;
   allowedOrigins: readonly string[];
+  /** Adresse lue derrière le proxy TLS (TRUST_PROXY). */
+  trustProxy?: boolean;
 }
 
 const JSON_LIMIT = 4096;
@@ -39,10 +43,12 @@ export function createAccountRoutes({
   pool,
   mailer,
   allowedOrigins,
+  trustProxy = false,
 }: AccountRoutesDeps) {
   const authHandler = toNodeHandler(auth);
   const perUser = new RateLimiter(5, 5 / 3600); // export, suppression : 5 par heure
   const perIp = new RateLimiter(30, 30 / 60); // profils publics, boîte de dev : 30 par minute
+  const tickets = new RateLimiter(30, 30 / 60); // tickets WebSocket : 30 par minute et par compte
 
   const sessionOf = async (req: IncomingMessage) =>
     auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
@@ -51,7 +57,7 @@ export function createAccountRoutes({
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const url = new URL(req.url ?? '/', 'http://local');
     const path = url.pathname;
-    const ip = req.socket.remoteAddress ?? 'inconnue';
+    const ip = clientIp(req, trustProxy);
 
     if (path === AUTH_BASE_PATH || path.startsWith(`${AUTH_BASE_PATH}/`)) {
       // L'IP vue par les limites de débit de Better Auth est celle de la connexion TCP, posée
@@ -94,6 +100,19 @@ export function createAccountRoutes({
       return true;
     }
     const userId = session.user.id;
+
+    if (path === '/api/account/ws-ticket' && req.method === 'POST') {
+      if (!isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)) {
+        sendJson(res, 403, { error: 'forbidden-origin', message: 'Origine refusée.' });
+        return true;
+      }
+      if (!tickets.take(userId)) return (tooMany(res), true);
+      sendJson(res, 200, {
+        ticket: await issueTicket(pool, userId),
+        expiresIn: TICKET_TTL_SECONDS,
+      });
+      return true;
+    }
 
     if (path === '/api/account/sessions' && req.method === 'GET') {
       const r = await pool.query<{

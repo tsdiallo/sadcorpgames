@@ -1,0 +1,32 @@
+# Préproduction en HTTPS / WSS (phase 3, G2), en complément de docker-compose.yml :
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build
+# Puis https://localhost:8443 (certificat de l'autorité locale de Caddy, voir README).
+#
+# Le serveur de jeu n'est alors PLUS publié directement : seul Caddy l'atteint, ce qui rend
+# sûre la lecture de X-Forwarded-For (TRUST_PROXY=1).
+services:
+  jeux:
+    ports: !reset []
+    environment:
+      TRUST_PROXY: '1'
+      BETTER_AUTH_URL: '${TLS_PUBLIC_URL:-https://localhost:8443}'
+
+  proxy:
+    image: caddy:2.11.9-alpine
+    depends_on:
+      - jeux
+    ports:
+      - '${TLS_PORT:-8443}:8443'
+    environment:
+      # Adresses servies, séparées par des virgules (ex. « localhost:8443, 192.168.1.20:8443 »
+      # pour un téléphone du réseau local).
+      SITE_ADDRESSES: '${TLS_SITE_ADDRESSES:-localhost:8443}'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:

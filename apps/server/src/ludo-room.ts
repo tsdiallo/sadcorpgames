@@ -76,6 +76,16 @@ export class LudoRoom extends Room {
     return this.match;
   }
 
+  protected result() {
+    const g = this.match;
+    return {
+      status: g?.phase === 'game-over' ? 'finished' : 'aborted',
+      winner: g?.winner ?? null,
+      ranking: g?.rank ?? [],
+      plies: g ? g.nextSeq - 1 : 0,
+    };
+  }
+
   protected seatToPlay(): Seat | null {
     const g = this.match;
     if (!g || g.phase === 'game-over') return null;

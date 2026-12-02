@@ -15,7 +15,9 @@ export type SessionEvent =
   | { kind: 'message'; message: ServerMessage }
   | { kind: 'status'; status: NetStatus }
   /** La salle n'existe plus côté serveur (par exemple après un redémarrage). */
-  | { kind: 'lost' };
+  | { kind: 'lost' }
+  /** Le même compte a repris ce siège dans un autre onglet : cet onglet se déconnecte. */
+  | { kind: 'moved' };
 
 export class OnlineSession {
   room: RoomState | null = null;
@@ -135,6 +137,10 @@ export class OnlineSession {
     } else if (m.type === 'error' && m.code === 'room-not-found') {
       clearIdentity(this.code);
       this.emit({ kind: 'lost' });
+    } else if (m.type === 'error' && m.code === 'moved-elsewhere') {
+      // Plus de reconnexion automatique : sinon les deux onglets se reprendraient le siège.
+      this.client.close();
+      this.emit({ kind: 'moved' });
     }
     this.emit({ kind: 'message', message: m });
   }

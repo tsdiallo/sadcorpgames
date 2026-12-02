@@ -7,3 +7,7 @@ coverage/
 apps/web/public/stockfish/
 .claude/
 .env
+
+# Préproduction TLS : autorité locale de Caddy (régénérée), résultats des tests de charge
+deploy/caddy-root.crt
+.loadtest/

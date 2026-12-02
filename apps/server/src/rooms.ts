@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
@@ -10,10 +10,13 @@ import {
   type SeatInfo,
   type ServerMessage,
 } from '@jeux/protocol';
+import type { GameRecorder } from './games/record.js';
 
 /**
- * Salles en mémoire (aucune base : salles éphémères en LAN). Une salle garde ses membres par
- * `playerId` (aléatoire, attribué par le serveur). Un membre déconnecté garde son siège pendant
+ * Salles en mémoire (éphémères). Une salle garde ses membres par `playerId` (aléatoire, attribué
+ * par le serveur) ; un joueur CONNECTÉ à un compte y est en plus identifié par son compte : deux
+ * onglets du même compte sont le même joueur (un seul siège ; le dernier onglet ouvert reprend le
+ * siège, l'ancien est prévenu). Une partie terminée est enregistrée en base (`games`, G2). Un membre déconnecté garde son siège pendant
  * TIMINGS.seatGrace (3 min) ; au-delà, la salle applique sa règle (échecs : partie interrompue ;
  * Ludo : siège repris par l'IA). Une salle vide ou inactive depuis 15 min est détruite.
  */
@@ -21,11 +24,17 @@ import {
 export interface Connection {
   readonly id: number;
   readonly ip: string;
+  /** Compte authentifié par ticket ; null pour un invité. */
+  readonly account: { userId: string; pseudo: string } | null;
   send(message: ServerMessage): void;
+  /** Le siège a été repris par un autre onglet du même compte. */
+  movedElsewhere(): void;
 }
 
 export interface Member {
   playerId: string;
+  /** Compte du joueur, ou null pour un invité. */
+  userId: string | null;
   seat: Seat;
   displayName: string;
   conn: Connection | null;
@@ -43,6 +52,14 @@ export abstract class Room {
   protected started = false;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private warnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Identifiant de la partie arbitrée (games.id), attribué au démarrage. */
+  gameId: string | null = null;
+  private startedAt: Date | null = null;
+  /** Sièges au démarrage (un siège Ludo repris par l'IA garde ici son joueur d'origine). */
+  private participants = new Map<Seat, { kind: 'human' | 'guest'; userId: string | null }>();
+  private recorded = false;
+  /** Enregistrement de fin de partie (absent dans les tests unitaires). */
+  recorder: GameRecorder | null = null;
 
   constructor(
     readonly code: string,
@@ -66,14 +83,31 @@ export abstract class Room {
   protected aiSeats(): Seat[] {
     return [];
   }
+  /** Résultat à enregistrer quand la partie est finie. */
+  protected abstract result(): {
+    status: string;
+    winner: Seat | null;
+    ranking: Seat[];
+    plies: number;
+  };
 
   // -------------------------------------------------------------------------
   // Membres
 
   join(conn: Connection, playerId?: string): JoinResult {
     this.touch();
-    if (playerId) {
-      const existing = this.members.find((m) => m.playerId === playerId);
+    if (conn.account) {
+      // Compte : le siège suit le compte, quel que soit l'onglet. Le dernier onglet le reprend.
+      const mine = this.members.find((m) => m.userId === conn.account?.userId);
+      if (mine) {
+        if (mine.conn && mine.conn.id !== conn.id) mine.conn.movedElsewhere();
+        mine.conn = null;
+        this.attach(mine, conn);
+        return { ok: true, member: mine };
+      }
+    } else if (playerId) {
+      // Invité : reprise par playerId (jamais le siège d'un compte).
+      const existing = this.members.find((m) => m.playerId === playerId && m.userId === null);
       if (existing) {
         // Un siège encore tenu par une connexion active ne peut pas être repris (autre onglet).
         if (existing.conn && existing.conn.id !== conn.id)
@@ -87,8 +121,9 @@ export abstract class Room {
     if (!free || this.started) return { ok: false, error: 'room-full' };
     const member: Member = {
       playerId: randomBytes(16).toString('hex'),
+      userId: conn.account?.userId ?? null,
       seat: free,
-      displayName: this.seatName(free),
+      displayName: conn.account?.pseudo ?? this.seatName(free),
       conn: null,
       graceTimer: null,
     };
@@ -96,6 +131,14 @@ export abstract class Room {
     this.attach(member, conn);
     if (!this.started && this.members.length === this.humanSeats().length) {
       this.started = true;
+      this.gameId = randomUUID();
+      this.startedAt = new Date();
+      for (const m of this.members) {
+        this.participants.set(m.seat, {
+          kind: m.userId ? 'human' : 'guest',
+          userId: m.userId,
+        });
+      }
       this.start();
       this.broadcast({ type: 'game_started', code: this.code });
       this.broadcastRoomState();
@@ -130,8 +173,10 @@ export abstract class Room {
   }
 
   /** Connexion perdue : siège gardé TIMINGS.seatGrace. */
-  disconnect(member: Member): void {
+  disconnect(member: Member, conn?: Connection): void {
     if (member.conn === null) return;
+    // Le siège a déjà été repris par une autre connexion (autre onglet du même compte).
+    if (conn && member.conn !== conn) return;
     member.conn = null;
     if (!this.started) {
       this.removeMember(member);
@@ -156,6 +201,30 @@ export abstract class Room {
     this.onSeatLost(member, reason);
     this.broadcastRoomState();
     this.afterChange();
+  }
+
+  /** Enregistre la partie une seule fois, dès qu'elle est finie. */
+  private recordIfOver(): void {
+    if (this.recorded || !this.started || !this.isOver() || !this.gameId || !this.startedAt) return;
+    this.recorded = true;
+    const r = this.result();
+    const human = new Set(this.humanSeats());
+    const seats = [...new Set([...this.humanSeats(), ...this.aiSeats()])];
+    this.recorder?.({
+      id: this.gameId,
+      kind: this.game,
+      roomCode: this.code,
+      status: r.status,
+      winner: r.winner,
+      ranking: r.ranking,
+      plies: r.plies,
+      startedAt: this.startedAt,
+      endedAt: new Date(),
+      players: seats.map((seat) => {
+        const p = human.has(seat) ? this.participants.get(seat) : undefined;
+        return p ? { seat, kind: p.kind, userId: p.userId } : { seat, kind: 'ai', userId: null };
+      }),
+    });
   }
 
   protected removeMember(member: Member): void {
@@ -232,6 +301,7 @@ export abstract class Room {
     this.touch();
     this.broadcastState();
     this.armTurnTimer();
+    this.recordIfOver();
   }
 
   protected touch(): void {
@@ -278,12 +348,14 @@ export class RoomRegistry {
 
   constructor(
     private readonly factory: (code: string, game: 'chess' | 'ludo', options: unknown) => Room,
+    private readonly recorder: GameRecorder | null = null,
   ) {}
 
   create(game: 'chess' | 'ludo', options: unknown): Room {
     let code = generateCode();
     while (this.rooms.has(code)) code = generateCode();
     const room = this.factory(code, game, options);
+    room.recorder = this.recorder;
     this.rooms.set(code, room);
     return room;
   }

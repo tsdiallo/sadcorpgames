@@ -62,6 +62,16 @@ export class ChessRoom extends Room {
     return this.match !== null && this.match.status !== 'playing';
   }
 
+  protected result() {
+    const g = this.match;
+    return {
+      status: g?.status ?? 'aborted',
+      winner: g?.winner ?? null,
+      ranking: [],
+      plies: g?.moves.length ?? 0,
+    };
+  }
+
   handle(member: Member, message: GameMessage): void {
     this.touch();
     const game = this.match;

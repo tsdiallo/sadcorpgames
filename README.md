@@ -3,8 +3,9 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : phase 3, sous-étape G1 livrée** (comptes, authentification, PostgreSQL), en attente
-> de validation. MVP (A à D) et phase 2 (E et ses bonus) validés.
+> **État : phase 3, sous-étape G2 livrée** (serveur en WSS derrière TLS, ticket WebSocket à
+> usage unique, test de charge), en attente de validation. MVP (A à D), phase 2 (E) et G1
+> (comptes) validés.
 
 ## Lancement
 
@@ -522,10 +523,87 @@ envoyé par le client ne peut pas la remplacer) :
   compte ayant des achats. Leur durée de conservation reste à confirmer par un conseil ; elles ne
   sont pas effacées automatiquement.
 
-### Pas encore dans G1
+## Phase 3 — G2 : serveur public (WSS), ticket, test de charge
 
-Le ticket WebSocket à usage unique (connexion des comptes au jeu en ligne) arrive au début de G2 :
-en attendant, les parties en ligne se jouent avec l'identité d'invité de l'étape E, même connecté.
+### Préproduction en HTTPS / WSS
+
+L'hébergeur public n'est pas encore choisi (point ouvert). La préproduction tourne donc en local,
+**derrière un vrai TLS** : un reverse proxy **Caddy 2.11.9** termine le TLS avec son autorité de
+certification locale et relaie HTTP et WebSocket vers le serveur de jeu. Rien n'est exposé sur
+Internet.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build
+# https://localhost:8443  (et wss://localhost:8443/ws)
+```
+
+- **Accès direct fermé** : en mode TLS, le port 8080 du serveur n'est plus publié ; seul Caddy
+  l'atteint. Le serveur lit alors l'adresse du client dans `X-Forwarded-For` (`TRUST_PROXY=1`),
+  que Caddy réécrit lui-même : un client ne peut pas choisir l'adresse vue par les limites de
+  débit. Sans `TRUST_PROXY`, cet en-tête est ignoré.
+- **Certificat** : il vient de l'autorité locale de Caddy, que navigateurs et Node ne
+  connaissent pas. Pour l'accepter :
+  - récupérer la racine avec
+    `docker compose -f docker-compose.yml -f docker-compose.tls.yml cp proxy:/data/caddy/pki/authorities/local/root.crt deploy/caddy-root.crt`
+    (le fichier est ignoré par git) ;
+  - l'installer dans le magasin de certificats du système, ou accepter l'avertissement du
+    navigateur ;
+  - pour Node : `NODE_EXTRA_CA_CERTS=deploy/caddy-root.crt`.
+- **Cookies** : avec `BETTER_AUTH_URL` en https, le cookie de session devient
+  `__Secure-jeux.session_token` (attribut Secure).
+- **Réseau local en HTTPS** : `TLS_SITE_ADDRESSES="localhost:8443, 192.168.1.20:8443"` (adresse de
+  la machine) et `TLS_PUBLIC_URL`.
+- **Vrai domaine plus tard** : remplacer l'adresse dans [`deploy/Caddyfile`](deploy/Caddyfile) et
+  retirer `tls internal`. Caddy obtient alors seul un certificat public ; activer aussi HSTS (ligne
+  prête, commentée).
+- **Journaux d'accès** de Caddy désactivés : aucune adresse IP conservée inutilement.
+
+### Ticket WebSocket à usage unique
+
+- **Délivrance** : un joueur connecté obtient un ticket par `POST /api/account/ws-ticket` (cookie
+  de session, origine vérifiée, 30 par minute et par compte). Il le présente en ouvrant
+  `/ws?ticket=…`.
+- **Consommation** : le serveur le consomme de façon atomique. Un ticket absent de la base,
+  **expiré (30 s)**, **déjà utilisé** ou appartenant à un compte supprimé est refusé :
+  l'ouverture échoue en **HTTP 401**, sans jamais se rabattre en invité.
+- **Stockage** : seule l'empreinte SHA-256 du ticket est en base ; les tickets expirés sont purgés.
+- **Usage** : il ne sert qu'à ouvrir une connexion, ce n'est pas le cookie de session. Le client
+  en redemande un avant **chaque** ouverture, reconnexions comprises.
+- **Sans ticket** : connexion en **invité**, avec l'identité d'onglet de l'étape E, inchangée.
+
+### Joueur identifié par son compte
+
+- Le siège suit le **compte**, plus l'onglet. Le pseudo remplace « Blancs » ou « Rouge ».
+- Deux onglets (ou appareils) du même compte sont **le même joueur** : un seul siège. Le dernier
+  onglet ouvert le reprend, l'autre est prévenu (« ouverte dans un autre onglet… ») et ne se
+  reconnecte plus seul. Fermer l'ancien onglet ne déconnecte pas le siège repris.
+- Un invité ne peut pas prendre le siège d'un compte avec un identifiant de siège.
+- Limites de débit du jeu en ligne : **par compte** pour un joueur connecté (plusieurs joueurs
+  peuvent partager une adresse derrière un même routeur), par adresse IP pour un invité.
+
+### Fin de partie enregistrée
+
+Chaque partie en ligne arbitrée par le serveur reçoit un **`games.id`** (UUID) au démarrage. À sa
+fin (mat, nulle, abandon, partie interrompue, arrivée au Ludo), elle est enregistrée dans `games`
+(type, statut, gagnant, classement, nombre de coups, dates) et `game_players` (siège, compte /
+invité / IA). C'est cet identifiant qui servira aux gains et succès (G6). La reprise et le
+revisionnage (G5) ajouteront l'état complet de la partie.
+
+### Test de charge
+
+Rapport complet et commandes : **[`docs/charge-g2.md`](docs/charge-g2.md)**. Résumé des mesures
+réelles (un seul processus Node, un PostgreSQL, TLS par Caddy, sur un ordinateur portable) :
+
+| Scénario                                          | Latence d'un coup p95 | Erreurs | Parties enregistrées |
+| ------------------------------------------------- | --------------------- | ------- | -------------------- |
+| 100 clients wss authentifiés, 25 parties d'échecs | **46 ms**             | **0 %** | 25 / 25              |
+| 100 clients, 50 parties (charge doublée)          | 271 ms                | 0 %     | 50 / 50              |
+
+À charge doublée, le serveur sature un cœur. La cause est identifiée dans le rapport : la partie
+est rejouée depuis le début à chaque coup. Rien à faire pour la cible de 100 joueurs. Comme
+convenu, la diffusion du statut d'amis et les écritures du ledger s'ajouteront au même script en
+G3 et G6. Aucun cluster n'est ajouté ; pour plus tard, une piste (sessions collantes ou bus de
+messages entre processus) est seulement notée ici.
 
 ## Script de test manuel (≈ 15 minutes)
 
@@ -620,6 +698,15 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 67. **Mes données** : « Télécharger mes données » donne un JSON lisible (pas de mot de passe ni de jeton).
 68. **Suppression** : recopier son pseudo, confirmer : retour à l'accueil, « Se connecter » ; la connexion avec l'ancien e-mail échoue.
 
+**Phase 3 — G2 (WSS, ticket, charge) :**
+
+69. **HTTPS** : `docker compose -f docker-compose.yml -f docker-compose.tls.yml up --build` ; `https://localhost:8443` s'ouvre (après acceptation du certificat local) ; `http://localhost:8080` ne répond plus.
+70. **Compte en ligne** : connecté, créer une salle d'échecs en ligne : le siège porte ton pseudo. DevTools → Réseau : `POST /api/account/ws-ticket` puis `wss://…/ws?ticket=…`.
+71. **Ticket** : rejouer à la main l'adresse `wss://…/ws?ticket=…` déjà utilisée (outil WebSocket) : refus 401. Sans `ticket`, connexion invité acceptée.
+72. **Deux onglets** : ouvrir le lien de la salle dans un second onglet du même navigateur : il reprend le siège, le premier affiche « ouverte dans un autre onglet… ». Le siège n'est pas dupliqué.
+73. **Invité** : dans une fenêtre privée (sans compte), rejoindre la salle avec le code : il joue comme à l'étape E.
+74. **Charge** : suivre « Refaire le test » de `docs/charge-g2.md` ; la sortie affiche les 4 contrôles du ticket « OK », 25/25 parties, le p95 et le taux d'erreurs.
+
 ## Critères de l'étape A
 
 | Critère                                                     | Vérification                                    |
@@ -713,6 +800,17 @@ Les tests d'intégration des comptes créent une base temporaire `jeux_test_…`
 `DATABASE_URL` (lu dans `.env`), puis la suppriment. Sans PostgreSQL joignable, ils sont ignorés et
 le signalent.
 
+## Critères de G2 (phase 3)
+
+| Critère                                                                                          | Vérification                                                                                                 |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Client distant en WSS (TLS) avec ticket à usage unique (~30 s) émis par l'API HTTP               | test de charge par Caddy (`wss://`) ; tests « ticket WebSocket » ; étapes 69–70                              |
+| Ticket expiré, réutilisé ou absent : refusé                                                      | tests sur PostgreSQL (expiré, réutilisé, inconnu) ; contrôles 401 du test de charge ; étape 71               |
+| Test de charge exécuté et rapporté : 100 clients authentifiés, 25 parties, p95 et taux d'erreurs | [`docs/charge-g2.md`](docs/charge-g2.md) (p95 46 ms, 0 %) ; statut d'amis et ledger en G3 / G6 comme convenu |
+| Un seul processus Node et un PostgreSQL ; aucun cluster dans le code                             | `docker-compose.yml` ; note « pour plus tard » seulement                                                     |
+| Ports du protocole v2 conservés ; invités inchangés                                              | `/ws` et `/health` inchangés ; smoke test ; étape 73                                                         |
+| Tests                                                                                            | 195 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 52 serveur (dont 18 sur PostgreSQL réel), 35 web  |
+
 ## Licence
 
 Ce projet est distribué sous **GNU General Public License v3.0** (`GPL-3.0-only`). Le texte
@@ -750,9 +848,9 @@ chargement.
 
 ## Hors périmètre
 
-Paiements, publicité, réseaux sociaux (les comptes arrivent avec la phase 3) ; variantes d'échecs et de Ludo
+Paiements, publicité, réseaux sociaux (les comptes et le serveur public arrivent avec la phase 3) ; variantes d'échecs et de Ludo
 non décrites ; chat vocal, tournois, classement persistant, matchmaking ; moteur physique ;
-backend lourd ; déploiement public en WSS. Ces sujets relèvent de la phase 3 (cahier des charges
+backend lourd. Ces sujets relèvent de la phase 3 (cahier des charges
 distinct), qui ne commence qu'après la validation de l'étape E.
 
 ## MVP, phase 2 et phase 3

@@ -6,7 +6,11 @@ import { createMailer } from './mailer.js';
 import { createAccountRoutes } from './routes.js';
 
 /** Démarre la couche comptes : connexion PostgreSQL, migrations, Better Auth, routes HTTP. */
-export async function startAccounts(config: AuthConfig, allowedOrigins: readonly string[]) {
+export async function startAccounts(
+  config: AuthConfig,
+  allowedOrigins: readonly string[],
+  trustProxy = false,
+) {
   const pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
   const applied = await migrate(pool);
   if (applied.length) console.log(`[db] migrations appliquées : ${applied.join(', ')}`);
@@ -18,6 +22,7 @@ export async function startAccounts(config: AuthConfig, allowedOrigins: readonly
     pool,
     mailer,
     allowedOrigins,
+    trustProxy,
   });
   return { pool, auth, mailer, handle };
 }
