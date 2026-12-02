@@ -1,6 +1,7 @@
 import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
+import { invitesApi, renderInvitationList } from '../net/invitations';
 import { presence } from '../net/presence';
 import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
 import { getTheme, toggleTheme } from '../ui/theme';
@@ -61,8 +62,24 @@ export const hubScreen: ScreenFactory = (root) => {
       })
       .catch(() => {});
   };
+  // Invitations reçues (G4) : la « cloche ». Un ami hors ligne retrouve ici les invitations
+  // reçues pendant son absence, avec la raison si elles ne sont plus valables.
+  const inviteList = h('ul', { class: 'plain-list' });
+  const inviteBox = h(
+    'section',
+    { class: 'panel-box invite-box', 'aria-labelledby': 'invites-title', hidden: true },
+    h('h2', { id: 'invites-title' }, '🔔 Invitations à jouer'),
+    inviteList,
+  );
+  const refreshInvites = (): void => {
+    void invitesApi.received().then((list) => {
+      renderInvitationList(inviteList, list, refreshInvites);
+      inviteBox.hidden = inviteList.childElementCount === 0;
+    });
+  };
   const offPresence = presence.on((m) => {
     if (m.type === 'friends_changed') refreshFriends();
+    if (m.type === 'invitation' || m.type === 'invitations_changed') refreshInvites();
   });
   void fetch('/api/auth/get-session', { credentials: 'same-origin' })
     .then((r) =>
@@ -72,7 +89,10 @@ export const hubScreen: ScreenFactory = (root) => {
       const pseudo = data?.user?.displayUsername;
       accountLink.textContent = pseudo ? `👤 ${pseudo}` : '👤 Se connecter';
       friendsLink.hidden = !pseudo;
-      if (pseudo) refreshFriends();
+      if (pseudo) {
+        refreshFriends();
+        refreshInvites();
+      }
       void presence.sync(Boolean(pseudo));
       accountLink.setAttribute(
         'aria-label',
@@ -122,6 +142,7 @@ export const hubScreen: ScreenFactory = (root) => {
         ),
         h('div', { class: 'hub-actions' }, accountLink, friendsLink, soundButton, themeButton),
       ),
+      inviteBox,
       resume,
       h(
         'nav',

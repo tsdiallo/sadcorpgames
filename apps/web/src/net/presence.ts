@@ -5,10 +5,15 @@ import { NetClient, defaultServerUrl } from './client';
  * Connexion de présence (phase 3, G3) : tant qu'un compte est connecté, l'application garde un
  * WebSocket ouvert (avec ticket), sur tous les écrans. C'est lui qui fait paraître le joueur « en
  * ligne » pour ses amis, et qui reçoit en temps réel le statut des amis (`presence`) et les
- * changements de la liste (`friends_changed`). Sans compte : aucune connexion de présence.
+ * changements de la liste (`friends_changed`), ainsi que les invitations à jouer (G4).
+ * Sans compte : aucune connexion de présence.
  */
 export type FriendStatus = Extract<ServerMessage, { type: 'presence' }>;
-type Listener = (m: FriendStatus | { type: 'friends_changed' }) => void;
+type Relayed = Extract<
+  ServerMessage,
+  { type: 'presence' | 'friends_changed' | 'invitation' | 'invitations_changed' }
+>;
+type Listener = (m: Relayed) => void;
 
 class Presence {
   private client: NetClient | null = null;
@@ -45,13 +50,21 @@ class Presence {
     const client = new NetClient(presenceUrl);
     this.client = client;
     client.onMessage((m) => {
-      if (m.type === 'presence' || m.type === 'friends_changed') {
+      if (
+        m.type === 'presence' ||
+        m.type === 'friends_changed' ||
+        m.type === 'invitation' ||
+        m.type === 'invitations_changed'
+      ) {
         for (const fn of [...this.listeners]) fn(m);
       }
     });
     // Après une reconnexion, la liste a pu changer : les écrans la relisent.
     client.onReopen(() => {
-      for (const fn of [...this.listeners]) fn({ type: 'friends_changed' });
+      for (const fn of [...this.listeners]) {
+        fn({ type: 'friends_changed' });
+        fn({ type: 'invitations_changed' });
+      }
     });
     await client.connect().catch(() => {
       /* serveur absent : la reconnexion automatique de NetClient s'en occupe */

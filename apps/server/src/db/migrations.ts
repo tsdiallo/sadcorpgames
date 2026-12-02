@@ -12,6 +12,7 @@
  * 002 : journal de sécurité et écritures d'achat (conservées après anonymisation d'un compte).
  * 003 : tickets WebSocket à usage unique, parties arbitrées et leurs sièges (G2).
  * 004 : amis, blocages, journal anti-spam des demandes (G3).
+ * 005 : invitations à une salle privée (G4).
  */
 export interface Migration {
   id: string;
@@ -203,6 +204,31 @@ create table friend_refusals (
   refused_at timestamptz not null default now(),
   primary key (sender_id, receiver_id)
 );
+`,
+  },
+  {
+    id: '005_room_invites',
+    sql: `
+-- Invitations à une salle privée (G4). Gardées en base : un ami hors ligne les voit à son retour.
+-- room_id identifie la salle (en mémoire) : un code de salle réutilisé plus tard ne les reprend pas.
+create table room_invites (
+  id uuid primary key,
+  room_code text not null,
+  room_id uuid not null,
+  game text not null check (game in ('chess', 'ludo')),
+  inviter_id text not null references "user" ("id") on delete cascade,
+  invitee_id text not null references "user" ("id") on delete cascade,
+  state text not null default 'pending'
+    check (state in ('pending', 'accepted', 'declined', 'expired', 'cancelled', 'too-late')),
+  -- Rang d'acceptation dans la file des sièges (1 = premier accepté).
+  accept_rank integer,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  responded_at timestamptz,
+  dismissed_at timestamptz
+);
+create index room_invites_invitee_idx on room_invites (invitee_id, created_at desc);
+create index room_invites_room_idx on room_invites (room_id);
 `,
   },
 ];

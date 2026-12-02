@@ -1072,3 +1072,35 @@ dialog .btn-row {
 .count-badge[hidden] {
   display: none;
 }
+
+/* ---------- Invitations (phase 3, G4) ---------- */
+
+.invite-stack {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 60;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+}
+
+.invite-card {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+}
+
+.invite-card p {
+  margin: 0 0 10px;
+}
+
+.invite-box {
+  border-color: var(--accent);
+}
+
+.invite-box[hidden] {
+  display: none;
+}

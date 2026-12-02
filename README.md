@@ -3,9 +3,9 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : phase 3, sous-étape G3 livrée** (amis, blocage, statut en temps réel et sa
-> confidentialité), en attente de validation. MVP (A à D), phase 2 (E), G1 (comptes) et G2
-> (serveur WSS, ticket, test de charge) validés.
+> **État : phase 3, sous-étape G4 livrée** (parties entre amis : invitations, file des sièges),
+> en attente de validation. MVP (A à D), phase 2 (E), G1 (comptes), G2 (serveur WSS, ticket,
+> test de charge) et G3 (amis) validés.
 
 ## Lancement
 
@@ -673,6 +673,67 @@ Le test de charge de G2 a été relancé : chaque compte de test a 20 amis. Rés
   « en partie » chez ses amis en **205 ms au p95**, alors que les 25 parties démarrent au même
   instant.
 
+## Phase 3 — G4 : parties entre amis
+
+### Inviter
+
+- **Où** : dans la **salle d'attente** d'une partie en ligne (échecs ou Ludo), un panneau
+  « Inviter des amis » liste tes amis avec leur statut. Un bouton « Inviter » par ami ; on peut
+  en inviter plusieurs.
+- **Qui peut inviter** : tout membre de la salle connecté à un compte, tant que la partie n'a pas
+  commencé. On n'invite que ses **amis** : jamais un non-ami ni un joueur bloqué (dans un sens
+  ou dans l'autre).
+- **Places** : 2 aux échecs ; au Ludo, le nombre d'humains annoncé, les autres places restant à
+  l'IA comme à l'étape E.
+- **Démarrage** : la partie commence dès que les humains attendus sont là, comme avant.
+- **Salle privée** : elle n'est listée nulle part ; on la rejoint par invitation ou par son
+  **code de 6 caractères**, qui reste valable pour un non-ami ou un invité sans compte. Le mode
+  « sur invitation seulement » (code refusé) est un point ouvert du cahier des charges : il n'est
+  pas proposé.
+
+### Recevoir
+
+- **Ami connecté** : une carte apparaît tout de suite, sur n'importe quel écran (« Bravo t'invite
+  à une partie d'échecs » — **Rejoindre / Refuser / Plus tard**). Sans réponse, la carte s'efface
+  au bout de **2 minutes** ; l'invitation reste dans la cloche.
+- **Ami hors ligne** : l'invitation est **gardée en base**. À son retour, l'accueil affiche
+  « 🔔 Invitations à jouer » avec Rejoindre / Refuser.
+  - Si la salle n'est plus disponible, il le voit clairement : « Invitation expirée », « Cette
+    salle n'existe plus », « La partie a déjà commencé sans toi » ou « La salle est complète ».
+  - Il peut alors « Effacer » l'invitation.
+  - Pas d'e-mail d'invitation : le prestataire d'e-mail n'est pas choisi.
+- **Durée de validité** : **10 minutes** sans réponse, à calibrer (`INVITE_LIMITS` dans
+  `apps/server/src/invites/service.ts`). Au-delà, l'invitation expire et l'hôte le voit.
+- **Ami déjà en partie** :
+  - il voit « En partie » (s'il n'est pas invisible) et reçoit quand même l'invitation, déposée
+    sans l'arracher à sa partie ;
+  - il ne peut l'accepter qu'une fois sa partie finie : « Tu as déjà une partie en cours » ;
+  - un compte n'occupe **jamais deux sièges de parties en cours**, que ce soit par invitation ou
+    par code. Il peut seulement revenir dans la sienne.
+
+### File des sièges
+
+Quand plusieurs amis acceptent alors qu'il ne reste pas assez de places :
+
+1. **Le premier qui accepte est servi** : une place lui est réservée pendant **60 s**, le temps
+   d'arriver. Une place réservée n'est proposée à personne d'autre, code de salle compris.
+2. **Les suivants sont refusés** avec un message clair : « Trop tard : toutes les places de cette
+   salle sont prises. » **Choix documenté et stable : pas de mode spectateur.**
+3. Un siège déjà pris n'est **jamais écrasé**. Si l'ami réservé n'arrive pas dans les 60 s, sa
+   place est rendue.
+4. **L'hôte voit la file** en direct, avec chaque invité et son état : en attente, a accepté
+   (n° 1, n° 2…), a refusé, sans réponse (expirée), annulée, trop tard. Il peut annuler une
+   invitation en attente.
+5. Un refus, une expiration ou un « trop tard » ne détruit jamais la salle.
+
+### Protections
+
+- Invitations : rafale de 10, puis 30 par 10 minutes et par compte ; 10 en attente au plus par
+  salle.
+- Une invitation est liée à **une salle précise** (identifiant interne) : si un même code est
+  réattribué plus tard à une autre salle, l'ancienne invitation ne mène pas dedans.
+- Suppression de compte : ses invitations sont effacées.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -784,6 +845,16 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 79. **Refus et annulation** : C demande B, B refuse : C ne peut pas redemander (« refusé récemment »). A annule une demande à C puis redemande : « Réessaie demain ».
 80. **Blocage** : A bloque B : ils ne sont plus amis ; ni A ni B ne peut redemander l'autre ; B ne trouve plus A en recherche ; aucun ne voit le statut de l'autre. A débloque B : demande de nouveau possible.
 81. **Retrait** : retirer un ami (confirmation) : il disparaît des deux côtés.
+
+**Phase 3 — G4 (parties entre amis) : comptes A, B et C amis entre eux, dans des navigateurs distincts :**
+
+82. **Invitation en direct** : A crée une salle d'échecs en ligne et invite B (connecté, sur l'accueil) : la carte « A t'invite… » apparaît chez B ; « Rejoindre » : B entre dans la salle, la partie commence. Chez A, la file montre « B — a accepté (n° 1) ».
+83. **Hors ligne** : B ferme son navigateur ; A crée une nouvelle salle et invite B ; B revient : l'accueil affiche « 🔔 Invitations à jouer » ; « Rejoindre » fonctionne. Si A a quitté sa salle entre-temps : « Cette salle n'existe plus », bouton « Effacer ».
+84. **Déjà en partie** : B joue une partie ; A l'invite : B voit l'invitation sans quitter sa partie ; « Rejoindre » répond « Tu as déjà une partie en cours » ; après sa partie, « Rejoindre » marche.
+85. **File des sièges** : A (échecs) invite B et C ; B accepte (place prise), puis C accepte : « Trop tard : toutes les places de cette salle sont prises ». Chez A : « B — a accepté (n° 1) », « C — trop tard ». Une fenêtre sans compte qui tape le code reçoit « Cette salle est complète ».
+86. **Refus et expiration** : B refuse : A voit « a refusé », la salle reste ouverte. Une invitation sans réponse expire après 10 minutes (« sans réponse ») ; la carte, elle, disparaît après 2 minutes.
+87. **Code et blocage** : un non-ami rejoint toujours avec le code. A bloque B : B n'apparaît plus dans le panneau d'invitation de A, et une invitation déjà reçue disparaît de la cloche de B.
+88. **Ludo à 3 humains** : A crée une salle de Ludo (4 places, 3 humains) et invite B et C ; les deux acceptent, la partie commence avec la 4ᵉ couleur à l'IA.
 
 ## Critères de l'étape A
 
@@ -900,6 +971,19 @@ le signalent.
 | Limites anti-spam                                                                             | tests « limites », « refus… 7 jours », « délai de 24 h » ; tableau ci-dessus                                |
 | Test de charge avec la diffusion du statut d'amis                                             | [`docs/charge-g2.md`](docs/charge-g2.md), section « Relance en G3 »                                         |
 | Tests                                                                                         | 207 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 64 serveur (dont 29 sur PostgreSQL réel), 35 web |
+
+## Critères de G4 (phase 3)
+
+| Critère                                                                                   | Vérification                                                                                                |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Invitation à un ami en ligne : notification, acceptation, entrée en salle, partie jouable | test « ami connecté… partie jouable » ; vérifié dans le navigateur (carte, Rejoindre, partie) ; étape 82    |
+| Ami hors ligne : visible à sa reconnexion ; message clair si la salle a expiré            | tests « ami hors ligne… », « salle expirée ou disparue » ; étape 83                                         |
+| Ami déjà en partie : pas d'éjection ; il traite l'invitation ensuite                      | test « ami déjà en partie… » ; étape 84                                                                     |
+| Trop-plein : premier accepté servi, suivant refusé avec un message ; aucun double siège   | test « trop de places demandées… » ; étape 85                                                               |
+| Un non-ami rejoint encore avec le code de la v2                                           | test « refus : … le code marche encore » ; étape 87                                                         |
+| Blocage : pas d'invitation dans les deux sens                                             | test « pas d'invitation vers un non-ami ni entre joueurs bloqués » ; étape 87                               |
+| Refus, expiration : hôte informé, salle conservée                                         | tests « refus… », « place réservée non utilisée… » ; étape 86                                               |
+| Tests                                                                                     | 216 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 73 serveur (dont 38 sur PostgreSQL réel), 35 web |
 
 ## Licence
 

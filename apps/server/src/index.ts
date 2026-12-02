@@ -10,6 +10,8 @@ import { createGameRecorder } from './games/record.js';
 import { PresenceHub } from './friends/presence.js';
 import { createFriendsRoutes } from './friends/routes.js';
 import { FriendsService } from './friends/service.js';
+import { createInvitesRoutes } from './invites/routes.js';
+import { InvitesService } from './invites/service.js';
 import type { AccountHooks } from './accounts/hooks.js';
 import { ClientConnection } from './connection.js';
 import { LudoRoom } from './ludo-room.js';
@@ -60,6 +62,9 @@ const registry = new RoomRegistry(
 );
 hooks.friends = createFriendsRoutes({ service: friendsService, presence });
 hooks.onUserUpdated = (userId) => presence.changed([userId]);
+// Parties entre amis (G4).
+const invites = new InvitesService(accounts.pool, registry, presence, friendsService);
+hooks.invites = createInvitesRoutes(invites);
 const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
 const serveStatic = config.webDist ? createStaticHandler(config.webDist) : null;
 const startedAt = Date.now();
@@ -170,6 +175,7 @@ function shutdown(): void {
   clearInterval(pingTimer);
   clearInterval(sweepTimer);
   registry.disposeAll();
+  invites.dispose();
   wss.close();
   void accounts.pool.end();
   server.close(() => process.exit(0));

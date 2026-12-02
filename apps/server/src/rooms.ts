@@ -52,6 +52,8 @@ export abstract class Room {
   protected started = false;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private warnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Identité de la salle (un code peut resservir plus tard : les invitations s'y rattachent). */
+  readonly roomId = randomUUID();
   /** Identifiant de la partie arbitrée (games.id), attribué au démarrage. */
   gameId: string | null = null;
   private startedAt: Date | null = null;
@@ -62,6 +64,13 @@ export abstract class Room {
   recorder: GameRecorder | null = null;
   /** Les comptes de cette salle ont peut-être changé de statut (en partie / plus en partie). */
   onPresence: ((userIds: string[]) => void) | null = null;
+  /**
+   * Sièges réservés à des amis qui ont accepté une invitation (G4) : compte → expiration. Un
+   * siège réservé n'est pas proposé aux autres (code de salle compris) tant que l'invité n'est
+   * pas arrivé ; sans arrivée dans le délai, la réservation tombe et `onReservationLost` prévient.
+   */
+  private readonly reservations = new Map<string, ReturnType<typeof setTimeout>>();
+  onReservationLost: ((userId: string) => void) | null = null;
 
   constructor(
     readonly code: string,
@@ -120,7 +129,15 @@ export abstract class Room {
     }
     const taken = new Set(this.members.map((m) => m.seat));
     const free = this.humanSeats().find((s) => !taken.has(s));
-    if (!free || this.started) return { ok: false, error: 'room-full' };
+    const mine = conn.account ? this.reservations.get(conn.account.userId) : undefined;
+    // Sans réservation à son nom, on ne prend pas une place réservée à un ami invité.
+    if (!free || this.started || (!mine && this.seatsLeft() <= 0)) {
+      return { ok: false, error: 'room-full' };
+    }
+    if (mine && conn.account) {
+      clearTimeout(mine);
+      this.reservations.delete(conn.account.userId);
+    }
     const member: Member = {
       playerId: randomBytes(16).toString('hex'),
       userId: conn.account?.userId ?? null,
@@ -248,6 +265,40 @@ export abstract class Room {
     if (ids.length) this.onPresence?.(ids);
   }
 
+  /** Places humaines encore libres, places réservées déduites. */
+  seatsLeft(): number {
+    if (this.started) return 0;
+    return this.humanSeats().length - this.members.length - this.reservations.size;
+  }
+
+  get isStarted(): boolean {
+    return this.started;
+  }
+
+  hasMember(userId: string): boolean {
+    return this.members.some((m) => m.userId === userId);
+  }
+
+  /** Réserve une place à un ami qui accepte une invitation ; false s'il n'en reste plus. */
+  reserve(userId: string, ms: number): boolean {
+    if (this.reservations.has(userId) || this.hasMember(userId)) return true;
+    if (this.seatsLeft() <= 0) return false;
+    this.touch();
+    this.reservations.set(
+      userId,
+      setTimeout(() => {
+        this.reservations.delete(userId);
+        if (!this.disposed) this.onReservationLost?.(userId);
+      }, ms),
+    );
+    return true;
+  }
+
+  /** Message à tous les membres connectés (liste des invitations pour l'hôte, G4). */
+  notifyMembers(message: ServerMessage): void {
+    this.broadcast(message);
+  }
+
   /** Partie commencée et pas encore terminée. */
   isActive(): boolean {
     return this.started && !this.isOver() && !this.disposed;
@@ -354,6 +405,8 @@ export abstract class Room {
 
   dispose(): void {
     this.disposed = true;
+    for (const t of this.reservations.values()) clearTimeout(t);
+    this.reservations.clear();
     if (this.turnTimer) clearTimeout(this.turnTimer);
     if (this.warnTimer) clearTimeout(this.warnTimer);
     for (const m of this.members) if (m.graceTimer) clearTimeout(m.graceTimer);
@@ -374,8 +427,13 @@ export class RoomRegistry {
 
   /** Jeu d'une partie commencée et non terminée où ce compte a un siège, sinon null. */
   activeGameOf(userId: string): 'chess' | 'ludo' | null {
+    return this.activeRoomOf(userId)?.game ?? null;
+  }
+
+  /** Salle de la partie en cours (commencée, non terminée) de ce compte, sinon null. */
+  activeRoomOf(userId: string): Room | null {
     for (const room of this.rooms.values()) {
-      if (room.isActive() && room.members.some((m) => m.userId === userId)) return room.game;
+      if (room.isActive() && room.hasMember(userId)) return room;
     }
     return null;
   }

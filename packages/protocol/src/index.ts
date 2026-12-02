@@ -119,6 +119,8 @@ export const errorCodeSchema = z.enum([
   'server-error',
   /** Phase 3 : le même compte a repris son siège dans un autre onglet. */
   'moved-elsewhere',
+  /** Phase 3 (G4) : ce compte a déjà une partie en cours ailleurs. */
+  'already-playing',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
@@ -173,6 +175,32 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Phase 3 (G3) : la liste d'amis a changé (demande, acceptation, retrait, blocage). */
   z.object({ type: z.literal('friends_changed') }),
+  /** Phase 3 (G4) : invitation reçue d'un ami, en temps réel. */
+  z.object({
+    type: z.literal('invitation'),
+    id: z.string().uuid(),
+    fromPseudo: z.string().max(40),
+    game: z.enum(['chess', 'ludo']),
+    code: roomCodeSchema,
+    expiresAt: z.number(),
+  }),
+  /** Phase 3 (G4) : mes invitations reçues ont changé (expirée, annulée…). */
+  z.object({ type: z.literal('invitations_changed') }),
+  /** Phase 3 (G4) : invitations de la salle, pour ses membres (l'hôte voit la file). */
+  z.object({
+    type: z.literal('room_invites'),
+    code: roomCodeSchema,
+    invites: z
+      .array(
+        z.object({
+          id: z.string().uuid(),
+          pseudo: z.string().max(40),
+          state: z.enum(['pending', 'accepted', 'declined', 'expired', 'cancelled', 'too-late']),
+          rank: z.number().int().nullable(),
+        }),
+      )
+      .max(50),
+  }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
 

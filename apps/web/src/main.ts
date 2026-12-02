@@ -66,6 +66,8 @@ void router.start();
 // Présence (G3) : si un compte est connecté, une connexion WebSocket le fait paraître en ligne
 // pour ses amis et reçoit leur statut en temps réel.
 void import('./net/presence').then((m) => m.presence.sync());
+// Invitations à jouer (G4) : carte affichée sur n'importe quel écran quand un ami invite.
+void import('./net/invitations').then((m) => m.initInvitationCards());
 
 // PWA (bonus) : le service worker n'est enregistré qu'en production (pas de cache en développement).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

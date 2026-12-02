@@ -252,7 +252,7 @@ export const friendsScreen: ScreenFactory = (root) => {
   // Mises à jour en temps réel : statut d'un ami, ou liste modifiée (par l'autre joueur).
   const off = presence.on((m) => {
     if (m.type === 'friends_changed') void loadLists();
-    else {
+    else if (m.type === 'presence') {
       const el = friendRows.get(m.userId);
       if (el) {
         const next = dot(m);

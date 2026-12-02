@@ -92,6 +92,17 @@ export class ClientConnection implements Connection {
         });
         return this.penalize();
       }
+      // Un compte n'occupe jamais deux sièges de parties en cours (G4) : il peut seulement
+      // revenir dans la sienne.
+      const active = this.account ? this.registry.activeRoomOf(this.account.userId) : null;
+      if (active && (message.type === 'create_room' || message.code !== active.code)) {
+        this.send({
+          type: 'error',
+          code: 'already-playing',
+          message: `Tu as déjà une partie en cours (salle ${active.code}). Termine-la ou quitte-la d’abord.`,
+        });
+        return;
+      }
       this.leaveRoom();
       if (message.type === 'create_room') {
         const room = this.registry.create(message.game, message.options);

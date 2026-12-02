@@ -1,6 +1,9 @@
 import type { Screen } from '../router';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
+import { friendsApi } from '../account/friends-api';
+import { statusText } from './presence';
+import { INVITE_STATE_TEXT, invitesApi, type RoomInvite } from './invitations';
 import type { OnlineSession } from './session';
 
 /**
@@ -23,6 +26,117 @@ export function lobbyScreen(
         () => toast('Copie impossible : sélectionne le texte à la main.'),
       );
     } else toast('Copie impossible : sélectionne le texte à la main.');
+  };
+
+  // --- Inviter des amis (G4) : visible seulement avec un compte ; la salle reste privée,
+  // joignable par son code ou par invitation.
+  const friendList = h('ul', { class: 'plain-list' });
+  const inviteState = h('ul', { class: 'plain-list', 'aria-live': 'polite' });
+  const invitePanel = h(
+    'section',
+    { class: 'panel-box', 'aria-labelledby': 'invite-title', hidden: true },
+    h('h2', { id: 'invite-title' }, 'Inviter des amis'),
+    h(
+      'p',
+      { class: 'muted' },
+      'Tes amis reçoivent l’invitation tout de suite s’ils sont connectés, sinon à leur retour. Le premier qui accepte prend la place libre ; les suivants sont prévenus que la salle est complète.',
+    ),
+    friendList,
+    h('h3', {}, 'Invitations envoyées'),
+    inviteState,
+  );
+  const renderInvites = (invites: RoomInvite[]): void => {
+    replace(
+      inviteState,
+      ...(invites.length
+        ? invites.map((i) =>
+            h(
+              'li',
+              { class: 'session-row' },
+              h(
+                'span',
+                {},
+                h('strong', {}, i.pseudo),
+                ` — ${INVITE_STATE_TEXT[i.state]}${i.rank ? ` (n° ${i.rank})` : ''}`,
+              ),
+              i.state === 'pending'
+                ? h(
+                    'button',
+                    {
+                      class: 'btn',
+                      type: 'button',
+                      onclick: () => void invitesApi.cancel(i.id).catch(() => {}),
+                    },
+                    'Annuler',
+                  )
+                : null,
+            ),
+          )
+        : [h('li', { class: 'muted' }, 'Aucune pour le moment.')]),
+    );
+  };
+  const loadFriends = async (): Promise<void> => {
+    let lists;
+    try {
+      lists = await friendsApi.lists();
+    } catch {
+      return; // sans compte : pas de panneau
+    }
+    invitePanel.hidden = false;
+    if (!lists.friends.length) {
+      replace(
+        friendList,
+        h(
+          'li',
+          { class: 'muted' },
+          'Pas encore d’amis : ajoute-en depuis l’écran « Amis », ou donne le code de la salle.',
+        ),
+      );
+      return;
+    }
+    replace(
+      friendList,
+      ...lists.friends.map((f) =>
+        h(
+          'li',
+          { class: 'session-row' },
+          h(
+            'span',
+            { class: 'friend-id' },
+            h('strong', {}, f.pseudo),
+            h('span', { class: `status status-${f.status}` }, statusText(f)),
+          ),
+          h(
+            'button',
+            {
+              class: 'btn',
+              type: 'button',
+              onclick: (ev: Event) => {
+                const btn = ev.currentTarget as HTMLButtonElement;
+                btn.disabled = true;
+                void invitesApi
+                  .invite(session.code, [f.id])
+                  .then(({ results }) => {
+                    const r = results[0];
+                    toast(
+                      r?.ok
+                        ? `Invitation envoyée à ${f.pseudo}.`
+                        : (r?.message ?? 'Invitation impossible.'),
+                    );
+                    if (r?.ok) btn.textContent = 'Invité';
+                    else btn.disabled = false;
+                  })
+                  .catch((err: unknown) => {
+                    toast(err instanceof Error ? err.message : 'Invitation impossible.');
+                    btn.disabled = false;
+                  });
+              },
+            },
+            'Inviter',
+          ),
+        ),
+      ),
+    );
   };
 
   const render = (): void => {
@@ -101,11 +215,18 @@ export function lobbyScreen(
           'Quitter la salle',
         ),
       ),
+      invitePanel,
     ),
   );
   render();
+  void loadFriends();
+  void invitesApi.forRoom(session.code).then(renderInvites);
 
   const off = session.on((e) => {
+    if (e.kind === 'message' && e.message.type === 'room_invites') {
+      renderInvites(e.message.invites);
+      return;
+    }
     if (e.kind === 'moved') {
       waiting.textContent =
         'Cette salle est maintenant ouverte dans un autre onglet ou sur un autre appareil connecté à ton compte. Continue là-bas, ou recharge cette page pour la reprendre ici.';
