@@ -1,6 +1,7 @@
 import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
+import { presence } from '../net/presence';
 import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
 import { getTheme, toggleTheme } from '../ui/theme';
 
@@ -38,6 +39,31 @@ export const hubScreen: ScreenFactory = (root) => {
 
   // Compte (facultatif) : « Se connecter » ou le pseudo du joueur connecté.
   const accountLink = h('a', { class: 'btn', href: '/compte', 'data-link': true }, '👤 Compte');
+  // Amis (G3) : visible une fois connecté, avec le nombre de demandes reçues.
+  const friendsBadge = h('span', { class: 'count-badge', hidden: true });
+  const friendsLink = h(
+    'a',
+    { class: 'btn', href: '/amis', 'data-link': true, hidden: true },
+    '👥 Amis',
+    friendsBadge,
+  );
+  const refreshFriends = (): void => {
+    void fetch('/api/friends', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? (r.json() as Promise<{ incoming: unknown[] }>) : null))
+      .then((lists) => {
+        const n = lists?.incoming.length ?? 0;
+        friendsBadge.hidden = n === 0;
+        friendsBadge.textContent = String(n);
+        friendsLink.setAttribute(
+          'aria-label',
+          n ? `Amis : ${n} demande${n > 1 ? 's' : ''} reçue${n > 1 ? 's' : ''}` : 'Amis',
+        );
+      })
+      .catch(() => {});
+  };
+  const offPresence = presence.on((m) => {
+    if (m.type === 'friends_changed') refreshFriends();
+  });
   void fetch('/api/auth/get-session', { credentials: 'same-origin' })
     .then((r) =>
       r.ok ? (r.json() as Promise<{ user?: { displayUsername?: string } } | null>) : null,
@@ -45,6 +71,9 @@ export const hubScreen: ScreenFactory = (root) => {
     .then((data) => {
       const pseudo = data?.user?.displayUsername;
       accountLink.textContent = pseudo ? `👤 ${pseudo}` : '👤 Se connecter';
+      friendsLink.hidden = !pseudo;
+      if (pseudo) refreshFriends();
+      void presence.sync(Boolean(pseudo));
       accountLink.setAttribute(
         'aria-label',
         pseudo ? `Mon compte (${pseudo})` : 'Se connecter ou créer un compte',
@@ -91,7 +120,7 @@ export const hubScreen: ScreenFactory = (root) => {
             'Choisis ton jeu. Tout se passe dans ton navigateur ; le compte est facultatif.',
           ),
         ),
-        h('div', { class: 'hub-actions' }, accountLink, soundButton, themeButton),
+        h('div', { class: 'hub-actions' }, accountLink, friendsLink, soundButton, themeButton),
       ),
       resume,
       h(
@@ -123,5 +152,10 @@ export const hubScreen: ScreenFactory = (root) => {
       ),
     ),
   );
-  return { unmount: () => replace(root) };
+  return {
+    unmount: () => {
+      offPresence();
+      replace(root);
+    },
+  };
 };

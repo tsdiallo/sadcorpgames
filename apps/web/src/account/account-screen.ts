@@ -1,4 +1,5 @@
 import { setAccountReducedMotion } from '../a11y/live';
+import { presence } from '../net/presence';
 import type { ScreenContext, ScreenFactory } from '../router';
 import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
@@ -53,6 +54,7 @@ export const accountScreen: ScreenFactory = (root, ctx) => {
       );
       return;
     }
+    void presence.sync(Boolean(user));
     if (user) {
       setAccountReducedMotion(user.reducedMotion);
       replace(page, header, ...flash(ctx), ...signedIn(user, render, ctx));

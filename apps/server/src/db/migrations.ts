@@ -11,6 +11,7 @@
  * des valeurs par défaut et des contraintes.
  * 002 : journal de sécurité et écritures d'achat (conservées après anonymisation d'un compte).
  * 003 : tickets WebSocket à usage unique, parties arbitrées et leurs sièges (G2).
+ * 004 : amis, blocages, journal anti-spam des demandes (G3).
  */
 export interface Migration {
   id: string;
@@ -159,6 +160,49 @@ create table game_players (
   primary key (game_id, seat)
 );
 create index game_players_user_idx on game_players (user_id);
+`,
+  },
+  {
+    id: '004_friends',
+    sql: `
+-- Relations d'amitié : une ligne par PAIRE (user_low < user_high), demandée par requester_id.
+create table friendships (
+  user_low text not null references "user" ("id") on delete cascade,
+  user_high text not null references "user" ("id") on delete cascade,
+  requester_id text not null references "user" ("id") on delete cascade,
+  state text not null check (state in ('pending', 'accepted')),
+  created_at timestamptz not null default now(),
+  accepted_at timestamptz,
+  primary key (user_low, user_high),
+  check (user_low < user_high),
+  check (requester_id in (user_low, user_high))
+);
+create index friendships_high_idx on friendships (user_high);
+
+-- Blocages (orientés : blocker bloque blocked). Un blocage, dans un sens ou dans l'autre, coupe
+-- l'amitié, cache le statut et interdit demandes et invitations dans les deux sens.
+create table user_blocks (
+  blocker_id text not null references "user" ("id") on delete cascade,
+  blocked_id text not null references "user" ("id") on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_id),
+  check (blocker_id <> blocked_id)
+);
+create index user_blocks_blocked_idx on user_blocks (blocked_id);
+
+-- Journal des demandes envoyées et des refus (limites anti-spam), purgé après 30 jours.
+create table friend_request_log (
+  sender_id text not null references "user" ("id") on delete cascade,
+  receiver_id text not null references "user" ("id") on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index friend_request_log_sender_idx on friend_request_log (sender_id, created_at);
+create table friend_refusals (
+  sender_id text not null references "user" ("id") on delete cascade,
+  receiver_id text not null references "user" ("id") on delete cascade,
+  refused_at timestamptz not null default now(),
+  primary key (sender_id, receiver_id)
+);
 `,
   },
 ];

@@ -37,6 +37,11 @@ const router = new Router(
       load: () => import('./account/account-screen').then((m) => m.accountScreen),
     },
     {
+      path: '/amis',
+      title: 'Amis — Salle de jeux 3D',
+      load: () => import('./account/friends-screen').then((m) => m.friendsScreen),
+    },
+    {
       path: '/compte/nouveau-mot-de-passe',
       title: 'Nouveau mot de passe — Salle de jeux 3D',
       load: () => import('./account/reset-screen').then((m) => m.resetScreen),
@@ -57,6 +62,10 @@ const router = new Router(
 );
 
 void router.start();
+
+// Présence (G3) : si un compte est connecté, une connexion WebSocket le fait paraître en ligne
+// pour ses amis et reçoit leur statut en temps réel.
+void import('./net/presence').then((m) => m.presence.sync());
 
 // PWA (bonus) : le service worker n'est enregistré qu'en production (pas de cache en développement).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

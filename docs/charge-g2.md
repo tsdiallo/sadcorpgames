@@ -1,4 +1,4 @@
-# Rapport de test de charge — phase 3, G2
+# Rapport de test de charge — phase 3 (G2, relancé en G3)
 
 Mesures réelles du 2 décembre 2026, refaites à l'identique avec les commandes ci-dessous. Aucun
 chiffre de ce rapport n'est estimé : tout vient de `apps/server/scripts/load-test.mjs`.
@@ -95,11 +95,38 @@ Le client n'est pas en cause (retard de boucle faible). C'est le serveur qui sat
   - L'état complet est aussi renvoyé aux deux joueurs à chaque coup.
   - Piste, si un jour nécessaire : garder dans la salle l'instance chess.js de la partie en cours.
   - Rien à faire pour la cible de 100 joueurs ; aucun cluster n'est envisagé.
-- **Pas encore mesurés**, faute de fonctionnalité :
-  - la diffusion du statut d'amis : le script sera relancé en G3 avec cette diffusion ;
-  - les écritures dans le ledger de monnaie : relance en G6.
-  - Les écritures de fin de partie (`games`, `game_players`), elles, sont mesurées : 25/25 et
-    50/50.
+- **Pas encore mesuré** : les écritures dans le ledger de monnaie (relance en G6). La diffusion
+  du statut d'amis est mesurée depuis G3 (section suivante) ; les écritures de fin de partie
+  (`games`, `game_players`) le sont depuis G2 : 25/25 et 50/50.
+
+## Relance en G3 : avec la diffusion du statut d'amis
+
+Mesure du 2 décembre 2026, même environnement et même scénario (100 clients authentifiés en wss,
+25 parties, 50 clients connectés sans jouer). Chaque compte de test est maintenant **ami avec 20
+autres**, avec la confidentialité par défaut (« amis seulement »). Chaque connexion, chaque début
+et chaque fin de partie diffuse donc le statut aux amis connectés.
+
+| Mesure                                                    | Résultat                         |
+| --------------------------------------------------------- | -------------------------------- |
+| Connexions wss ouvertes                                   | 100 / 100 (1 594 ms)             |
+| Parties terminées / enregistrées en base                  | 25 / 25 / 25                     |
+| Latence d'un coup p50 / **p95** / p99                     | 12,9 / **48,2** / 74,4 ms        |
+| **Taux d'erreurs**                                        | **0 %**                          |
+| Messages de statut d'amis reçus                           | 3 042                            |
+| Avis « en partie » mesurés (ami connecté × joueur)        | 1 000                            |
+| Délai rejoindre une partie → amis prévenus, p50 / **p95** | 151,8 / **204,8** ms (max 209,1) |
+| Retard de boucle du client (p50 / p99)                    | 15,3 ms / 24,9 ms                |
+
+Lecture :
+
+- **Pas d'effet sur le jeu** : la latence des coups reste au niveau de G2 (p95 48 ms contre
+  46 ms), sans aucune erreur.
+- **Diffusion du statut** : les amis apprennent qu'un joueur est « en partie » en 0,2 s au pire,
+  bien que les 25 parties démarrent toutes au même instant. Chaque diffusion lit en base la
+  liste d'amis et la confidentialité du joueur ; cette rafale de 50 diffusions simultanées
+  explique ces 150 à 200 ms.
+- **Piste si besoin** (sans objet à cette échelle) : garder en mémoire la liste d'amis des
+  joueurs connectés.
 
 ## Refaire le test
 

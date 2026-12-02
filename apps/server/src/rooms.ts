@@ -60,6 +60,8 @@ export abstract class Room {
   private recorded = false;
   /** Enregistrement de fin de partie (absent dans les tests unitaires). */
   recorder: GameRecorder | null = null;
+  /** Les comptes de cette salle ont peut-être changé de statut (en partie / plus en partie). */
+  onPresence: ((userIds: string[]) => void) | null = null;
 
   constructor(
     readonly code: string,
@@ -140,6 +142,7 @@ export abstract class Room {
         });
       }
       this.start();
+      this.presenceChanged();
       this.broadcast({ type: 'game_started', code: this.code });
       this.broadcastRoomState();
       this.broadcastState();
@@ -207,6 +210,7 @@ export abstract class Room {
   private recordIfOver(): void {
     if (this.recorded || !this.started || !this.isOver() || !this.gameId || !this.startedAt) return;
     this.recorded = true;
+    this.presenceChanged();
     const r = this.result();
     const human = new Set(this.humanSeats());
     const seats = [...new Set([...this.humanSeats(), ...this.aiSeats()])];
@@ -231,6 +235,22 @@ export abstract class Room {
     if (member.graceTimer) clearTimeout(member.graceTimer);
     const i = this.members.indexOf(member);
     if (i >= 0) this.members.splice(i, 1);
+    if (member.userId) this.onPresence?.([member.userId]);
+  }
+
+  /** Comptes membres de la salle. */
+  userIds(): string[] {
+    return this.members.flatMap((m) => (m.userId ? [m.userId] : []));
+  }
+
+  protected presenceChanged(): void {
+    const ids = this.userIds();
+    if (ids.length) this.onPresence?.(ids);
+  }
+
+  /** Partie commencée et pas encore terminée. */
+  isActive(): boolean {
+    return this.started && !this.isOver() && !this.disposed;
   }
 
   get connectedCount(): number {
@@ -349,13 +369,23 @@ export class RoomRegistry {
   constructor(
     private readonly factory: (code: string, game: 'chess' | 'ludo', options: unknown) => Room,
     private readonly recorder: GameRecorder | null = null,
+    private readonly onPresence: ((userIds: string[]) => void) | null = null,
   ) {}
+
+  /** Jeu d'une partie commencée et non terminée où ce compte a un siège, sinon null. */
+  activeGameOf(userId: string): 'chess' | 'ludo' | null {
+    for (const room of this.rooms.values()) {
+      if (room.isActive() && room.members.some((m) => m.userId === userId)) return room.game;
+    }
+    return null;
+  }
 
   create(game: 'chess' | 'ludo', options: unknown): Room {
     let code = generateCode();
     while (this.rooms.has(code)) code = generateCode();
     const room = this.factory(code, game, options);
     room.recorder = this.recorder;
+    room.onPresence = this.onPresence;
     this.rooms.set(code, room);
     return room;
   }
@@ -376,8 +406,10 @@ export class RoomRegistry {
       // ou plus aucun membre du tout (tous partis avant le début).
       const idle = now - room.lastActivity >= TIMINGS.roomExpiry;
       if (idle || room.members.length === 0) {
+        const ids = room.userIds();
         room.dispose();
         this.rooms.delete(code);
+        if (ids.length) this.onPresence?.(ids);
         removed++;
       }
     }

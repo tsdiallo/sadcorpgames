@@ -7,7 +7,8 @@
 //   npx tsx --env-file=../../.env scripts/load-seed.ts [nombre] [https://localhost:8443]
 //   npx tsx --env-file=../../.env scripts/load-seed.ts --cleanup
 //
-// Les comptes s'appellent charge_001… (e-mails @charge.test, domaine réservé aux tests).
+// Les comptes s'appellent charge_001… (e-mails @charge.test, domaine réservé aux tests) ; chacun
+// est ami avec 20 autres (G3, diffusion des statuts).
 // Les cookies de session sont écrits dans .loadtest/sessions.json (ignoré par git).
 // --cleanup supprime ces comptes et les parties qu'ils ont jouées.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -50,7 +51,7 @@ const auth = createAuth({
   allowedOrigins: [],
 });
 const password = 'charge-mot-de-passe-de-test';
-const sessions: { pseudo: string; cookie: string }[] = [];
+const sessions: { pseudo: string; cookie: string; userId: string }[] = [];
 
 for (let i = 1; i <= count; i++) {
   const pseudo = `charge_${String(i).padStart(3, '0')}`;
@@ -75,7 +76,24 @@ for (let i = 1; i <= count; i++) {
     .filter((c) => c.includes('session_token='))
     .join('; ');
   if (!cookie) throw new Error(`Pas de cookie de session pour ${pseudo}`);
-  sessions.push({ pseudo, cookie });
+  const row = await pool.query<{ id: string }>('SELECT id FROM "user" WHERE email = $1', [email]);
+  sessions.push({ pseudo, cookie, userId: row.rows[0]?.id ?? '' });
+}
+
+// Amitiés (G3) : chaque compte est ami avec les 10 suivants (en anneau), soit 20 amis chacun ;
+// la diffusion des statuts d'amis est ainsi mesurée par le test de charge.
+const FRIENDS_AHEAD = 10;
+for (let i = 0; i < sessions.length; i++) {
+  for (let k = 1; k <= FRIENDS_AHEAD && sessions.length > k; k++) {
+    const a = sessions[i]?.userId ?? '';
+    const b = sessions[(i + k) % sessions.length]?.userId ?? '';
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    await pool.query(
+      `INSERT INTO friendships (user_low, user_high, requester_id, state, accepted_at)
+       VALUES ($1, $2, $1, 'accepted', now()) ON CONFLICT DO NOTHING`,
+      [lo, hi],
+    );
+  }
 }
 
 mkdirSync(outDir, { recursive: true });

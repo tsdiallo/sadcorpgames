@@ -1007,3 +1007,68 @@ dialog .btn-row {
 .session-row .badge {
   margin-left: 8px;
 }
+
+/* ---------- Amis (phase 3, G3) ---------- */
+
+.friend-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.avatar-sm {
+  width: 32px;
+  height: 32px;
+  font-size: 1.1rem;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* La couleur n'est jamais le seul indice : le texte du statut est toujours affiché. */
+.status::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.status-online::before {
+  background: #3fb950;
+}
+
+.status-in-game::before {
+  background: #d29922;
+}
+
+.status-offline::before {
+  background: transparent;
+  border: 2px solid var(--text-muted);
+  width: 6px;
+  height: 6px;
+}
+
+.count-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.count-badge[hidden] {
+  display: none;
+}

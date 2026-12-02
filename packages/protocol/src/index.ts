@@ -163,6 +163,16 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('error'), code: errorCodeSchema, message: z.string() }),
   z.object({ type: z.literal('ping'), t: z.number() }),
+  /** Phase 3 (G3) : statut d'un ami, tel que la confidentialité de cet ami permet de le voir. */
+  z.object({
+    type: z.literal('presence'),
+    userId: z.string().max(64),
+    status: z.enum(['offline', 'online', 'in-game']),
+    /** Jeu en cours (jamais le détail du plateau). */
+    game: z.enum(['chess', 'ludo']).optional(),
+  }),
+  /** Phase 3 (G3) : la liste d'amis a changé (demande, acceptation, retrait, blocage). */
+  z.object({ type: z.literal('friends_changed') }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
 

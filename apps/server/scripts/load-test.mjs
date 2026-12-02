@@ -12,7 +12,9 @@
 //
 // Mesures : latence d'un coup (envoi → réception de l'état officiel qui le contient), p50 / p95 /
 // p99 / max ; erreurs (tickets, ouvertures, coups refusés, messages d'erreur, fermetures
-// inattendues) ; parties terminées ; parties enregistrées en base (si DATABASE_URL est défini).
+// inattendues) ; parties terminées ; parties enregistrées en base (si DATABASE_URL est défini) ;
+// G3 : messages de statut d'amis reçus, et délai entre l'entrée dans une partie et la réception
+// du statut « en partie » par les amis connectés (p50 / p95).
 // Contrôles préalables : sans ticket = invité accepté ; ticket invalide ou réutilisé = refusé.
 // Résultat : affiché, et écrit dans .loadtest/result-<date>.json.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -50,6 +52,11 @@ const errors = {
   timeout: 0,
 };
 const latencies = [];
+// G3 : diffusion des statuts d'amis.
+const presenceLatencies = [];
+let presenceMessages = 0;
+const joinSentAt = new Map(); // userId -> instant où sa partie a été rejointe
+const seenInGame = new Set(); // `${destinataire}>${ami}` déjà mesuré
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const think = () => thinkMin + Math.random() * (thinkMax - thinkMin);
 
@@ -164,6 +171,15 @@ class Player {
       this.over = m.summary;
     }
     if (m.type === 'game_state') this.onState(m.state);
+    if (m.type === 'presence') {
+      presenceMessages++;
+      const since = joinSentAt.get(m.userId);
+      const key = `${this.session.userId}>${m.userId}`;
+      if (m.status === 'in-game' && since !== undefined && !seenInGame.has(key)) {
+        seenInGame.add(key);
+        presenceLatencies.push(performance.now() - since);
+      }
+    }
   }
 
   onState(state) {
@@ -229,6 +245,9 @@ for (let i = 0; i + 1 < live.length && i / 2 < gamesWanted; i += 2) {
       const created = host.waitFor((m) => m.type === 'room_created');
       host.send({ type: 'create_room', game: 'chess', options: { hostColor: 'w' } });
       const { code } = await created;
+      const now = performance.now();
+      joinSentAt.set(host.session.userId, now);
+      joinSentAt.set(guest.session.userId, now);
       guest.send({ type: 'join_room', code });
       await Promise.race([
         new Promise((resolve) => {
@@ -251,8 +270,9 @@ loopDelay.disable();
 for (const p of players) p.close();
 
 latencies.sort((a, b) => a - b);
-const pct = (q) =>
-  latencies[Math.min(latencies.length - 1, Math.floor(q * latencies.length))] ?? null;
+const pctOf = (arr, q) => arr[Math.min(arr.length - 1, Math.floor(q * arr.length))] ?? null;
+const pct = (q) => pctOf(latencies, q);
+presenceLatencies.sort((a, b) => a - b);
 const finished = results.filter((r) => r.over).length;
 const totalErrors = Object.values(errors).reduce((a, b) => a + b, 0);
 const messagesSent = latencies.length;
@@ -288,6 +308,15 @@ const report = {
     p95: pct(0.95)?.toFixed(1),
     p99: pct(0.99)?.toFixed(1),
     max: latencies.at(-1)?.toFixed(1),
+  },
+  friendStatus: {
+    messagesReceived: presenceMessages,
+    inGameNoticesMeasured: presenceLatencies.length,
+    latencyMs: {
+      p50: pctOf(presenceLatencies, 0.5)?.toFixed(1),
+      p95: pctOf(presenceLatencies, 0.95)?.toFixed(1),
+      max: presenceLatencies.at(-1)?.toFixed(1),
+    },
   },
   idleConnectedClients: live.length - 2 * results.length,
   clientEventLoopDelayMs: {

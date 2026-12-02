@@ -9,6 +9,7 @@ import { listSecurityEvents, recordSecurityEvent } from './audit.js';
 import { AUTH_BASE_PATH, CLIENT_IP_HEADER, type Auth } from './auth.js';
 import { DevMailbox, type Mailer } from './mailer.js';
 import { TICKET_TTL_SECONDS, issueTicket } from './tickets.js';
+import type { AccountHooks } from './hooks.js';
 import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
 
 /**
@@ -22,6 +23,7 @@ import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
  * - GET  /api/account/security-events  journal de sécurité du compte ;
  * - POST /api/account/delete           suppression = anonymisation (voir anonymizeAccount) ;
  * - GET  /api/players/:id              profil public minimal (pseudo, avatar) ;
+ * - /api/friends…                      amis (G3), voir friends/routes.ts ;
  * - GET  /api/dev/mailbox?to=…         boîte de réception de développement (MAIL_TRANSPORT=dev).
  */
 export interface AccountRoutesDeps {
@@ -33,6 +35,8 @@ export interface AccountRoutesDeps {
   allowedOrigins: readonly string[];
   /** Adresse lue derrière le proxy TLS (TRUST_PROXY). */
   trustProxy?: boolean;
+  /** Extensions remplies au démarrage (routes des amis, G3). */
+  hooks?: AccountHooks;
 }
 
 const JSON_LIMIT = 4096;
@@ -44,6 +48,7 @@ export function createAccountRoutes({
   mailer,
   allowedOrigins,
   trustProxy = false,
+  hooks = {},
 }: AccountRoutesDeps) {
   const authHandler = toNodeHandler(auth);
   const perUser = new RateLimiter(5, 5 / 3600); // export, suppression : 5 par heure
@@ -92,7 +97,8 @@ export function createAccountRoutes({
       return true;
     }
 
-    if (!path.startsWith('/api/account/')) return false;
+    const friendsPath = path === '/api/friends' || path.startsWith('/api/friends/');
+    if (!path.startsWith('/api/account/') && !friendsPath) return false;
 
     const session = await sessionOf(req);
     if (!session) {
@@ -100,6 +106,20 @@ export function createAccountRoutes({
       return true;
     }
     const userId = session.user.id;
+
+    if (friendsPath) {
+      if (
+        req.method !== 'GET' &&
+        !isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)
+      ) {
+        sendJson(res, 403, { error: 'forbidden-origin', message: 'Origine refusée.' });
+        return true;
+      }
+      const friends = hooks.friends;
+      if (friends && (await friends(req, res, url, userId, () => readJson(req), sendJson)))
+        return true;
+      return (notFound(res), true);
+    }
 
     if (path === '/api/account/ws-ticket' && req.method === 'POST') {
       if (!isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)) {
@@ -250,7 +270,23 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
     })),
     securityEvents: await listSecurityEvents(pool, userId, 1000),
     purchases,
-    friends: [],
+    friends: (
+      await pool.query(
+        `SELECT u."displayUsername" AS pseudo, f.state, f.created_at AS "requestedAt",
+                f.accepted_at AS "acceptedAt", (f.requester_id = $1) AS "sentByMe"
+           FROM friendships f JOIN "user" u
+             ON u.id = CASE WHEN f.user_low = $1 THEN f.user_high ELSE f.user_low END
+          WHERE f.user_low = $1 OR f.user_high = $1`,
+        [userId],
+      )
+    ).rows,
+    blockedPlayers: (
+      await pool.query(
+        `SELECT u."displayUsername" AS pseudo, b.created_at AS since FROM user_blocks b
+           JOIN "user" u ON u.id = b.blocked_id WHERE b.blocker_id = $1`,
+        [userId],
+      )
+    ).rows,
     games: [],
     inventory: [],
     balances: null,
@@ -284,6 +320,17 @@ export async function anonymizeAccount(pool: Pool, userId: string): Promise<void
     await client.query('DELETE FROM "account" WHERE "userId" = $1', [userId]);
     await client.query('DELETE FROM "session" WHERE "userId" = $1', [userId]);
     await client.query('DELETE FROM audit_security WHERE user_id = $1', [userId]);
+    // Amis, demandes, blocages et journal anti-spam : supprimés (ils n'ont plus d'objet).
+    await client.query('DELETE FROM friendships WHERE user_low = $1 OR user_high = $1', [userId]);
+    await client.query('DELETE FROM user_blocks WHERE blocker_id = $1 OR blocked_id = $1', [
+      userId,
+    ]);
+    await client.query('DELETE FROM friend_request_log WHERE sender_id = $1 OR receiver_id = $1', [
+      userId,
+    ]);
+    await client.query('DELETE FROM friend_refusals WHERE sender_id = $1 OR receiver_id = $1', [
+      userId,
+    ]);
     await recordSecurityEvent(client, userId, 'account-anonymized');
     await client.query('COMMIT');
   } catch (err) {

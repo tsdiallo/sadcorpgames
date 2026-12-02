@@ -7,6 +7,10 @@ import { ChessRoom } from './chess-room.js';
 import { consumeTicket, sweepTickets } from './accounts/tickets.js';
 import { ConfigError, clientIp, isOriginAllowed, loadAuthConfig, loadConfig } from './config.js';
 import { createGameRecorder } from './games/record.js';
+import { PresenceHub } from './friends/presence.js';
+import { createFriendsRoutes } from './friends/routes.js';
+import { FriendsService } from './friends/service.js';
+import type { AccountHooks } from './accounts/hooks.js';
 import { ClientConnection } from './connection.js';
 import { LudoRoom } from './ludo-room.js';
 import { createGameLimiter, createRoomLimiter } from './rate-limit.js';
@@ -33,17 +37,29 @@ try {
   }
   throw err;
 }
-const accounts = await startAccounts(authConfig, config.allowedOrigins, config.trustProxy).catch(
-  (err: unknown) => {
-    console.error(`[db] démarrage impossible : ${(err as Error).message}`);
-    process.exit(1);
-  },
+const hooks: AccountHooks = {};
+const accounts = await startAccounts(
+  authConfig,
+  config.allowedOrigins,
+  config.trustProxy,
+  hooks,
+).catch((err: unknown) => {
+  console.error(`[db] démarrage impossible : ${(err as Error).message}`);
+  process.exit(1);
+});
+// Amis et présence (G3) : la présence lit dans le registre si un compte est en partie.
+const friendsService = new FriendsService(accounts.pool);
+const presence: PresenceHub = new PresenceHub(accounts.pool, friendsService, (userId) =>
+  registry.activeGameOf(userId),
 );
 const registry = new RoomRegistry(
   (code, game, options) =>
     game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
   createGameRecorder(accounts.pool),
+  (userIds) => presence.changed(userIds),
 );
+hooks.friends = createFriendsRoutes({ service: friendsService, presence });
+hooks.onUserUpdated = (userId) => presence.changed([userId]);
 const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
 const serveStatic = config.webDist ? createStaticHandler(config.webDist) : null;
 const startedAt = Date.now();
@@ -119,6 +135,7 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
     const ip = clientIp(req, config.trustProxy);
     const conn = new ClientConnection(ws, ip, registry, limits, account);
     connections.add(conn);
+    if (account) presence.add(account.userId, conn);
     ws.on('message', (data, isBinary) => {
       if (isBinary) return ws.close(1003, 'Texte uniquement');
       conn.receive(data.toString());
@@ -126,6 +143,7 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
     ws.on('close', () => {
       connections.delete(conn);
       conn.closed();
+      if (account) presence.remove(account.userId, conn);
     });
     ws.on('error', () => ws.terminate());
   });
@@ -139,6 +157,7 @@ const sweepTimer = setInterval(() => {
   limits.game.sweep();
   limits.rooms.sweep();
   void sweepTickets(accounts.pool).catch(() => {});
+  void friendsService.sweep().catch(() => {});
 }, 30_000);
 
 server.listen(config.port, config.host, () => {

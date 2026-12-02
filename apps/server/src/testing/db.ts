@@ -1,0 +1,63 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { Pool } from 'pg';
+import { migrate } from '../db/migrate.js';
+
+/**
+ * Base PostgreSQL TEMPORAIRE pour les tests d'intégration : créée sur le serveur de DATABASE_URL
+ * (lu dans le .env de la racine si besoin), migrée, puis supprimée par drop().
+ */
+const envFile = new URL('../../../../.env', import.meta.url);
+if (!process.env['DATABASE_URL'] && existsSync(envFile)) process.loadEnvFile(envFile);
+export const adminUrl = process.env['DATABASE_URL'] ?? '';
+
+export async function databaseAvailable(): Promise<boolean> {
+  if (!adminUrl) return false;
+  const p = new Pool({ connectionString: adminUrl, connectionTimeoutMillis: 2000 });
+  try {
+    await p.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await p.end();
+  }
+}
+
+export async function createTestDb(): Promise<{
+  pool: Pool;
+  url: string;
+  drop: () => Promise<void>;
+}> {
+  const name = `jeux_test_${randomBytes(4).toString('hex')}`;
+  const admin = new Pool({ connectionString: adminUrl });
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(adminUrl);
+  url.pathname = `/${name}`;
+  const pool = new Pool({ connectionString: url.toString() });
+  await migrate(pool);
+  return {
+    pool,
+    url: url.toString(),
+    drop: async () => {
+      await pool.end();
+      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      await admin.end();
+    },
+  };
+}
+
+/** Crée un compte minimal directement en base (tests des amis, sans passer par l'inscription). */
+export async function insertUser(
+  pool: Pool,
+  pseudo: string,
+  extra: { statusVisibility?: 'everyone' | 'friends' | 'invisible' } = {},
+): Promise<string> {
+  const id = `u_${pseudo.toLowerCase()}_${randomBytes(3).toString('hex')}`;
+  await pool.query(
+    `INSERT INTO "user" (id, name, email, "emailVerified", username, "displayUsername", "birthYear", "statusVisibility")
+     VALUES ($1, $2, $3, true, $4, $2, 1990, $5)`,
+    [id, pseudo, `${id}@exemple.test`, pseudo.toLowerCase(), extra.statusVisibility ?? 'friends'],
+  );
+  return id;
+}

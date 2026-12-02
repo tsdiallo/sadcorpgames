@@ -3,9 +3,9 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : phase 3, sous-étape G2 livrée** (serveur en WSS derrière TLS, ticket WebSocket à
-> usage unique, test de charge), en attente de validation. MVP (A à D), phase 2 (E) et G1
-> (comptes) validés.
+> **État : phase 3, sous-étape G3 livrée** (amis, blocage, statut en temps réel et sa
+> confidentialité), en attente de validation. MVP (A à D), phase 2 (E), G1 (comptes) et G2
+> (serveur WSS, ticket, test de charge) validés.
 
 ## Lancement
 
@@ -605,6 +605,74 @@ convenu, la diffusion du statut d'amis et les écritures du ledger s'ajouteront 
 G3 et G6. Aucun cluster n'est ajouté ; pour plus tard, une piste (sessions collantes ou bus de
 messages entre processus) est seulement notée ici.
 
+## Phase 3 — G3 : amis
+
+Écran **« Amis »** (`/amis`, lien sur l'accueil une fois connecté, avec le nombre de demandes
+reçues). Il faut un compte ; le jeu reste jouable sans.
+
+### Ce qu'on peut faire
+
+- **Chercher un joueur** par son pseudo, exact ou par son début (« zel » trouve « Zelda »),
+  sans tenir compte de la casse, **3 caractères minimum**. **Jamais par e-mail** : une adresse
+  tapée ne trouve rien. Les comptes supprimés n'apparaissent pas, ni ceux qui m'ont bloqué.
+- **Demandes d'ami** : envoyer, accepter, refuser, annuler. Demander à quelqu'un qui m'a déjà
+  envoyé une demande accepte directement l'amitié.
+- **Retirer** un ami (avec confirmation).
+- **Bloquer / débloquer** :
+  - le blocage coupe l'amitié (et toute demande en cours) ;
+  - il cache le statut **dans les deux sens** ;
+  - il interdit les nouvelles demandes dans les deux sens (et, en G4, les invitations) ;
+  - le joueur bloqué ne voit pas qu'il l'est : le message reste neutre (« Impossible d'envoyer une
+    demande à ce joueur ») ;
+  - un joueur qui m'a bloqué disparaît de mes recherches.
+- Pas de groupes au premier livrable.
+
+### Limites anti-spam
+
+Valeurs de départ, à calibrer (`FRIEND_LIMITS` dans `apps/server/src/friends/service.ts`) :
+
+| Limite                                                  | Valeur                                   |
+| ------------------------------------------------------- | ---------------------------------------- |
+| Recherches                                              | rafale de 5, puis 10 par minute (compte) |
+| Demandes envoyées                                       | 20 par heure                             |
+| Demandes envoyées encore en attente                     | 50 au plus                               |
+| Nouvelle demande vers le même joueur (après annulation) | pas avant 24 h                           |
+| Nouvelle demande vers un joueur qui l'a refusée         | pas avant 7 jours                        |
+| Amis par compte                                         | 200                                      |
+| Actions (accepter, bloquer…)                            | rafale de 20, puis 60 par minute         |
+
+Le journal des demandes et des refus qui sert à ces limites est purgé après 30 jours.
+
+### Statut en temps réel et confidentialité
+
+- **Statuts** : en ligne, hors ligne, **en partie** (« En partie : échecs » ou « Ludo », jamais le
+  détail du plateau). Un point de couleur l'accompagne, mais le texte est toujours affiché (la
+  couleur n'est jamais le seul indice).
+- **Qui voit mon statut** (« Mon compte » → Préférences) :
+  - **Mes amis seulement** (défaut) ;
+  - **Tout le monde** : visible aussi dans les résultats de recherche ;
+  - **Invisible** : je parais **hors ligne pour tout le monde, même en partie**.
+- **Comment c'est fait** :
+  - tant qu'un compte est connecté, l'application garde un WebSocket de présence ouvert (avec
+    ticket), sur tous les écrans ;
+  - le serveur suit les connexions et les parties en mémoire ;
+  - à chaque changement (connexion, déconnexion, début ou fin de partie, changement de
+    confidentialité, ami ajouté ou bloqué), il envoie le nouveau statut **visible** aux amis
+    connectés, seulement s'il a changé pour eux ;
+  - la liste se relit en HTTP à chaque (re)connexion.
+- **Suppression de compte** : amis, demandes, blocages et journal anti-spam sont effacés ;
+  l'export « Mes données » contient maintenant les amis et les joueurs bloqués.
+
+### Test de charge avec le statut d'amis
+
+Le test de charge de G2 a été relancé : chaque compte de test a 20 amis. Résultats complets dans
+[`docs/charge-g2.md`](docs/charge-g2.md) :
+
+- **jeu** : p95 d'un coup à **48 ms**, 0 % d'erreurs, 25/25 parties enregistrées ;
+- **statut d'amis** : 3 042 messages diffusés ; un joueur qui rejoint une partie apparaît
+  « en partie » chez ses amis en **205 ms au p95**, alors que les 25 parties démarrent au même
+  instant.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -706,6 +774,16 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 72. **Deux onglets** : ouvrir le lien de la salle dans un second onglet du même navigateur : il reprend le siège, le premier affiche « ouverte dans un autre onglet… ». Le siège n'est pas dupliqué.
 73. **Invité** : dans une fenêtre privée (sans compte), rejoindre la salle avec le code : il joue comme à l'étape E.
 74. **Charge** : suivre « Refaire le test » de `docs/charge-g2.md` ; la sortie affiche les 4 contrôles du ticket « OK », 25/25 parties, le p95 et le taux d'erreurs.
+
+**Phase 3 — G3 (amis) : deux comptes, A dans un navigateur et B dans un autre (ou une fenêtre privée) ; `npm run server` + `npm run dev` :**
+
+75. **Recherche** : sur `/amis` de A, taper 2 lettres : « au moins 3 caractères » ; taper le début du pseudo de B : il apparaît ; taper l'e-mail de B : aucun résultat. Taper très vite une dizaine de recherches : « Trop de demandes ».
+76. **Demande** : A clique « Demander en ami » ; chez B, l'accueil montre « 👥 Amis 1 » ; sur `/amis`, B accepte : les deux listes montrent l'autre, sans recharger.
+77. **Statut** : B sur l'accueil : A le voit « En ligne » ; B lance une partie en ligne (salle complétée par un invité) : « En partie : échecs » ; B ferme son onglet : « Hors ligne ».
+78. **Invisible** : B passe en « Invisible » dans Mon compte : A le voit « Hors ligne », même pendant une partie. « Tout le monde » : un compte C non-ami voit le statut de B dans sa recherche ; « Mes amis seulement » : C ne le voit plus.
+79. **Refus et annulation** : C demande B, B refuse : C ne peut pas redemander (« refusé récemment »). A annule une demande à C puis redemande : « Réessaie demain ».
+80. **Blocage** : A bloque B : ils ne sont plus amis ; ni A ni B ne peut redemander l'autre ; B ne trouve plus A en recherche ; aucun ne voit le statut de l'autre. A débloque B : demande de nouveau possible.
+81. **Retrait** : retirer un ami (confirmation) : il disparaît des deux côtés.
 
 ## Critères de l'étape A
 
@@ -811,6 +889,18 @@ le signalent.
 | Ports du protocole v2 conservés ; invités inchangés                                              | `/ws` et `/health` inchangés ; smoke test ; étape 73                                                         |
 | Tests                                                                                            | 195 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 52 serveur (dont 18 sur PostgreSQL réel), 35 web  |
 
+## Critères de G3 (phase 3)
+
+| Critère                                                                                       | Vérification                                                                                                |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Recherche par pseudo : refus sous 3 caractères ; rafale rejetée ; pas de recherche par e-mail | tests « recherche… » et « routes HTTP » ; étape 75                                                          |
+| Demande, acceptation, refus, retrait, blocage : cas nominaux                                  | tests « demande, acceptation, retrait », « refus », « annulation » ; étapes 76, 79, 81                      |
+| Blocage dans les deux sens : pas de demande, pas de statut, plus de recherche                 | test « blocage dans les deux sens » ; étape 80 (invitations : G4)                                           |
+| Statut selon la confidentialité ; invisible = hors ligne même en partie                       | tests « statut… », « diffusion en temps réel » ; étapes 77–78 ; vérifié dans le navigateur                  |
+| Limites anti-spam                                                                             | tests « limites », « refus… 7 jours », « délai de 24 h » ; tableau ci-dessus                                |
+| Test de charge avec la diffusion du statut d'amis                                             | [`docs/charge-g2.md`](docs/charge-g2.md), section « Relance en G3 »                                         |
+| Tests                                                                                         | 207 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 64 serveur (dont 29 sur PostgreSQL réel), 35 web |
+
 ## Licence
 
 Ce projet est distribué sous **GNU General Public License v3.0** (`GPL-3.0-only`). Le texte
@@ -848,7 +938,7 @@ chargement.
 
 ## Hors périmètre
 
-Paiements, publicité, réseaux sociaux (les comptes et le serveur public arrivent avec la phase 3) ; variantes d'échecs et de Ludo
+Paiements, publicité, réseaux sociaux (comptes, serveur public et amis arrivent avec la phase 3) ; variantes d'échecs et de Ludo
 non décrites ; chat vocal, tournois, classement persistant, matchmaking ; moteur physique ;
 backend lourd. Ces sujets relèvent de la phase 3 (cahier des charges
 distinct), qui ne commence qu'après la validation de l'étape E.

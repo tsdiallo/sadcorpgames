@@ -105,10 +105,18 @@ export class NetClient {
   }
 
   private open(onFirstOpen?: () => void, onFirstFail?: () => void): void {
-    void this.url().then((url) => {
-      if (this.closedByUser) return;
-      this.openSocket(url, onFirstOpen, onFirstFail);
-    });
+    this.url().then(
+      (url) => {
+        if (this.closedByUser) return;
+        this.openSocket(url, onFirstOpen, onFirstFail);
+      },
+      () => {
+        // Adresse impossible à obtenir (ticket refusé, API absente) : comme un échec d'ouverture.
+        if (this.closedByUser) return;
+        if (onFirstFail) onFirstFail();
+        else this.scheduleRetry();
+      },
+    );
   }
 
   private openSocket(url: string, onFirstOpen?: () => void, onFirstFail?: () => void): void {

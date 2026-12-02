@@ -4,6 +4,7 @@ import { magicLink, username } from 'better-auth/plugins';
 import type { Pool } from 'pg';
 import type { AuthConfig } from '../config.js';
 import { recordSecurityEvent } from './audit.js';
+import type { AccountHooks } from './hooks.js';
 import type { Mailer, MailMessage } from './mailer.js';
 import { hashPassword, verifyPassword } from './password.js';
 import {
@@ -40,13 +41,15 @@ export const CLIENT_IP_HEADER = 'x-jeux-client-ip';
 
 export interface AuthDeps {
   config: AuthConfig;
+  /** Extensions (présence : changement de visibilité du statut). */
+  hooks?: AccountHooks;
   pool: Pool;
   mailer: Mailer;
   /** Origines supplémentaires acceptées (ALLOWED_ORIGINS). */
   allowedOrigins: readonly string[];
 }
 
-export function createAuth({ config, pool, mailer, allowedOrigins }: AuthDeps) {
+export function createAuth({ config, pool, mailer, allowedOrigins, hooks = {} }: AuthDeps) {
   const send = async (message: MailMessage): Promise<void> => {
     try {
       await mailer.send(message);
@@ -270,6 +273,9 @@ export function createAuth({ config, pool, mailer, allowedOrigins }: AuthDeps) {
             delete next['image'];
             if (typeof data['displayUsername'] === 'string') next['name'] = data['displayUsername'];
             return { data: next };
+          },
+          after: async (user) => {
+            hooks.onUserUpdated?.(user.id);
           },
         },
       },
