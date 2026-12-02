@@ -11,7 +11,7 @@ import { NetClient, defaultServerUrl } from './client';
 export type FriendStatus = Extract<ServerMessage, { type: 'presence' }>;
 type Relayed = Extract<
   ServerMessage,
-  { type: 'presence' | 'friends_changed' | 'invitation' | 'invitations_changed' }
+  { type: 'presence' | 'friends_changed' | 'invitation' | 'invitations_changed' | 'rewards' }
 >;
 type Listener = (m: Relayed) => void;
 
@@ -54,7 +54,8 @@ class Presence {
         m.type === 'presence' ||
         m.type === 'friends_changed' ||
         m.type === 'invitation' ||
-        m.type === 'invitations_changed'
+        m.type === 'invitations_changed' ||
+        m.type === 'rewards'
       ) {
         for (const fn of [...this.listeners]) fn(m);
       }

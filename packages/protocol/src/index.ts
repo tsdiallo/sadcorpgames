@@ -29,16 +29,33 @@ const ludoColor = z.enum(['red', 'green', 'yellow', 'blue']);
 // ---------------------------------------------------------------------------
 // Client → serveur
 
+/** Niveaux de Stockfish (identiques à chess-core ; le moteur tourne dans le navigateur). */
+export const aiLevelSchema = z.enum([
+  'very-easy',
+  'beginner',
+  'intermediate',
+  'advanced',
+  'expert',
+]);
+export type AiLevel = z.infer<typeof aiLevelSchema>;
+
 export const chessRoomOptionsSchema = z.object({
   /** Couleur de l'hôte (Blancs par défaut). */
   hostColor: z.enum(['w', 'b', 'random']).default('w'),
+  /**
+   * Phase 3 (G6) : partie ARBITRÉE contre Stockfish. Le moteur reste dans le navigateur de
+   * l'hôte, qui envoie aussi les coups de l'ordinateur (`ai_move`) ; le serveur valide chaque
+   * coup. Seule une partie ainsi arbitrée peut rapporter succès et Jetons.
+   */
+  ai: z.object({ level: aiLevelSchema }).optional(),
 });
 
 export const ludoRoomOptionsSchema = z
   .object({
     playerCount: z.union([z.literal(2), z.literal(3), z.literal(4)]),
     /** Nombre d'humains attendus ; les autres places sont tenues par l'IA du serveur. */
-    humans: z.number().int().min(2).max(4),
+    /** 1 : seul contre l'IA du serveur (G6, partie arbitrée) ; 2 à 4 : entre humains. */
+    humans: z.number().int().min(1).max(4),
     aiLevel: z.enum(['easy', 'normal']).default('normal'),
     /** Jouer jusqu'au classement complet (sinon la partie s'arrête au premier arrivé). */
     fullRanking: z.boolean().default(false),
@@ -69,6 +86,13 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('leave_room') }),
   z.object({
     type: z.literal('chess_move'),
+    from: square,
+    to: square,
+    promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
+  }),
+  /** G6 : coup de l'ordinateur, calculé par Stockfish dans le navigateur, validé par le serveur. */
+  z.object({
+    type: z.literal('ai_move'),
     from: square,
     to: square,
     promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
@@ -135,6 +159,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     started: z.boolean(),
     /** Humains encore attendus avant le démarrage. */
     waitingFor: z.number().int().min(0),
+    /** G6 : partie d'échecs arbitrée contre Stockfish (le navigateur fait jouer l'ordinateur). */
+    aiOpponent: z.object({ seat: seatSchema, level: aiLevelSchema }).optional(),
   }),
   z.object({ type: z.literal('game_started'), code: roomCodeSchema }),
   /** État officiel de la partie (ChessGameState ou LudoGameState, relu par le client). */
@@ -188,6 +214,16 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     game: z.enum(['chess', 'ludo']),
     code: roomCodeSchema,
     expiresAt: z.number(),
+  }),
+  /** Phase 3 (G6) : gains d'une partie terminée (ou raison de leur absence) et succès débloqués. */
+  z.object({
+    type: z.literal('rewards'),
+    gameId: z.string().uuid(),
+    jetons: z.number().int().min(0),
+    eclats: z.number().int().min(0),
+    achievements: z.array(z.object({ id: z.string().max(60), title: z.string().max(80) })).max(40),
+    /** Pourquoi il n'y a pas (ou moins) de gain : partie trop courte, plafond du jour… */
+    note: z.enum(['too-short', 'aborted', 'daily-cap', 'reduced']).nullable(),
   }),
   /** Phase 3 (G4) : mes invitations reçues ont changé (expirée, annulée…). */
   z.object({ type: z.literal('invitations_changed') }),

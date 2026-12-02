@@ -1221,3 +1221,58 @@ dialog .btn-row {
 .link-btn:focus-visible {
   outline: 3px solid var(--accent);
 }
+
+/* ---------- Succès et soldes (phase 3, G6) ---------- */
+
+.achievement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.achievement {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.achievement.is-locked {
+  opacity: 0.72;
+}
+
+.achievement.is-unlocked {
+  border-color: var(--accent);
+}
+
+.achievement h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.achievement p {
+  margin: 0 0 6px;
+}
+
+.balances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.balance {
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+progress.achievement-progress {
+  width: 100%;
+  accent-color: var(--accent);
+}

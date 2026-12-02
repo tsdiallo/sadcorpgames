@@ -37,6 +37,10 @@ const { baseUrl, sessions: allSessions } = JSON.parse(
 );
 const clientsWanted = Number(arg('clients', allSessions.length));
 const maxPlies = Number(arg('max-plies', 60));
+// G6 : durée minimale d'une partie avant l'abandon final (secondes), pour qu'elle soit éligible
+// aux gains et que les écritures au grand livre soient mesurées (seuil échecs : 2 min).
+const holdSeconds = Number(arg('hold', 0));
+let gamesStartedAt = 0;
 const gamesWanted = Number(arg('games', Math.floor(clientsWanted / 2)));
 const [thinkMin, thinkMax] = arg('think', '250-750').split('-').map(Number);
 const sessions = allSessions.slice(0, clientsWanted - (clientsWanted % 2));
@@ -194,7 +198,9 @@ class Player {
       this.scheduled = false;
       if (this.done) return;
       if (state.moves.length >= maxPlies) {
-        this.send({ type: 'resign' }); // partie bornée en durée : abandon après maxPlies demi-coups
+        // Partie bornée : abandon après maxPlies demi-coups (après --hold secondes si demandé).
+        const wait = Math.max(0, gamesStartedAt + holdSeconds * 1000 - performance.now());
+        setTimeout(() => this.send({ type: 'resign' }), wait);
         return;
       }
       const chess = new Chess(state.fen);
@@ -237,6 +243,7 @@ console.log(
   `${live.length}/${players.length} connexions WSS ouvertes en ${Math.round(connectMs)} ms`,
 );
 
+gamesStartedAt = performance.now();
 const games = [];
 for (let i = 0; i + 1 < live.length && i / 2 < gamesWanted; i += 2) {
   const [host, guest] = [live[i], live[i + 1]];
@@ -278,6 +285,7 @@ const totalErrors = Object.values(errors).reduce((a, b) => a + b, 0);
 const messagesSent = latencies.length;
 
 let recorded = null;
+let ledgerWrites = null;
 if (process.env.DATABASE_URL) {
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -288,6 +296,13 @@ if (process.env.DATABASE_URL) {
     [startedAt],
   );
   recorded = r.rows[0].n;
+  // G6 : écritures au grand livre pour ces parties (gains et succès).
+  const l = await pool.query(
+    `SELECT count(*)::int AS n, coalesce(sum(amount), 0)::int AS total FROM ledger l
+      JOIN "user" u ON u.id = l.user_id WHERE u.email LIKE '%@charge.test' AND l.created_at >= $1`,
+    [startedAt],
+  );
+  ledgerWrites = l.rows[0];
   await pool.end();
 }
 
@@ -300,6 +315,7 @@ const report = {
   games: results.length,
   gamesFinished: finished,
   gamesRecordedInDb: recorded,
+  ledgerWrites,
   moves: messagesSent,
   durationS: Math.round(durationS),
   movesPerSecond: Math.round((messagesSent / durationS) * 10) / 10,
@@ -327,7 +343,7 @@ const report = {
   errors,
   errorRate: messagesSent ? totalErrors / (messagesSent + players.length) : null,
   preflight: Object.fromEntries(checks),
-  settings: { maxPlies, thinkMs: [thinkMin, thinkMax] },
+  settings: { maxPlies, holdSeconds, thinkMs: [thinkMin, thinkMax] },
 };
 console.log(JSON.stringify(report, null, 2));
 mkdirSync(outDir, { recursive: true });

@@ -3,8 +3,9 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : phase 3, sous-étape G5 livrée** (historique, reprise et revisionnage des parties en
-> ligne), en attente de validation. MVP (A à D), phase 2 (E) et G1 à G4 validés.
+> **État : phase 3, sous-étape G6 livrée** (succès et monnaie gagnée en jouant, parties
+> arbitrées contre l'ordinateur), en attente de validation. MVP (A à D), phase 2 (E) et G1 à G5
+> validés. Aucun paiement réel à ce stade.
 
 ## Lancement
 
@@ -796,6 +797,104 @@ navigateur comme avant : le serveur ne les a pas arbitrées.
 - **Suppression de compte** : ses parties sont gardées pour les adversaires, qui voient
   « Joueur retiré ».
 
+## Phase 3 — G6 : succès et monnaie gagnée
+
+**Aucun paiement réel dans cette sous-étape.** « Jetons » et « Éclats » sont des noms de travail.
+
+### Deux soldes, jamais convertis
+
+| Solde  | D'où il vient                                                      | À quoi il servira (G7)                       |
+| ------ | ------------------------------------------------------------------ | -------------------------------------------- |
+| Jetons | Gagnés en jouant des parties arbitrées et en débloquant des succès | Cosmétiques du catalogue standard            |
+| Éclats | Ici : quelques succès seulement (5 à 20). En G8 : surtout achetés  | Cosmétiques, y compris « payant uniquement » |
+
+- **Aucune conversion** entre les deux, dans aucun sens : il n'en existe ni route ni écran.
+- Les soldes ne servent qu'aux cosmétiques : **aucun effet** sur les règles, l'IA, le jumelage
+  ou le jeu.
+- **Grand livre append-only** (`ledger`) : chaque mouvement avec sa raison, son origine (gagné,
+  et plus tard acheté, remboursé…), la partie (`games.id`) ou le succès.
+- **Double crédit impossible** : des index uniques l'empêchent pour une même partie ou un même
+  succès.
+
+### Quand gagne-t-on ?
+
+Uniquement à la fin d'une partie **arbitrée par le serveur**, et **jamais deux fois** pour la
+même partie (`games.id`) :
+
+- parties en ligne entre joueurs (comptes ou invités, mais seuls les comptes sont payés) ;
+- **échecs contre Stockfish en « partie arbitrée »** :
+  - nouvelle case à cocher dans le mode « Contre l'ordinateur » ;
+  - le moteur reste dans le navigateur, qui envoie aussi les coups de l'ordinateur ;
+  - le serveur valide chacun : seulement à son tour, seulement s'il est légal ;
+  - l'ordinateur ne propose ni n'accepte de nulle ;
+- **Ludo seul contre l'ordinateur en ligne** (« Seul contre l'ordinateur », 1 humain) : dés et
+  IA sur le serveur.
+
+Jamais :
+
+- une partie locale, que le serveur n'a pas arbitrée (elle reste jouable, sans gain) ;
+- une PGN envoyée après coup : aucune route ne crédite quoi que ce soit, le client ne fait que
+  lire ses soldes ;
+- une partie **trop courte**, en coups **ou** en minutes, pour aucun des joueurs : échecs
+  < 20 demi-coups ou < 2 min ; Ludo < 50 événements ou < 3 min. Les abandons express ne
+  rapportent donc rien ;
+- une partie interrompue.
+
+### Barème de départ (indicatif, à calibrer)
+
+Valeurs dans `apps/server/src/rewards/rules.ts`, publiées aussi par `GET /api/rewards/rules`.
+
+| Partie                                 | Victoire     | Défaite, nulle ou partie finie sans gagner |
+| -------------------------------------- | ------------ | ------------------------------------------ |
+| Échecs contre un humain                | 40           | 15                                         |
+| Échecs contre Stockfish (tous niveaux) | 15           | 5                                          |
+| Ludo entre humains (2 / 3 / 4 joueurs) | 50 / 60 / 70 | 20                                         |
+| Ludo seul contre l'ordinateur          | 20           | 8                                          |
+
+- Contre l'ordinateur, **toujours moins** que contre un humain.
+- Le gain **ne dépend pas du niveau** de l'IA ou de Stockfish.
+- **Anti-farm** (valeurs de départ) :
+  - au-delà de 15 parties éligibles dans la journée, gains divisés par 2 ;
+  - plafond de **600 Jetons de parties par jour** et par compte ;
+  - le joueur est prévenu (« gains réduits », « plafond du jour atteint »).
+
+### Succès
+
+27 succès (catalogue versionné dans `apps/server/src/rewards/catalog.ts`), calculés **uniquement
+côté serveur** à partir de la partie arbitrée et de l'historique éligible du compte :
+
+- **Échecs** :
+  - Premier pas, Première victoire, Les Blancs / Les Noirs l'emportent ;
+  - Mat du jour (gagner par mat), Roque utilitaire, Promotion, Résistant (nulle) ;
+  - Marathon (10 parties), Grand marathon (50), Série (3 victoires d'affilée) ;
+  - Respect de l'adversaire (5 parties contre des humains sans abandonner) ;
+  - Élève et Mentor (battre Stockfish « Très facile » / « Débutant ») : succès d'exploit, **sans
+    récompense**, car il ne doit pas y avoir de gain lié au niveau.
+- **Ludo** :
+  - Premier 6, Dernière ligne droite (entrer au couloir), Compte exact (amener un pion) ;
+  - Prise nette, Chasseur (5 prises dans une partie), Relance (lancer bonus de prise) ;
+  - Malchance maîtrisée (3ᵉ six annulé puis victoire) ;
+  - Victoire à deux / trois / quatre ;
+  - Fidèle (10 parties), Très fidèle (50), Table d'amis (gagner avec un ami à la table).
+- **Récompenses** :
+  - chaque succès se débloque **une fois** et verse, une fois, de 20 à 200 Jetons ;
+  - quelques-uns ajoutent 5 à 20 Éclats ;
+  - les récompenses de succès ne comptent pas dans le plafond quotidien : elles sont uniques par
+    nature.
+- **« Feuille de partie »** (revoir une partie jusqu'au bout) est **écarté** : cela se passe dans le
+  navigateur, le serveur ne pourrait le savoir que par une auto-déclaration, interdite.
+
+### Ce que voit le joueur
+
+- **En fin de partie** : un message, par exemple « +40 Jetons — Succès : Mat du jour », ou la
+  raison de l'absence de gain (« Partie trop courte : pas de gain ni de succès »).
+- **Sur l'accueil** : ses soldes (« 🏆 120 Jetons · 5 Éclats »).
+- **Écran « Succès »** (`/succes`) : soldes, succès par jeu (débloqués avec la date, à venir avec
+  leur récompense et une barre de progression pour les compteurs), derniers gains.
+- **Mes données** : l'export contient soldes, grand livre et succès.
+- **Suppression de compte** : les succès sont effacés ; le grand livre est conservé, comme les
+  écritures d'achat.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -926,6 +1025,15 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 92. **Revoir** : « Revoir » ; parcourir avec ◀ ▶, la glissière, la liste et les flèches du clavier ; « Copier le PGN » puis le coller dans un outil d'échecs (lichess.org/paste, par exemple) : la partie est relue à l'identique.
 93. **Revoir une partie de Ludo** : même chose ; les pions bougent case par case dans le bon ordre, les pions pris retournent à l'écurie.
 94. **Confidentialité** : un compte C qui ouvre l'adresse `/parties/<id>` d'une partie de A et B reçoit « Partie introuvable ».
+
+**Phase 3 — G6 (succès et monnaie) : comptes A et B :**
+
+95. **Partie éligible** : A et B jouent une partie d'échecs en ligne d'au moins 20 demi-coups et 2 minutes, puis B abandonne. Chez A : « +40 Jetons — Succès : Premier pas, Première victoire, … » ; chez B : « +15 Jetons — Succès : Premier pas ». L'accueil et l'écran « Succès » montrent les soldes à jour.
+96. **Partie trop courte** : nouvelle partie, abandon au 3ᵉ coup : « Partie trop courte : pas de gain ni de succès », chez les deux joueurs ; soldes inchangés.
+97. **Contre Stockfish** : Échecs → Contre l'ordinateur → cocher « Partie arbitrée par le serveur » → Commencer. L'ordinateur joue (son coup passe par le serveur). Une victoire ou une défaite assez longue rapporte 15 ou 5 Jetons, quel que soit le niveau ; une partie locale (case décochée) ne rapporte rien.
+98. **Ludo seul contre l'ordinateur** : Ludo → En ligne → « Seul contre l'ordinateur » : la partie démarre aussitôt ; à la fin, les gains « contre l'ordinateur » s'affichent.
+99. **Une seule fois** : recharger, revenir sur l'écran « Succès » : aucun gain en double ; l'export « Mes données » liste chaque mouvement du grand livre.
+100.  **Aucune conversion** : aucun écran ni aucune route ne permet d'échanger des Jetons contre des Éclats ou l'inverse.
 
 ## Critères de l'étape A
 
@@ -1066,6 +1174,19 @@ le signalent.
 | La partie apparaît chez chaque compte concerné ; visible d'eux seuls                    | test « historique… » (gagnant et perdant ; 404 pour un tiers) ; étape 94                                                                                             |
 | Pas de régression de charge                                                             | [`docs/charge-g2.md`](docs/charge-g2.md), « Relance en G5 » (p95 40,5 ms, 0 %)                                                                                       |
 | Tests                                                                                   | 225 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 78 serveur (dont 41 sur PostgreSQL réel), 35 web                                                          |
+
+## Critères de G6 (phase 3)
+
+| Critère                                                                                                                | Vérification                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gain ou succès refusé si la partie n'est pas arbitrée, déjà payée, ou sous le seuil (coups ou minutes), des deux côtés | tests « partie trop courte ou interrompue », « une partie ne paie qu'une fois », règles d'éligibilité ; vérifié dans le navigateur ; étapes 96, 99 |
+| Une PGN client, même légale, ne déclenche aucun gain                                                                   | test « aucune route ne crédite » (aucune route d'écriture) ; parties locales jamais envoyées                                                       |
+| Gain contre Stockfish et contre l'IA Ludo inférieur au gain humain, indépendant du niveau                              | tests de règles (5 niveaux, même gain) et « contre Stockfish… » sur PostgreSQL ; étapes 97–98                                                      |
+| Succès calculés côté serveur, une fois, récompense plafonnée                                                           | tests « partie entre humains… », « séries et compteurs » ; catalogue (20–200 Jetons, ≤ 20 Éclats)                                                  |
+| Anti-farm : plafond quotidien, gains dégressifs                                                                        | tests `applyDailyLimits` et « plafond quotidien » (600 Jetons)                                                                                     |
+| Aucune conversion entre Jetons et Éclats                                                                               | aucune route ni écran ; étape 100                                                                                                                  |
+| Test de charge complet (ledger compris)                                                                                | [`docs/charge-g2.md`](docs/charge-g2.md), « Relance en G6 » : 150 écritures, p95 43,6 ms, 0 %                                                      |
+| Tests                                                                                                                  | 244 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 97 serveur (dont 49 sur PostgreSQL réel), 35 web                                        |
 
 ## Licence
 

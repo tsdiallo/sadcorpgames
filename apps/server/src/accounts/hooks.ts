@@ -1,6 +1,7 @@
 import type { createFriendsRoutes } from '../friends/routes.js';
 import type { createGamesRoutes } from '../games/routes.js';
 import type { createInvitesRoutes } from '../invites/routes.js';
+import type { createRewardsRoutes } from '../rewards/routes.js';
 
 /**
  * Points d'extension de la couche comptes, remplis au démarrage par le serveur (index.ts) une
@@ -13,6 +14,8 @@ export interface AccountHooks {
   invites?: ReturnType<typeof createInvitesRoutes>;
   /** Routes /api/games (G5 : historique, reprise, revisionnage). */
   games?: ReturnType<typeof createGamesRoutes>;
+  /** Routes /api/rewards (G6 : soldes, succès). */
+  rewards?: ReturnType<typeof createRewardsRoutes>;
   /** Un compte a modifié son profil (par ex. la visibilité de son statut). */
   onUserUpdated?: (userId: string) => void;
 }

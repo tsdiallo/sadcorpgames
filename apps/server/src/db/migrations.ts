@@ -14,6 +14,7 @@
  * 004 : amis, blocages, journal anti-spam des demandes (G3).
  * 005 : invitations à une salle privée (G4).
  * 006 : instantanés de partie pour la reprise et le revisionnage (G5).
+ * 007 : soldes, grand livre, gains par partie et succès (G6).
  */
 export interface Migration {
   id: string;
@@ -241,6 +242,64 @@ alter table games add column snapshot jsonb;
 alter table games add column updated_at timestamptz not null default now();
 create index games_playing_idx on games (updated_at) where status = 'playing';
 create index games_started_idx on games (started_at desc);
+`,
+  },
+  {
+    id: '007_rewards',
+    sql: `
+-- Deux soldes distincts (G6) : Jetons (gagnés en jouant) et Éclats (surtout achetés en G8, un peu
+-- gagnés). Aucune conversion entre eux. Version optimiste pour les mises à jour concurrentes.
+create table balances (
+  user_id text primary key references "user" ("id") on delete restrict,
+  jetons integer not null default 0 check (jetons >= 0),
+  eclats integer not null default 0 check (eclats >= 0),
+  version integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+-- Grand livre : chaque mouvement, signé, avec sa raison et son origine (append-only). Les index
+-- uniques rendent tout crédit idempotent : une partie ne paie qu'une fois, un succès aussi.
+create table ledger (
+  id bigserial primary key,
+  user_id text not null references "user" ("id") on delete restrict,
+  currency text not null check (currency in ('jetons', 'eclats')),
+  amount integer not null,
+  reason text not null,
+  origin text not null check (origin in ('earned', 'purchased', 'refund', 'adjustment')),
+  game_id uuid references games (id) on delete restrict,
+  achievement_id text,
+  purchase_id bigint references purchases (id) on delete restrict,
+  created_at timestamptz not null default now()
+);
+create unique index ledger_game_once on ledger (user_id, game_id, reason, currency)
+  where game_id is not null and achievement_id is null;
+create unique index ledger_achievement_once on ledger (user_id, achievement_id, currency)
+  where achievement_id is not null;
+create index ledger_user_idx on ledger (user_id, created_at desc);
+
+-- Traitement d'une partie pour un compte (une seule fois) : éligibilité, résultat, gain.
+create table game_rewards (
+  user_id text not null references "user" ("id") on delete cascade,
+  game_id uuid not null references games (id) on delete cascade,
+  kind text not null check (kind in ('chess', 'ludo')),
+  eligible boolean not null,
+  outcome text not null,
+  vs_ai boolean not null default false,
+  jetons integer not null default 0,
+  note text,
+  created_at timestamptz not null default now(),
+  primary key (user_id, game_id)
+);
+create index game_rewards_user_idx on game_rewards (user_id, created_at desc);
+
+-- Succès débloqués (le catalogue est versionné dans le code : achievements/catalog.ts).
+create table user_achievements (
+  user_id text not null references "user" ("id") on delete cascade,
+  achievement_id text not null,
+  game_id uuid references games (id) on delete set null,
+  unlocked_at timestamptz not null default now(),
+  primary key (user_id, achievement_id)
+);
 `,
   },
 ];

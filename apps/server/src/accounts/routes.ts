@@ -26,6 +26,7 @@ import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
  * - /api/friends…                      amis (G3), voir friends/routes.ts ;
  * - /api/invites…                      invitations entre amis (G4), voir invites/routes.ts ;
  * - /api/games…                        historique, reprise, revisionnage (G5), games/routes.ts ;
+ * - /api/rewards…                      soldes et succès (G6), rewards/routes.ts ;
  * - GET  /api/dev/mailbox?to=…         boîte de réception de développement (MAIL_TRANSPORT=dev).
  */
 export interface AccountRoutesDeps {
@@ -102,7 +103,14 @@ export function createAccountRoutes({
     const friendsPath = path === '/api/friends' || path.startsWith('/api/friends/');
     const invitesPath = path === '/api/invites' || path.startsWith('/api/invites/');
     const gamesPath = path === '/api/games' || path.startsWith('/api/games/');
-    if (!path.startsWith('/api/account/') && !friendsPath && !invitesPath && !gamesPath) {
+    const rewardsPath = path === '/api/rewards' || path.startsWith('/api/rewards/');
+    if (
+      !path.startsWith('/api/account/') &&
+      !friendsPath &&
+      !invitesPath &&
+      !gamesPath &&
+      !rewardsPath
+    ) {
       return false;
     }
 
@@ -113,7 +121,7 @@ export function createAccountRoutes({
     }
     const userId = session.user.id;
 
-    if (friendsPath || invitesPath || gamesPath) {
+    if (friendsPath || invitesPath || gamesPath || rewardsPath) {
       if (
         req.method !== 'GET' &&
         !isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)
@@ -121,7 +129,13 @@ export function createAccountRoutes({
         sendJson(res, 403, { error: 'forbidden-origin', message: 'Origine refusée.' });
         return true;
       }
-      const handler = friendsPath ? hooks.friends : invitesPath ? hooks.invites : hooks.games;
+      const handler = friendsPath
+        ? hooks.friends
+        : invitesPath
+          ? hooks.invites
+          : gamesPath
+            ? hooks.games
+            : hooks.rewards;
       if (handler && (await handler(req, res, url, userId, () => readJson(req), sendJson)))
         return true;
       return (notFound(res), true);
@@ -286,6 +300,22 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
         [userId],
       )
     ).rows,
+    balances: (await pool.query('SELECT jetons, eclats FROM balances WHERE user_id = $1', [userId]))
+      .rows[0] ?? { jetons: 0, eclats: 0 },
+    ledger: (
+      await pool.query(
+        `SELECT currency, amount, reason, origin, game_id AS "gameId", achievement_id AS "achievementId",
+                created_at AS "at" FROM ledger WHERE user_id = $1 ORDER BY id`,
+        [userId],
+      )
+    ).rows,
+    achievements: (
+      await pool.query(
+        `SELECT achievement_id AS id, unlocked_at AS "unlockedAt" FROM user_achievements
+          WHERE user_id = $1 ORDER BY unlocked_at`,
+        [userId],
+      )
+    ).rows,
     blockedPlayers: (
       await pool.query(
         `SELECT u."displayUsername" AS pseudo, b.created_at AS since FROM user_blocks b
@@ -295,7 +325,6 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
     ).rows,
     games: [],
     inventory: [],
-    balances: null,
   };
 }
 
@@ -334,6 +363,9 @@ export async function anonymizeAccount(pool: Pool, userId: string): Promise<void
     await client.query('DELETE FROM friend_request_log WHERE sender_id = $1 OR receiver_id = $1', [
       userId,
     ]);
+    // Succès : effacés. Le grand livre et le solde sont conservés (écritures append-only, et
+    // écritures d'achat légalement requises en G8).
+    await client.query('DELETE FROM user_achievements WHERE user_id = $1', [userId]);
     await client.query('DELETE FROM room_invites WHERE inviter_id = $1 OR invitee_id = $1', [
       userId,
     ]);

@@ -3,6 +3,7 @@ import {
   defaultHotseatPlayers,
   type ChessGameState,
   type Color,
+  type AiLevelId,
   type PlayerInfo,
 } from '@jeux/chess-core';
 import { clearChessGame, loadChessGame } from '../persist/chess-save';
@@ -15,7 +16,8 @@ import { COLOR_NAME } from './notation';
 
 /** Actions du mode en ligne, fournies par l'écran /chess. */
 export interface OnlineSetup {
-  create(hostColor: 'w' | 'b' | 'random'): void;
+  /** `aiLevel` (G6) : partie arbitrée par le serveur contre Stockfish. */
+  create(hostColor: 'w' | 'b' | 'random', aiLevel?: AiLevelId): void;
   join(code: string): void;
 }
 
@@ -47,6 +49,9 @@ export function setupScreen(
     radio('color', c, settings.humanColor === c),
   );
   const levelInputs = AI_LEVELS.map((l) => radio('level', l.id, settings.aiLevel === l.id));
+  // G6 : partie arbitrée (le serveur valide chaque coup) : seule une telle partie rapporte des
+  // Jetons et des succès. Le moteur reste dans ce navigateur.
+  const ranked = h('input', { type: 'checkbox' });
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
 
@@ -109,6 +114,21 @@ export function setupScreen(
       'fieldset',
       {},
       h('legend', {}, 'Niveau de l’ordinateur'),
+      h(
+        'label',
+        { class: 'check' },
+        ranked,
+        h(
+          'span',
+          {},
+          h('strong', {}, 'Partie arbitrée par le serveur'),
+          h(
+            'span',
+            { class: 'muted' },
+            ' — rapporte des Jetons et des succès (compte et serveur de jeu requis ; le gain ne dépend pas du niveau).',
+          ),
+        ),
+      ),
       ...AI_LEVELS.map((l, i) =>
         h(
           'label',
@@ -174,7 +194,7 @@ export function setupScreen(
   );
 
   const start = async (): Promise<void> => {
-    if (saved) {
+    if (saved && !(read().mode === 'ai' && ranked.checked)) {
       const ok = await confirmDialog({
         title: 'Nouvelle partie ?',
         message: 'La partie sauvegardée sur cet appareil sera effacée.',
@@ -183,8 +203,12 @@ export function setupScreen(
       });
       if (!ok) return;
     }
-    clearChessGame();
     const s = read();
+    if (s.mode === 'ai' && ranked.checked) {
+      online.create(s.humanColor, s.aiLevel);
+      return;
+    }
+    clearChessGame();
     if (s.mode === 'local-hotseat') {
       onStart(createGame({ id: newId(), mode: 'local-hotseat', players: defaultHotseatPlayers() }));
       return;

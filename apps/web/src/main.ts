@@ -47,6 +47,11 @@ const router = new Router(
       load: () => import('./account/replay-screen').then((m) => m.replayScreen),
     },
     {
+      path: '/succes',
+      title: 'Succès — Salle de jeux 3D',
+      load: () => import('./account/achievements-screen').then((m) => m.achievementsScreen),
+    },
+    {
       path: '/amis',
       title: 'Amis — Salle de jeux 3D',
       load: () => import('./account/friends-screen').then((m) => m.friendsScreen),
@@ -78,6 +83,8 @@ void router.start();
 void import('./net/presence').then((m) => m.presence.sync());
 // Invitations à jouer (G4) : carte affichée sur n'importe quel écran quand un ami invite.
 void import('./net/invitations').then((m) => m.initInvitationCards());
+// Gains et succès de fin de partie (G6).
+void import('./net/rewards-toast').then((m) => m.initRewardsToasts());
 
 // PWA (bonus) : le service worker n'est enregistré qu'en production (pas de cache en développement).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

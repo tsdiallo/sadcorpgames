@@ -198,3 +198,46 @@ describe('adresse du client derrière le proxy TLS', () => {
     expect(clientIp(req(), true)).toBe('172.18.0.5');
   });
 });
+
+describe('parties arbitrées contre l’ordinateur (G6)', () => {
+  it('échecs contre Stockfish : un humain suffit ; ai_move seulement au tour de l’IA, et seulement légal', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({
+      type: 'create_room',
+      game: 'chess',
+      options: { hostColor: 'w', ai: { level: 'beginner' } },
+    });
+    expect(a.socket.last('game_started')).toBeDefined();
+    expect(a.socket.last('room_state')?.aiOpponent).toEqual({ seat: 'b', level: 'beginner' });
+    a.send({ type: 'ai_move', from: 'e7', to: 'e5' }); // pas au tour de l'IA
+    expect(a.socket.last('invalid_action')?.reason).toBe('not-your-turn');
+    a.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    a.send({ type: 'chess_move', from: 'e7', to: 'e5' }); // l'humain ne joue pas pour l'IA
+    expect(a.socket.last('invalid_action')?.reason).toBe('not-your-turn');
+    a.send({ type: 'ai_move', from: 'e7', to: 'e4' }); // illégal
+    expect(a.socket.last('invalid_action')?.reason).toBe('illegal-move');
+    a.send({ type: 'ai_move', from: 'e7', to: 'e5' });
+    expect((a.socket.last('game_state')?.state as ChessGameState).moves).toHaveLength(2);
+    a.send({ type: 'offer_draw' });
+    expect(a.socket.last('invalid_action')?.reason).toBe('not-allowed');
+    a.send({ type: 'resign' });
+    expect(h.records[0]).toMatchObject({
+      status: 'resigned',
+      players: [
+        { seat: 'w', kind: 'human', userId: 'u-alice' },
+        { seat: 'b', kind: 'ai', userId: null },
+      ],
+      meta: { vsAi: true, aiLevel: 'beginner' },
+    });
+  });
+
+  it('Ludo seul contre l’IA du serveur : la partie commence dès l’arrivée du joueur', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'ludo', options: { playerCount: 4, humans: 1 } });
+    expect(a.socket.last('game_started')).toBeDefined();
+    const seats = a.socket.last('room_state')?.seats ?? [];
+    expect(seats.filter((x) => x.kind === 'ai')).toHaveLength(3);
+  });
+});

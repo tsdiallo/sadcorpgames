@@ -1,0 +1,155 @@
+import type { ScreenFactory } from '../router';
+import { h, replace } from '../ui/dom';
+import { accountApi } from './api';
+
+/**
+ * « Succès » (/succes), phase 3 G6 : soldes (Jetons, Éclats — noms de travail), succès par jeu
+ * avec progression, derniers gains. Tout est calculé par le serveur à partir de parties qu'il a
+ * arbitrées : rien ici ne peut créditer quoi que ce soit. Aucune conversion entre les soldes.
+ */
+interface Overview {
+  balance: { jetons: number; eclats: number };
+  achievements: {
+    id: string;
+    game: 'chess' | 'ludo';
+    title: string;
+    description: string;
+    reward: { jetons: number; eclats: number };
+    unlockedAt: string | null;
+    target?: number;
+    progress?: number;
+  }[];
+  recent: {
+    currency: 'jetons' | 'eclats';
+    amount: number;
+    reason: string;
+    achievement: string | null;
+    at: string;
+  }[];
+}
+
+const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
+
+export const achievementsScreen: ScreenFactory = (root) => {
+  let disposed = false;
+  const header = h(
+    'header',
+    { class: 'page-header' },
+    h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
+    h('h1', {}, 'Succès'),
+  );
+  replace(root, h('div', { class: 'page' }, header, h('p', { class: 'muted' }, 'Chargement…')));
+
+  void (async () => {
+    const user = await accountApi.me();
+    const res = user ? await fetch('/api/rewards', { credentials: 'same-origin' }) : null;
+    if (disposed) return;
+    if (!user || !res?.ok) {
+      replace(
+        root,
+        h(
+          'div',
+          { class: 'page' },
+          header,
+          h(
+            'p',
+            { class: 'panel-box' },
+            'Les succès et les Jetons demandent un compte, et ne s’obtiennent qu’en parties arbitrées par le serveur (en ligne, ou « partie arbitrée » contre l’ordinateur).',
+          ),
+          h('a', { class: 'btn btn-primary', href: '/compte', 'data-link': true }, 'Se connecter'),
+        ),
+      );
+      return;
+    }
+    const data = (await res.json()) as Overview;
+    const section = (game: 'chess' | 'ludo', title: string): HTMLElement => {
+      const list = data.achievements.filter((a) => a.game === game);
+      const done = list.filter((a) => a.unlockedAt).length;
+      return h(
+        'section',
+        { class: 'panel-box', 'aria-label': title },
+        h('h2', {}, `${title} — ${done} / ${list.length}`),
+        h(
+          'ul',
+          { class: 'achievement-grid' },
+          ...list.map((a) =>
+            h(
+              'li',
+              { class: `achievement ${a.unlockedAt ? 'is-unlocked' : 'is-locked'}` },
+              h('h3', {}, `${a.unlockedAt ? '🏆' : '🔒'} ${a.title}`),
+              h('p', { class: 'muted' }, a.description),
+              a.target !== undefined && !a.unlockedAt
+                ? h('progress', {
+                    class: 'achievement-progress',
+                    max: a.target,
+                    value: a.progress ?? 0,
+                    'aria-label': `Progression : ${a.progress ?? 0} sur ${a.target}`,
+                  })
+                : null,
+              h(
+                'p',
+                {},
+                a.unlockedAt
+                  ? `Débloqué le ${dateFormat.format(new Date(a.unlockedAt))}`
+                  : a.reward.jetons || a.reward.eclats
+                    ? `Récompense : ${a.reward.jetons} Jetons${a.reward.eclats ? ` + ${a.reward.eclats} Éclats` : ''}`
+                    : 'Succès d’exploit (sans récompense)',
+              ),
+            ),
+          ),
+        ),
+      );
+    };
+    replace(
+      root,
+      h(
+        'div',
+        { class: 'page account' },
+        header,
+        h(
+          'div',
+          { class: 'balances', 'aria-label': 'Soldes' },
+          h('span', { class: 'balance' }, `${data.balance.jetons} Jetons`),
+          h('span', { class: 'balance' }, `${data.balance.eclats} Éclats`),
+        ),
+        h(
+          'p',
+          { class: 'muted' },
+          'Les Jetons se gagnent en jouant des parties arbitrées par le serveur, assez longues ; les Éclats, rares ici, viennent de quelques succès. Les deux soldes sont distincts et ne se convertissent pas. Ils ne servent qu’aux cosmétiques et n’ont aucun effet sur le jeu.',
+        ),
+        section('chess', 'Échecs'),
+        section('ludo', 'Ludo'),
+        h(
+          'section',
+          { class: 'panel-box', 'aria-labelledby': 'recent-title' },
+          h('h2', { id: 'recent-title' }, 'Derniers gains'),
+          h(
+            'ul',
+            { class: 'plain-list' },
+            ...(data.recent.length
+              ? data.recent.map((l) =>
+                  h(
+                    'li',
+                    {},
+                    h(
+                      'strong',
+                      {},
+                      `+${l.amount} ${l.currency === 'jetons' ? 'Jetons' : 'Éclats'}`,
+                    ),
+                    ` — ${l.reason === 'game' ? 'partie' : `succès « ${l.achievement ?? '?'} »`} · ${dateFormat.format(new Date(l.at))}`,
+                  ),
+                )
+              : [h('li', { class: 'muted' }, 'Aucun gain pour le moment.')]),
+          ),
+        ),
+      ),
+    );
+  })();
+
+  return {
+    unmount: () => {
+      disposed = true;
+      replace(root);
+    },
+  };
+};

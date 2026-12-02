@@ -55,6 +55,29 @@ export const hubScreen: ScreenFactory = (root) => {
     '📜 Mes parties',
   );
   const onlineResume = h('div', { class: 'resume-list' });
+  // Soldes (G6) : deux monnaies distinctes, jamais converties ; noms de travail.
+  const walletLink = h('a', {
+    class: 'btn wallet',
+    href: '/succes',
+    'data-link': true,
+    hidden: true,
+  });
+  const refreshWallet = (): void => {
+    void fetch('/api/rewards', { credentials: 'same-origin' })
+      .then((r) =>
+        r.ok ? (r.json() as Promise<{ balance: { jetons: number; eclats: number } }>) : null,
+      )
+      .then((data) => {
+        if (!data) return;
+        walletLink.hidden = false;
+        walletLink.textContent = `🏆 ${data.balance.jetons} Jetons · ${data.balance.eclats} Éclats`;
+        walletLink.setAttribute(
+          'aria-label',
+          `Succès et soldes : ${data.balance.jetons} Jetons, ${data.balance.eclats} Éclats`,
+        );
+      })
+      .catch(() => {});
+  };
   const refreshActive = (): void => {
     void fetch('/api/games/active', { credentials: 'same-origin' })
       .then((r) =>
@@ -131,6 +154,7 @@ export const hubScreen: ScreenFactory = (root) => {
   const offPresence = presence.on((m) => {
     if (m.type === 'friends_changed') refreshFriends();
     if (m.type === 'invitation' || m.type === 'invitations_changed') refreshInvites();
+    if (m.type === 'rewards') refreshWallet();
   });
   void fetch('/api/auth/get-session', { credentials: 'same-origin' })
     .then((r) =>
@@ -145,6 +169,7 @@ export const hubScreen: ScreenFactory = (root) => {
         refreshFriends();
         refreshInvites();
         refreshActive();
+        refreshWallet();
       }
       void presence.sync(Boolean(pseudo));
       accountLink.setAttribute(
@@ -199,6 +224,7 @@ export const hubScreen: ScreenFactory = (root) => {
           accountLink,
           friendsLink,
           gamesLink,
+          walletLink,
           soundButton,
           themeButton,
         ),

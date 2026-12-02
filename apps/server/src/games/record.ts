@@ -26,6 +26,8 @@ export interface GameRecord {
   players: { seat: string; kind: 'human' | 'guest' | 'ai'; userId: string | null }[];
   /** Instantané final (absent dans certains tests). */
   snapshot?: RoomSnapshot;
+  /** Contexte gardé avec le résultat : adversaire IA (niveau), nombre de joueurs… (G6). */
+  meta?: Record<string, unknown>;
 }
 
 export interface GameStart {
@@ -70,7 +72,14 @@ export function finishedOnly(fn: (record: GameRecord) => void): GameStore {
 
 const PROGRESS_THROTTLE_MS = 1000;
 
-export function createGameStore(pool: Pool): GameStore {
+/**
+ * `onFinished` (G6) : appelé APRÈS l'écriture de la fin de partie, dans la même file d'écriture
+ * de cette partie (calcul des gains et des succès).
+ */
+export function createGameStore(
+  pool: Pool,
+  onFinished?: (record: GameRecord) => Promise<void>,
+): GameStore {
   const pending = new Map<string, RoomSnapshot>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   const log = (err: unknown): void => {
@@ -113,7 +122,10 @@ export function createGameStore(pool: Pool): GameStore {
     },
     finished(record) {
       pending.delete(record.id);
-      void enqueue(record.id, () => saveGame(pool, record));
+      void enqueue(record.id, async () => {
+        await saveGame(pool, record);
+        await onFinished?.(record);
+      });
     },
     async flush() {
       if (timer) clearTimeout(timer);
@@ -164,7 +176,12 @@ export async function saveGame(pool: Pool, record: GameRecord): Promise<void> {
         record.kind,
         record.roomCode,
         record.status,
-        JSON.stringify({ winner: record.winner, ranking: record.ranking, plies: record.plies }),
+        JSON.stringify({
+          winner: record.winner,
+          ranking: record.ranking,
+          plies: record.plies,
+          ...(record.meta ?? {}),
+        }),
         record.startedAt,
         record.endedAt,
         record.snapshot ? JSON.stringify(record.snapshot) : null,

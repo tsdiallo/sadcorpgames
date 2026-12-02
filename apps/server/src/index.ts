@@ -9,6 +9,8 @@ import { ConfigError, clientIp, isOriginAllowed, loadAuthConfig, loadConfig } fr
 import { createGameStore } from './games/record.js';
 import { restoreActiveGames } from './games/restore.js';
 import { createGamesRoutes } from './games/routes.js';
+import { createRewardsRoutes } from './rewards/routes.js';
+import { RewardsService } from './rewards/service.js';
 import { PresenceHub } from './friends/presence.js';
 import { createFriendsRoutes } from './friends/routes.js';
 import { FriendsService } from './friends/service.js';
@@ -51,7 +53,11 @@ const accounts = await startAccounts(
   console.error(`[db] démarrage impossible : ${(err as Error).message}`);
   process.exit(1);
 });
-const gameStore = createGameStore(accounts.pool);
+// Gains et succès (G6) : calculés à la fin de chaque partie arbitrée, puis notifiés au joueur.
+const rewards = new RewardsService(accounts.pool, (userId, message) =>
+  presence.notify(userId, message),
+);
+const gameStore = createGameStore(accounts.pool, (record) => rewards.processGame(record));
 // Amis et présence (G3) : la présence lit dans le registre si un compte est en partie.
 const friendsService = new FriendsService(accounts.pool);
 const presence: PresenceHub = new PresenceHub(accounts.pool, friendsService, (userId) =>
@@ -69,6 +75,7 @@ hooks.onUserUpdated = (userId) => presence.changed([userId]);
 const invites = new InvitesService(accounts.pool, registry, presence, friendsService);
 hooks.invites = createInvitesRoutes(invites);
 hooks.games = createGamesRoutes(accounts.pool, registry);
+hooks.rewards = createRewardsRoutes(rewards);
 // Reprise (G5) : les parties en cours persistées sont recréées ; leurs joueurs y reviennent.
 const restored = await restoreActiveGames(accounts.pool, registry);
 if (restored.restored || restored.closed) {

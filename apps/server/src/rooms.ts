@@ -8,8 +8,10 @@ import {
   type InvalidReason,
   type Seat,
   type SeatInfo,
+  type AiLevel,
   type ServerMessage,
 } from '@jeux/protocol';
+
 import type { GameRecord, GameStore, RoomSnapshot } from './games/record.js';
 
 /**
@@ -103,6 +105,14 @@ export abstract class Room {
   /** Tous les événements depuis le début (Ludo), pour le revisionnage. */
   protected fullEvents(): unknown[] | undefined {
     return undefined;
+  }
+  /** Champs supplémentaires de room_state (échecs contre Stockfish : siège et niveau). */
+  protected roomExtras(): { aiOpponent?: { seat: Seat; level: AiLevel } } {
+    return {};
+  }
+  /** Informations de partie gardées avec le résultat (adversaire IA, nombre de joueurs). */
+  protected resultMeta(): Record<string, unknown> {
+    return {};
   }
   /** Résultat à enregistrer quand la partie est finie. */
   protected abstract result(): {
@@ -312,6 +322,7 @@ export abstract class Room {
       endedAt: new Date(),
       players: this.playersRecord(),
       snapshot: this.snapshot(),
+      meta: this.resultMeta(),
     });
   }
 
@@ -452,6 +463,7 @@ export abstract class Room {
         seats,
         started: this.started,
         waitingFor,
+        ...this.roomExtras(),
       });
     }
   }

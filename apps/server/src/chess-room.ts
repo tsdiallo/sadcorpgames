@@ -6,6 +6,7 @@ import {
   offerDraw,
   resign,
   restoreGame,
+  type AiLevelId,
   type ChessGameState,
   type Color,
   type Square,
@@ -24,6 +25,8 @@ import { Room, type GameMessage, type Member } from './rooms.js';
 export class ChessRoom extends Room {
   private readonly seats: [Color, Color];
   private match: ChessGameState | null = null;
+  /** G6 : partie arbitrée contre Stockfish (siège et niveau de l'ordinateur). */
+  private readonly ai: { color: Color; level: AiLevelId } | null;
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'chess');
@@ -31,10 +34,24 @@ export class ChessRoom extends Room {
     const host: Color =
       options.hostColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : options.hostColor;
     this.seats = [host, host === 'w' ? 'b' : 'w'];
+    this.ai = options.ai ? { color: this.seats[1], level: options.ai.level } : null;
   }
 
   protected humanSeats(): Seat[] {
-    return this.seats;
+    // Contre Stockfish : un seul humain, la partie commence dès son arrivée.
+    return this.ai ? [this.seats[0]] : this.seats;
+  }
+
+  protected override aiSeats(): Seat[] {
+    return this.ai ? [this.ai.color] : [];
+  }
+
+  protected override roomExtras() {
+    return this.ai ? { aiOpponent: { seat: this.ai.color, level: this.ai.level } } : {};
+  }
+
+  protected override resultMeta(): Record<string, unknown> {
+    return this.ai ? { vsAi: true, aiLevel: this.ai.level } : {};
   }
 
   protected seatName(seat: Seat): string {
@@ -42,12 +59,14 @@ export class ChessRoom extends Room {
   }
 
   protected start(): void {
+    const name = (c: Color): string =>
+      this.ai?.color === c ? 'Ordinateur' : c === 'w' ? 'Blancs' : 'Noirs';
     this.match = createGame({
       id: this.code,
       mode: 'online',
       players: [
-        { color: 'w', type: 'remote', displayName: 'Blancs' },
-        { color: 'b', type: 'remote', displayName: 'Noirs' },
+        { color: 'w', type: 'remote', displayName: name('w') },
+        { color: 'b', type: 'remote', displayName: name('b') },
       ],
     });
   }
@@ -65,7 +84,9 @@ export class ChessRoom extends Room {
   }
 
   protected snapshotOptions(): unknown {
-    return { hostColor: this.seats[0] };
+    return this.ai
+      ? { hostColor: this.seats[0], ai: { level: this.ai.level } }
+      : { hostColor: this.seats[0] };
   }
 
   protected restoreState(snapshot: RoomSnapshot): boolean {
@@ -95,6 +116,27 @@ export class ChessRoom extends Room {
     const color = member.seat as Color;
 
     switch (message.type) {
+      case 'ai_move': {
+        // Coup de Stockfish (calculé dans le navigateur de l'humain) : seulement à son tour, et
+        // seulement s'il est légal. Le serveur arbitre, il ne fait pas confiance au client.
+        if (!this.ai)
+          return this.reject(member, 'not-allowed', 'Pas d’ordinateur dans cette partie.');
+        if (game.turn !== this.ai.color)
+          return this.reject(member, 'not-your-turn', 'Ce n’est pas au tour de l’ordinateur.');
+        const res = applyMove(
+          game,
+          message.promotion
+            ? {
+                from: message.from as Square,
+                to: message.to as Square,
+                promotion: message.promotion,
+              }
+            : { from: message.from as Square, to: message.to as Square },
+        );
+        if (!res.ok) return this.reject(member, 'illegal-move', 'Coup de l’ordinateur illégal.');
+        this.update(res.value.state);
+        return;
+      }
       case 'chess_move': {
         if (game.turn !== color)
           return this.reject(member, 'not-your-turn', 'Ce n’est pas ton tour.');
@@ -113,6 +155,13 @@ export class ChessRoom extends Room {
         this.update(resign(game, color));
         return;
       case 'offer_draw':
+        if (this.ai) {
+          return this.reject(
+            member,
+            'not-allowed',
+            'L’ordinateur ne propose ni n’accepte de nulle.',
+          );
+        }
         if (game.drawOfferBy !== null)
           return this.reject(member, 'not-allowed', 'Une proposition est déjà en cours.');
         this.update(offerDraw(game, color));

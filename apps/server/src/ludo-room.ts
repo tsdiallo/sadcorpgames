@@ -88,6 +88,11 @@ export class LudoRoom extends Room {
     return this.rawOptions;
   }
 
+  protected override resultMeta(): Record<string, unknown> {
+    // Seul contre l'IA (un seul humain) : gains « contre l'ordinateur » (G6).
+    return { playerCount: this.colors.length, vsAi: this.humanColors.length === 1 };
+  }
+
   protected override fullEvents(): unknown[] {
     return this.allEvents;
   }

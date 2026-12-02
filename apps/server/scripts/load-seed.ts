@@ -10,7 +10,7 @@
 // Les comptes s'appellent charge_001… (e-mails @charge.test, domaine réservé aux tests) ; chacun
 // est ami avec 20 autres (G3, diffusion des statuts).
 // Les cookies de session sont écrits dans .loadtest/sessions.json (ignoré par git).
-// --cleanup supprime ces comptes et les parties qu'ils ont jouées.
+// --cleanup supprime ces comptes de test, leurs parties, gains et soldes.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,10 @@ if (args[0] === '--cleanup') {
     `SELECT id FROM "user" WHERE email LIKE '%@charge.test'`,
   );
   const ids = users.rows.map((r) => r.id);
+  // Comptes de TEST uniquement (@charge.test) : leurs écritures au grand livre et leurs soldes
+  // sont retirés d'abord (le grand livre interdit, à juste titre, de supprimer un vrai compte).
+  await pool.query('DELETE FROM ledger WHERE user_id = ANY($1)', [ids]);
+  await pool.query('DELETE FROM balances WHERE user_id = ANY($1)', [ids]);
   await pool.query(
     `DELETE FROM games WHERE id IN (SELECT game_id FROM game_players WHERE user_id = ANY($1))`,
     [ids],

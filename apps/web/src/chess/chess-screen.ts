@@ -8,6 +8,7 @@ import {
   type Color,
   type PromotionPiece,
   type Square,
+  type AiLevelId,
 } from '@jeux/chess-core';
 import { announce, prefersReducedMotion } from '../a11y/live';
 import { clearChessGame, loadChessGame, saveChessGame } from '../persist/chess-save';
@@ -60,7 +61,7 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   const startSetup = (): void =>
     show(() =>
       setupScreen(root, startGame, {
-        create: (hostColor) => void createRoom(hostColor),
+        create: (hostColor, aiLevel) => void createRoom(hostColor, aiLevel),
         join: (code) => ctx.navigate(`/chess/room/${code}`),
       }),
     );
@@ -80,7 +81,15 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
       const color = s.mySeat;
       if (started || !game || (color !== 'w' && color !== 'b')) return;
       started = true;
-      startGame(game, { session: s, color, onLeave: leaveRoom });
+      const ai = s.room?.aiOpponent;
+      startGame(game, {
+        session: s,
+        color,
+        onLeave: leaveRoom,
+        ...(ai && (ai.seat === 'w' || ai.seat === 'b')
+          ? { aiOpponent: { seat: ai.seat, level: ai.level } }
+          : {}),
+      });
     };
     if (s.room?.started && s.state) startOnline();
     else {
@@ -93,14 +102,19 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
       );
     }
   };
-  const createRoom = async (hostColor: 'w' | 'b' | 'random'): Promise<void> => {
-    show(() => loadingScreen(root, 'Création de la salle…'));
+  const createRoom = async (
+    hostColor: 'w' | 'b' | 'random',
+    aiLevel?: AiLevelId,
+  ): Promise<void> => {
+    show(() =>
+      loadingScreen(root, aiLevel ? 'Préparation de la partie arbitrée…' : 'Création de la salle…'),
+    );
     try {
       enterRoom(
         await OnlineSession.create('chess', {
           type: 'create_room',
           game: 'chess',
-          options: { hostColor },
+          options: aiLevel ? { hostColor, ai: { level: aiLevel } } : { hostColor },
         }),
       );
     } catch (err) {
@@ -159,6 +173,8 @@ interface OnlineContext {
   session: OnlineSession;
   color: Color;
   onLeave(): void;
+  /** G6 : partie arbitrée contre Stockfish ; ce navigateur fait jouer l'ordinateur. */
+  aiOpponent?: { seat: Color; level: AiLevelId };
 }
 
 function loadingScreen(root: HTMLElement, text: string): Screen {
@@ -361,6 +377,39 @@ function gameScreen(
   let requestId = 0;
 
   const isThinking = (): boolean => store.getState().game.engine?.status === 'thinking';
+
+  // --- Partie arbitrée contre Stockfish (G6) : le moteur tourne ici, le serveur valide.
+  const onlineAi = online?.aiOpponent ?? null;
+  let onlineEngine: AiPlayer | null = null;
+  let onlineAiAsked = -1;
+  const maybeOnlineAiMove = (): void => {
+    const game = store.getState().game;
+    if (!online || !onlineAi || !onlineEngine || disposed) return;
+    if (game.status !== 'playing' || game.turn !== onlineAi.seat) return;
+    if (onlineAiAsked === game.moves.length) return; // une seule demande par position
+    onlineAiAsked = game.moves.length;
+    onlineEngine.chooseMove(game).then(
+      (move) => {
+        if (disposed || store.getState().game.moves.length !== onlineAiAsked) return;
+        online.session.send({ type: 'ai_move', ...move });
+      },
+      (err: unknown) => {
+        if (disposed || (err instanceof EngineError && err.code === 'disposed')) return;
+        onlineAiAsked = -1;
+        toast('Le moteur ne répond pas. Tu peux abandonner la partie ou recharger la page.', 6000);
+      },
+    );
+  };
+  if (onlineAi) {
+    AiPlayer.create(levelById(onlineAi.level)).then(
+      (p) => {
+        if (disposed) return p.dispose();
+        onlineEngine = p;
+        maybeOnlineAiMove();
+      },
+      () => toast('Le moteur Stockfish n’a pas pu se charger dans ce navigateur.', 6000),
+    );
+  }
   /** L'humain peut-il agir sur le plateau maintenant ? */
   const humanCanPlay = (game: ChessGameState): boolean =>
     online
@@ -439,7 +488,10 @@ function gameScreen(
 
   const turnText = (game: ChessGameState): string => {
     if (game.status !== 'playing') return 'Partie terminée';
-    if (online) return game.turn === online.color ? 'À toi de jouer' : 'Au tour de ton adversaire';
+    if (online) {
+      if (game.turn === online.color) return 'À toi de jouer';
+      return online.aiOpponent ? 'L’ordinateur réfléchit…' : 'Au tour de ton adversaire';
+    }
     if (!ai) return `Trait aux ${COLOR_NAME[game.turn]}`;
     if (!engineReady) return 'Chargement de l’adversaire…';
     if (game.turn === ai) return 'L’adversaire réfléchit…';
@@ -549,6 +601,7 @@ function gameScreen(
     if (e.kind === 'state') {
       const game = restoreGame(e.state);
       if (game) store.dispatch({ type: 'load', game });
+      if (onlineAi) queueMicrotask(maybeOnlineAiMove);
     } else if (e.kind === 'message' && e.message.type === 'game_over') {
       announce(e.message.summary);
     }
@@ -846,6 +899,7 @@ function gameScreen(
       requestId++;
       // Arrête le Worker : plus aucun message UCI après la destruction.
       player?.dispose();
+      onlineEngine?.dispose();
       player = null;
       unsubscribe();
       offSession?.();

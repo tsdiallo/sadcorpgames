@@ -1,4 +1,4 @@
-# Rapport de test de charge — phase 3 (G2, relancé en G3 et G5)
+# Rapport de test de charge — phase 3 (G2, relancé en G3, G5 et G6)
 
 Mesures réelles du 2 décembre 2026, refaites à l'identique avec les commandes ci-dessous. Aucun
 chiffre de ce rapport n'est estimé : tout vient de `apps/server/scripts/load-test.mjs`.
@@ -144,6 +144,27 @@ au plus une fois par seconde et par partie) et à la fin. Même scénario que ci
 L'écriture des positions en cours de partie ne dégrade pas la latence des coups : elle reste au
 niveau de G2 et G3, et l'écriture a lieu hors du chemin du coup.
 
+## Relance en G6 : avec les écritures au grand livre
+
+C'est le scénario complet demandé par le cahier des charges : 100 clients authentifiés en wss,
+25 parties d'échecs en parallèle, diffusion du statut d'amis (20 amis par compte) **et écritures
+de fin de partie au grand livre**.
+
+Pour que chaque partie soit **éligible** aux gains (au moins 20 demi-coups ET 2 minutes), les
+parties sont tenues 130 s avant l'abandon final (option `--hold 130`). Chacune donne ainsi lieu à
+6 écritures : le gain de partie et les premiers succès, pour le gagnant comme pour le perdant.
+
+| Mesure                                       | Résultat                                   |
+| -------------------------------------------- | ------------------------------------------ |
+| Parties terminées / enregistrées en base     | 25 / 25 / 25                               |
+| **Écritures au grand livre**                 | **150** (4 625 Jetons, le montant attendu) |
+| Latence d'un coup p50 / **p95** / p99        | 12,4 / **43,6** / 71,5 ms                  |
+| **Taux d'erreurs**                           | **0 %**                                    |
+| Statut « en partie » reçu par les amis (p95) | 213,9 ms                                   |
+
+Gains et succès sont calculés après l'écriture de la fin de partie, dans la file d'écriture de
+cette partie : ils ne ralentissent pas le jeu.
+
 ## Refaire le test
 
 ```bash
@@ -152,7 +173,7 @@ docker compose -f docker-compose.yml -f docker-compose.tls.yml cp \
   proxy:/data/caddy/pki/authorities/local/root.crt deploy/caddy-root.crt
 cd apps/server && npx tsx --env-file=../../.env scripts/load-seed.ts 100 https://localhost:8443 && cd ../..
 NODE_EXTRA_CA_CERTS=deploy/caddy-root.crt node --env-file=.env \
-  apps/server/scripts/load-test.mjs --clients 100 --games 25
+  apps/server/scripts/load-test.mjs --clients 100 --games 25 --hold 130
 # Nettoyage des comptes et parties du test :
 cd apps/server && npx tsx --env-file=../../.env scripts/load-seed.ts --cleanup
 ```

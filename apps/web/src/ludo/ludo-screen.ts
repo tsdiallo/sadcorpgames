@@ -187,7 +187,7 @@ function loadSetup(): LudoSetupSettings {
     seats,
     fullRanking: raw?.fullRanking === true,
     online: raw?.online === true,
-    humans: typeof raw?.humans === 'number' && raw.humans >= 2 && raw.humans <= 4 ? raw.humans : 2,
+    humans: typeof raw?.humans === 'number' && raw.humans >= 1 && raw.humans <= 4 ? raw.humans : 2,
     aiLevel: raw?.aiLevel === 'easy' ? 'easy' : 'normal',
   };
 }
@@ -291,10 +291,11 @@ function setupScreen(
       const row = seatRows.get(c);
       if (row) row.hidden = !present.includes(c); // une couleur absente n'apparaît pas
     }
-    // Humains en ligne : de 2 au nombre de places.
-    const wanted = Math.min(Math.max(2, s.humans), s.playerCount);
+    // Humains en ligne : 1 (seul contre l'IA du serveur, partie arbitrée, G6) au nombre de places.
+    const wanted = Math.min(Math.max(1, s.humans), s.playerCount);
     replace(
       humansSelect,
+      h('option', { value: '1' }, 'Seul contre l’ordinateur (partie arbitrée : Jetons et succès)'),
       ...Array.from({ length: s.playerCount - 1 }, (_, i) =>
         h('option', { value: String(i + 2) }, `${i + 2} humains`),
       ),
