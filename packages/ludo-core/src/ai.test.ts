@@ -181,7 +181,7 @@ describe('restauration', () => {
   it('rejette une sauvegarde incohérente', () => {
     const g = JSON.parse(JSON.stringify(createLudoGame({ id: 'x', playerCount: 2 })));
     expect(restoreLudoGame(null)).toBeNull();
-    expect(restoreLudoGame({ ...g, schemaVersion: 2 })).toBeNull();
+    expect(restoreLudoGame({ ...g, schemaVersion: 1 })).toBeNull();
     expect(
       restoreLudoGame({
         ...g,

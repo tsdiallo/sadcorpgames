@@ -256,7 +256,7 @@ describe('pas de barrière', () => {
 
 describe('compte exact pour le couloir et l’arrivée', () => {
   it('depuis l’entrée, le pas suivant entre au couloir (pas de retour sur le départ)', () => {
-    const s = setup({ red: [{ track: 51 }] });
+    const s = setup({ red: [{ track: 50 }] });
     const after = ok(chooseToken(ok(roll(s, 1)), 0));
     expect(after.tokens.red?.[0]).toEqual({ homeColumn: 0 });
     const move = newEvents(s, after).find((e) => e.type === 'move');
@@ -264,7 +264,7 @@ describe('compte exact pour le couloir et l’arrivée', () => {
   });
 
   it('arrivée sur compte exact ; un lancer trop grand n’est pas légal pour ce pion', () => {
-    const s = setup({ red: [{ homeColumn: 3 }, { track: 20 }] }); // homeColumn 3 = progression 55
+    const s = setup({ red: [{ homeColumn: 3 }, { track: 20 }] }); // homeColumn 3 = progression 54
     const two = ok(roll(s, 2));
     expect(legalMoves(two).find((m) => m.token === 0)?.to).toBe('finished');
     const three = ok(roll(s, 3));
@@ -273,12 +273,12 @@ describe('compte exact pour le couloir et l’arrivée', () => {
   });
 
   it('le chemin d’un pion suit l’anneau puis le couloir, case par case', () => {
-    const s = setup({ red: [{ track: 49 }] });
+    const s = setup({ red: [{ track: 48 }] });
     const after = ok(chooseToken(ok(roll(s, 5)), 0));
     const move = newEvents(s, after).find((e) => e.type === 'move');
     expect(move?.type === 'move' && move.path).toEqual([
+      { track: 49 },
       { track: 50 },
-      { track: 51 },
       { homeColumn: 0 },
       { homeColumn: 1 },
       { homeColumn: 2 },

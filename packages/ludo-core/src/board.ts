@@ -26,25 +26,27 @@ export const STAR_SQUARES: readonly number[] = [8, 21, 34, 47];
 export const SAFE_SQUARES: ReadonlySet<number> = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
 /**
- * Entrée de couloir : la case de l'anneau juste avant le départ de sa couleur.
+ * Entrée de couloir : géométrie classique, le départ est une case en retrait du bout du bras ;
+ * l'entrée est la case du milieu du bout de bras, deux cases avant le départ de sa couleur
+ * (la case d'angle entre les deux n'est jamais parcourue par cette couleur).
  * Depuis cette case, le pas suivant entre dans le couloir. Ces cases NE sont PAS sûres :
  * un pion qui y attend peut être pris.
  */
 export const HOME_ENTRY: Readonly<Record<LudoColor, number>> = {
-  red: 51,
-  green: 12,
-  yellow: 25,
-  blue: 38,
+  red: 50,
+  green: 11,
+  yellow: 24,
+  blue: 37,
 };
 
 /**
  * Progression d'un pion, en pas depuis sa case de départ :
- * 0 à 51 = anneau (0 = départ, 51 = entrée de couloir),
- * 52 à 56 = couloir (homeColumn 0 à 4), 57 = arrivé.
+ * 0 à 50 = anneau (0 = départ, 50 = entrée de couloir),
+ * 51 à 55 = couloir (homeColumn 0 à 4), 56 = arrivé.
  * L'écurie n'a pas de progression (-1).
  */
-export const STEPS_TO_ENTRY = 51;
-export const STEPS_TO_FINISH = STEPS_TO_ENTRY + HOME_COLUMN_LENGTH + 1; // 57
+export const STEPS_TO_ENTRY = 50;
+export const STEPS_TO_FINISH = STEPS_TO_ENTRY + HOME_COLUMN_LENGTH + 1; // 56
 
 export function isSafeSquare(track: number): boolean {
   return SAFE_SQUARES.has(track);
@@ -57,7 +59,7 @@ export function progressOf(color: LudoColor, pos: TokenPosition): number {
   return (pos.track - START_SQUARE[color] + TRACK_LENGTH) % TRACK_LENGTH;
 }
 
-/** Position correspondant à une progression (0 à 57). */
+/** Position correspondant à une progression (0 à 56). */
 export function positionAt(color: LudoColor, progress: number): TokenPosition {
   if (progress < 0) return 'yard';
   if (progress >= STEPS_TO_FINISH) return 'finished';

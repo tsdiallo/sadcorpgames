@@ -90,7 +90,8 @@ export type LudoEventInput = LudoEvent extends infer E
   : never;
 
 export interface LudoGameState {
-  schemaVersion: 1;
+  /** 2 : géométrie classique (départ en retrait, 50 pas jusqu’à l’entrée). */
+  schemaVersion: 2;
   id: string;
   mode: LudoMode;
   playerCount: 2 | 3 | 4;

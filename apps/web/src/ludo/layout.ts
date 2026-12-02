@@ -27,22 +27,25 @@ function run(from: Cell, to: Cell): Cell[] {
 }
 
 /**
- * Les 52 cases de l'anneau, dans le sens horaire, index 0 = départ rouge (0, 6).
+ * Les 52 cases de l'anneau, dans le sens horaire, index 0 = départ rouge (1, 6).
+ * Géométrie classique : chaque départ est une case en retrait du bout de son bras, l'entrée de
+ * couloir est la case du milieu du bout de bras (deux cases avant le départ).
  * Vérifiées par les tests : départs, étoiles et entrées tombent sur les cases attendues.
  */
 export const TRACK_CELLS: readonly Cell[] = [
-  ...run([0, 6], [5, 6]), // 0–5   bras gauche, rangée haute, vers la droite
-  ...run([6, 5], [6, 0]), // 6–11  bras haut, colonne gauche, vers le haut
-  [7, 0], //                 12    entrée verte
-  ...run([8, 0], [8, 5]), // 13–18 bras haut, colonne droite, vers le bas (13 = départ vert)
-  ...run([9, 6], [14, 6]), // 19–24 bras droit, rangée haute, vers la droite
-  [14, 7], //                25    entrée jaune
-  ...run([14, 8], [9, 8]), // 26–31 bras droit, rangée basse, vers la gauche (26 = départ jaune)
-  ...run([8, 9], [8, 14]), // 32–37 bras bas, colonne droite, vers le bas
-  [7, 14], //                38    entrée bleue
-  ...run([6, 14], [6, 9]), // 39–44 bras bas, colonne gauche, vers le haut (39 = départ bleu)
-  ...run([5, 8], [0, 8]), //  45–50 bras gauche, rangée basse, vers la gauche
-  [0, 7], //                 51    entrée rouge
+  ...run([1, 6], [5, 6]), // 0–4   bras gauche, rangée haute, vers la droite (0 = départ rouge)
+  ...run([6, 5], [6, 0]), // 5–10  bras haut, colonne gauche, vers le haut (8 = étoile)
+  [7, 0], //                 11    entrée verte
+  ...run([8, 0], [8, 5]), // 12–17 bras haut, colonne droite, vers le bas (13 = départ vert)
+  ...run([9, 6], [14, 6]), // 18–23 bras droit, rangée haute, vers la droite
+  [14, 7], //                24    entrée jaune
+  ...run([14, 8], [9, 8]), // 25–30 bras droit, rangée basse, vers la gauche (26 = départ jaune)
+  ...run([8, 9], [8, 14]), // 31–36 bras bas, colonne droite, vers le bas
+  [7, 14], //                37    entrée bleue
+  ...run([6, 14], [6, 9]), // 38–43 bras bas, colonne gauche, vers le haut (39 = départ bleu)
+  ...run([5, 8], [0, 8]), //  44–49 bras gauche, rangée basse, vers la gauche
+  [0, 7], //                 50    entrée rouge
+  [0, 6], //                 51    angle du bras gauche
 ];
 
 /** Couloirs (homeColumn 0 à 4), du bord vers le centre. */

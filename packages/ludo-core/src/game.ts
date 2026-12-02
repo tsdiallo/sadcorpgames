@@ -57,7 +57,7 @@ export function createLudoGame(options: CreateLudoOptions): LudoGameState {
   const tokens: LudoGameState['tokens'] = {};
   for (const c of colors) tokens[c] = Array.from({ length: TOKENS_PER_PLAYER }, () => 'yard');
   const state: LudoGameState = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: options.id,
     mode: options.mode ?? 'local',
     playerCount: options.playerCount,

@@ -45,6 +45,14 @@ describe('géométrie du plateau', () => {
     expect([5, 9].includes(last[0]) || [5, 9].includes(last[1])).toBe(true);
   });
 
+  it('géométrie classique : départs une case en retrait du bout de bras', () => {
+    expect(TRACK_CELLS[START_SQUARE.red]).toEqual([1, 6]);
+    expect(TRACK_CELLS[START_SQUARE.green]).toEqual([8, 1]);
+    expect(TRACK_CELLS[START_SQUARE.yellow]).toEqual([13, 8]);
+    expect(TRACK_CELLS[START_SQUARE.blue]).toEqual([6, 13]);
+    expect(TRACK_CELLS[STAR_SQUARES[0] as number]).toEqual([6, 2]);
+  });
+
   it('les étoiles sont sur les bras, jamais au centre ni dans un couloir', () => {
     const home = new Set(COLORS.flatMap((c) => HOME_COLUMN_CELLS[c].map(key)));
     for (const s of STAR_SQUARES) {

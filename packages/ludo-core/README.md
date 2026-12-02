@@ -11,23 +11,26 @@ Ordre de jeu horaire : **Rouge, Vert, Jaune, Bleu**.
 
 | Couleur | Départ (sûr) | Étoile (sûre) = départ + 8 | Entrée de couloir (non sûre) |
 | ------- | ------------ | -------------------------- | ---------------------------- |
-| Rouge   | 0            | 8                          | 51                           |
-| Vert    | 13           | 21                         | 12                           |
-| Jaune   | 26           | 34                         | 25                           |
-| Bleu    | 39           | 47                         | 38                           |
+| Rouge   | 0            | 8                          | 50                           |
+| Vert    | 13           | 21                         | 11                           |
+| Jaune   | 26           | 34                         | 24                           |
+| Bleu    | 39           | 47                         | 37                           |
 
 - Cases sûres = les 4 départs et les 4 étoiles **uniquement** : `{0, 8, 13, 21, 26, 34, 39, 47}`.
 - Départs, étoiles et entrées n'ont aucun index en commun.
-- Depuis son départ, un pion fait **exactement 51 pas** pour atteindre sa propre entrée de couloir
-  (ex. Vert : 13 → … → 51 → 0 → … → 12). Le pas suivant entre dans le couloir : on ne repasse
+- Géométrie classique : le départ est **une case en retrait** du bout de son bras, l'entrée de
+  couloir est la case du milieu du bout de bras, **deux cases avant** le départ. La case d'angle
+  entre les deux (index 51, 12, 25, 38) n'est jamais parcourue par cette couleur-là.
+- Depuis son départ, un pion fait **exactement 50 pas** pour atteindre sa propre entrée de couloir
+  (ex. Vert : 13 → … → 51 → 0 → … → 11). Le pas suivant entre dans le couloir : on ne repasse
   jamais par le départ.
-- **Les entrées de couloir (12, 25, 38, 51) ne sont pas sûres** : un pion posé sur son entrée, sur
+- **Les entrées de couloir (11, 24, 37, 50) ne sont pas sûres** : un pion posé sur son entrée, sur
   le point d'entrer au couloir, peut être pris. Ce n'est pas une contradiction, c'est une
   conséquence des index (test : « l’entrée de couloir (non sûre) peut être prise »).
 - Couloir : 5 cases (`homeColumn` 0 à 4), puis l'arrivée (`finished`).
 
-Progression d'un pion (en pas depuis son départ) : 0–51 sur l'anneau, 52–56 dans le couloir,
-57 = arrivé. C'est cette progression qui impose le compte exact.
+Progression d'un pion (en pas depuis son départ) : 0–50 sur l'anneau, 51–55 dans le couloir,
+56 = arrivé. C'est cette progression qui impose le compte exact.
 
 ## Règles appliquées
 

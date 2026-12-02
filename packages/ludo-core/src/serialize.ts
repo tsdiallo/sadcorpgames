@@ -15,7 +15,7 @@ import type {
  * Retourne null si la donnée est absente, d'une autre version ou incohérente.
  */
 export function restoreLudoGame(raw: unknown): LudoGameState | null {
-  if (!isRecord(raw) || raw['schemaVersion'] !== 1) return null;
+  if (!isRecord(raw) || raw['schemaVersion'] !== 2) return null;
   const { id, mode, playerCount, players, tokens, dice, currentPlayer, phase, winner, rank } = raw;
   if (typeof id !== 'string' || (mode !== 'local' && mode !== 'online')) return null;
   if (playerCount !== 2 && playerCount !== 3 && playerCount !== 4) return null;
@@ -96,7 +96,7 @@ export function restoreLudoGame(raw: unknown): LudoGameState | null {
     : maxSeq + 1;
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id,
     mode,
     playerCount,

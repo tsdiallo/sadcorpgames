@@ -23,10 +23,10 @@ describe('index figés du plateau', () => {
     for (const c of COLORS) expect(STAR_SQUARES).toContain(START_SQUARE[c] + 8);
   });
 
-  it('entrées de couloir 51 / 12 / 25 / 38 = case juste avant le départ', () => {
-    expect(HOME_ENTRY).toEqual({ red: 51, green: 12, yellow: 25, blue: 38 });
+  it('entrées de couloir 50 / 11 / 24 / 37 = deux cases avant le départ (géométrie classique)', () => {
+    expect(HOME_ENTRY).toEqual({ red: 50, green: 11, yellow: 24, blue: 37 });
     for (const c of COLORS) {
-      expect(HOME_ENTRY[c]).toBe((START_SQUARE[c] - 1 + TRACK_LENGTH) % TRACK_LENGTH);
+      expect(HOME_ENTRY[c]).toBe((START_SQUARE[c] - 2 + TRACK_LENGTH) % TRACK_LENGTH);
     }
   });
 
@@ -44,29 +44,29 @@ describe('index figés du plateau', () => {
     for (const e of entries) expect(isSafeSquare(e)).toBe(false);
   });
 
-  it.each(COLORS)('%s : 51 pas horaires du départ à sa propre entrée, puis le couloir', (c) => {
+  it.each(COLORS)('%s : 50 pas horaires du départ à sa propre entrée, puis le couloir', (c) => {
     let track = START_SQUARE[c];
-    for (let step = 0; step < 51; step++) track = (track + 1) % TRACK_LENGTH;
+    for (let step = 0; step < 50; step++) track = (track + 1) % TRACK_LENGTH;
     expect(track).toBe(HOME_ENTRY[c]);
-    expect(STEPS_TO_ENTRY).toBe(51);
-    expect(positionAt(c, 51)).toEqual({ track: HOME_ENTRY[c] });
-    expect(positionAt(c, 52)).toEqual({ homeColumn: 0 }); // le pas suivant entre au couloir
-    expect(positionAt(c, 56)).toEqual({ homeColumn: 4 });
-    expect(positionAt(c, 57)).toBe('finished');
+    expect(STEPS_TO_ENTRY).toBe(50);
+    expect(positionAt(c, 50)).toEqual({ track: HOME_ENTRY[c] });
+    expect(positionAt(c, 51)).toEqual({ homeColumn: 0 }); // le pas suivant entre au couloir
+    expect(positionAt(c, 55)).toEqual({ homeColumn: 4 });
+    expect(positionAt(c, 56)).toBe('finished');
   });
 
-  it('Vert : 13 → … → 51 → 0 → … → 12 (51 pas), puis couloir', () => {
-    const path = Array.from({ length: 52 }, (_, p) => positionAt('green', p));
+  it('Vert : 13 → … → 51 → 0 → … → 11 (50 pas), puis couloir', () => {
+    const path = Array.from({ length: 51 }, (_, p) => positionAt('green', p));
     expect(path[0]).toEqual({ track: 13 });
     expect(path[38]).toEqual({ track: 51 });
     expect(path[39]).toEqual({ track: 0 });
-    expect(path[51]).toEqual({ track: 12 });
-    expect(positionAt('green', 52)).toEqual({ homeColumn: 0 });
+    expect(path[50]).toEqual({ track: 11 });
+    expect(positionAt('green', 51)).toEqual({ homeColumn: 0 });
   });
 
   it('progression et position sont réciproques', () => {
     for (const c of COLORS) {
-      for (let p = 0; p <= 57; p++) expect(progressOf(c, positionAt(c, p))).toBe(p);
+      for (let p = 0; p <= 56; p++) expect(progressOf(c, positionAt(c, p))).toBe(p);
     }
     expect(progressOf('red', 'yard')).toBe(-1);
   });
