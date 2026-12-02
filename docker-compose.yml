@@ -1,12 +1,45 @@
 # Lancement local / LAN : docker compose up --build
 # Puis http://localhost:8080 (ou http://<IP-de-cette-machine>:8080 depuis un autre appareil du réseau).
+# Copier d'abord .env.example en .env et remplir les valeurs (aucun secret dans le dépôt).
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: jeux
+      POSTGRES_USER: jeux
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant (voir .env.example)}'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # Publié sur la boucle locale uniquement, pour `npm run server` en développement.
+    ports:
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U jeux -d jeux']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   jeux:
     build: .
     image: salle-de-jeux-3d:local
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - '${PORT:-8080}:8080'
     environment:
-      # Origines WebSocket supplémentaires (la même origine est toujours acceptée). Jamais « * ».
+      DATABASE_URL: 'postgres://jeux:${POSTGRES_PASSWORD}@db:5432/jeux'
+      BETTER_AUTH_SECRET: '${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET manquant (voir .env.example)}'
+      BETTER_AUTH_URL: '${PUBLIC_URL:-http://localhost:8080}'
+      GOOGLE_CLIENT_ID: '${GOOGLE_CLIENT_ID:-}'
+      GOOGLE_CLIENT_SECRET: '${GOOGLE_CLIENT_SECRET:-}'
+      # Boîte de réception de développement (aucun e-mail réel n'est envoyé).
+      MAIL_TRANSPORT: '${MAIL_TRANSPORT:-dev}'
+      NODE_ENV: '${NODE_ENV:-development}'
+      # Origines supplémentaires (la même origine est toujours acceptée). Jamais « * ».
       ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:-}'
     restart: unless-stopped
+
+volumes:
+  db-data:

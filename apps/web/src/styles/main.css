@@ -901,3 +901,109 @@ dialog .btn-row {
   letter-spacing: 0.15em;
   text-transform: uppercase;
 }
+
+/* ---------- Compte (phase 3) ---------- */
+
+.account {
+  max-width: 980px;
+}
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+
+.account-grid .panel-box {
+  margin-bottom: 0;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.field-label {
+  font-weight: 700;
+}
+
+.field-hint {
+  font-size: 0.9rem;
+}
+
+.field input,
+.field select {
+  min-height: var(--touch);
+  width: 100%;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.form-error {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.form-error:empty {
+  min-height: 0;
+}
+
+.badge-warn {
+  background: var(--danger);
+  color: #fff;
+}
+
+.profile-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 1.5rem;
+}
+
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.session-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.session-row .badge {
+  margin-left: 8px;
+}

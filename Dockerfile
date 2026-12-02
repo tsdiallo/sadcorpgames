@@ -1,5 +1,6 @@
-# Image du jeu pour un usage local / LAN (étape E) : un seul processus Node sert le front,
-# /health et le WebSocket /ws. Pas de TLS : déploiement public en WSS hors périmètre.
+# Image du jeu : un seul processus Node sert le front, /health, le WebSocket /ws et l'API des
+# comptes (/api/auth, /api/account), avec PostgreSQL (service « db » de docker-compose.yml).
+# Pas de TLS ici : le déploiement public en WSS arrive en G2.
 
 # --- Construction -------------------------------------------------------------------------
 FROM node:24-alpine AS build
@@ -25,11 +26,14 @@ ENV NODE_ENV=production \
     PORT=8080 \
     HOST=0.0.0.0 \
     WEB_DIST=/app/web
-COPY --from=build /app/apps/server/dist/server.cjs ./server.cjs
+COPY --from=build /app/apps/server/dist/server.mjs ./server.mjs
+COPY --from=build /app/apps/server/dist/licenses ./licenses
+# Argon2id : seul module natif, laissé hors du bundle (binaire musl installé par npm ci).
+COPY --from=build /app/node_modules/@node-rs ./node_modules/@node-rs
 COPY --from=build /app/apps/web/dist ./web
 COPY COPYING.txt ./
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/health || exit 1
-CMD ["node", "server.cjs"]
+CMD ["node", "server.mjs"]

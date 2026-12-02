@@ -606,7 +606,7 @@ function gameScreen(
   let rolling = false;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const onMotionChange = (): void => view.setReducedMotion(motionQuery.matches);
+  const onMotionChange = (): void => view.setReducedMotion(prefersReducedMotion());
   motionQuery.addEventListener('change', onMotionChange);
 
   const game = (): LudoGameState => store.getState().game;

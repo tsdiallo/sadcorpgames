@@ -36,6 +36,24 @@ export const hubScreen: ScreenFactory = (root) => {
   });
   syncSoundButton();
 
+  // Compte (facultatif) : « Se connecter » ou le pseudo du joueur connecté.
+  const accountLink = h('a', { class: 'btn', href: '/compte', 'data-link': true }, '👤 Compte');
+  void fetch('/api/auth/get-session', { credentials: 'same-origin' })
+    .then((r) =>
+      r.ok ? (r.json() as Promise<{ user?: { displayUsername?: string } } | null>) : null,
+    )
+    .then((data) => {
+      const pseudo = data?.user?.displayUsername;
+      accountLink.textContent = pseudo ? `👤 ${pseudo}` : '👤 Se connecter';
+      accountLink.setAttribute(
+        'aria-label',
+        pseudo ? `Mon compte (${pseudo})` : 'Se connecter ou créer un compte',
+      );
+    })
+    .catch(() => {
+      /* serveur de comptes absent : le lien mène à un écran explicatif */
+    });
+
   const resumeBox = (text: string, href: string): HTMLElement =>
     h(
       'section',
@@ -67,9 +85,13 @@ export const hubScreen: ScreenFactory = (root) => {
           'div',
           {},
           h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
-          h('p', {}, 'Choisis ton jeu. Tout se passe dans ton navigateur, sans compte.'),
+          h(
+            'p',
+            {},
+            'Choisis ton jeu. Tout se passe dans ton navigateur ; le compte est facultatif.',
+          ),
         ),
-        h('div', { class: 'hub-actions' }, soundButton, themeButton),
+        h('div', { class: 'hub-actions' }, accountLink, soundButton, themeButton),
       ),
       resume,
       h(

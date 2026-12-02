@@ -8,8 +8,12 @@ import { readJson } from './storage';
 /** Idem pour le Ludo : une partie non terminée est sauvegardée. */
 export function hasLudoSave(): boolean {
   const raw = readJson('local:ludo');
+  // schemaVersion 2 : géométrie classique ; une sauvegarde plus ancienne n'est pas proposée.
   return (
-    typeof raw === 'object' && raw !== null && (raw as { phase?: unknown }).phase !== 'game-over'
+    typeof raw === 'object' &&
+    raw !== null &&
+    (raw as { schemaVersion?: unknown }).schemaVersion === 2 &&
+    (raw as { phase?: unknown }).phase !== 'game-over'
   );
 }
 

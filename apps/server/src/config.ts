@@ -1,9 +1,16 @@
 /**
- * Configuration par variables d'environnement (voir .env.example ; aucun secret).
+ * Configuration par variables d'environnement (voir .env.example ; aucun secret dans le dépôt).
  * - PORT, HOST : écoute HTTP + WebSocket (HOST=0.0.0.0 pour être joignable sur le LAN).
  * - WEB_DIST : dossier du build du front servi en statique (absent en développement).
- * - ALLOWED_ORIGINS : origines WebSocket acceptées en plus de la même origine, séparées par des
- *   virgules (ex. http://localhost:5173). Jamais « * ».
+ * - ALLOWED_ORIGINS : origines acceptées en plus de la même origine (WebSocket et API de compte),
+ *   séparées par des virgules (ex. http://localhost:5173). Jamais « * ».
+ *
+ * Comptes (phase 3, G1) — voir loadAuthConfig :
+ * - DATABASE_URL : PostgreSQL (obligatoire : les comptes ne vivent jamais en mémoire seule) ;
+ * - BETTER_AUTH_SECRET : secret de signature (≥ 32 caractères), jamais dans git ;
+ * - BETTER_AUTH_URL : adresse publique du site (liens des e-mails, retour OAuth) ;
+ * - GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET : connexion Google (facultative) ;
+ * - MAIL_TRANSPORT : « dev » (boîte de réception de développement) ou « none ».
  */
 export interface ServerConfig {
   port: number;
@@ -25,8 +32,59 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   };
 }
 
+export interface AuthConfig {
+  databaseUrl: string;
+  secret: string;
+  baseUrl: string;
+  google: { clientId: string; clientSecret: string } | null;
+  mailTransport: 'dev' | 'none';
+  production: boolean;
+}
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+/** Configuration des comptes ; lève ConfigError (message en clair, sans valeur secrète). */
+export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
+  const databaseUrl = env['DATABASE_URL'] ?? '';
+  if (!databaseUrl) {
+    throw new ConfigError('DATABASE_URL manquant : PostgreSQL est requis (voir .env.example).');
+  }
+  const secret = env['BETTER_AUTH_SECRET'] ?? '';
+  if (secret.length < 32) {
+    throw new ConfigError(
+      'BETTER_AUTH_SECRET manquant ou trop court (32 caractères minimum, voir .env.example).',
+    );
+  }
+  const baseUrl = env['BETTER_AUTH_URL'] ?? '';
+  try {
+    new URL(baseUrl);
+  } catch {
+    throw new ConfigError('BETTER_AUTH_URL manquant ou invalide (ex. http://localhost:5173).');
+  }
+  const clientId = env['GOOGLE_CLIENT_ID'] ?? '';
+  const clientSecret = env['GOOGLE_CLIENT_SECRET'] ?? '';
+  const production = env['NODE_ENV'] === 'production';
+  const mail = env['MAIL_TRANSPORT'] ?? (production ? 'none' : 'dev');
+  if (mail !== 'dev' && mail !== 'none') {
+    throw new ConfigError('MAIL_TRANSPORT doit valoir « dev » ou « none ».');
+  }
+  return {
+    databaseUrl,
+    secret,
+    baseUrl: baseUrl.replace(/\/+$/, ''),
+    google: clientId && clientSecret ? { clientId, clientSecret } : null,
+    mailTransport: mail,
+    production,
+  };
+}
+
 /**
- * Origine WebSocket autorisée : même hôte que la requête (cas normal, y compris une IP du LAN),
+ * Origine autorisée : même hôte que la requête (cas normal, y compris une IP du LAN),
  * ou listée explicitement. Une requête sans en-tête Origin (client non navigateur) est refusée.
  */
 export function isOriginAllowed(

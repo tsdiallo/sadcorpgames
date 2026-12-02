@@ -419,7 +419,7 @@ function gameScreen(
   }
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const onMotionChange = (): void => view.setReducedMotion(motionQuery.matches);
+  const onMotionChange = (): void => view.setReducedMotion(prefersReducedMotion());
   motionQuery.addEventListener('change', onMotionChange);
 
   const clearSelection = (): void => {

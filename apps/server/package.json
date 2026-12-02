@@ -5,19 +5,24 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
     "build": "node build.mjs",
-    "start": "node dist/server.cjs",
+    "start": "node dist/server.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "schema:print": "tsx --env-file-if-exists=../../.env scripts/print-auth-schema.ts"
   },
   "dependencies": {
     "@jeux/chess-core": "0.1.0",
     "@jeux/ludo-core": "0.1.0",
     "@jeux/protocol": "0.1.0",
+    "@node-rs/argon2": "2.2.2",
+    "better-auth": "1.7.29",
+    "pg": "8.23.1",
     "ws": "8.23.1"
   },
   "devDependencies": {
+    "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
     "tsx": "4.23.15"

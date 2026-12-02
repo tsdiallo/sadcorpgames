@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from './a11y/live';
 import { closeAllDialogs } from './ui/dialogs';
 import { h, replace } from './ui/dom';
 
@@ -192,5 +193,5 @@ function wait(ms: number): Promise<void> {
 }
 
 function reducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return prefersReducedMotion();
 }

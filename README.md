@@ -3,9 +3,8 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : étape E livrée** (multijoueur en ligne sur le réseau local, docker-compose) avec les
-> bonus (glisser-déposer, ombres, sons, Stockfish multi-thread, classement complet du Ludo, PWA),
-> en attente de validation. Étapes A à D validées (MVP terminé).
+> **État : phase 3, sous-étape G1 livrée** (comptes, authentification, PostgreSQL), en attente
+> de validation. MVP (A à D) et phase 2 (E et ses bonus) validés.
 
 ## Lancement
 
@@ -17,17 +16,17 @@ npm install
 npm run dev          # serveur de dev : http://localhost:5173
 ```
 
-| Script                 | Effet                                                    |
-| ---------------------- | -------------------------------------------------------- |
-| `npm run dev`          | Serveur de développement Vite (front).                   |
-| `npm run build`        | Typecheck puis build de production dans `apps/web/dist`. |
-| `npm run preview`      | Sert le build de production : http://localhost:4173      |
-| `npm test`             | Tests Vitest de tous les paquets.                        |
-| `npm run typecheck`    | `tsc` strict sur tous les paquets.                       |
-| `npm run lint`         | ESLint.                                                  |
-| `npm run format`       | Prettier (`format:check` pour vérifier sans écrire).     |
-| `npm run server`       | Serveur de jeu en ligne (WebSocket), port 8080.          |
-| `npm run build:server` | Bundle du serveur : `apps/server/dist/server.cjs`.       |
+| Script                 | Effet                                                        |
+| ---------------------- | ------------------------------------------------------------ |
+| `npm run dev`          | Serveur de développement Vite (front).                       |
+| `npm run build`        | Typecheck puis build de production dans `apps/web/dist`.     |
+| `npm run preview`      | Sert le build de production : http://localhost:4173          |
+| `npm test`             | Tests Vitest de tous les paquets.                            |
+| `npm run typecheck`    | `tsc` strict sur tous les paquets.                           |
+| `npm run lint`         | ESLint.                                                      |
+| `npm run format`       | Prettier (`format:check` pour vérifier sans écrire).         |
+| `npm run server`       | Serveur de jeu (WebSocket + comptes), port 8080. Lit `.env`. |
+| `npm run build:server` | Bundle du serveur : `apps/server/dist/server.cjs`.           |
 
 `npm install` copie aussi le moteur Stockfish dans `apps/web/public/stockfish/` (script
 `apps/web/scripts/copy-stockfish.mjs`, relancé avant chaque `dev` et `build`, voir « Stockfish »).
@@ -59,6 +58,10 @@ apps/web/                 Vite + Three.js + UI HTML
   public/stockfish/       moteur copié depuis node_modules (non versionné, régénéré)
   src/persist/            sauvegarde locale (localStorage) et préférences
   src/a11y/               région aria-live, préférence « réduire les animations »
+  src/account/            écrans du compte (phase 3) : connexion, inscription, mes données
+apps/server/src/          serveur de jeu (étape E) et comptes (phase 3)
+  accounts/               Better Auth, règles d'âge et de pseudo, Argon2id, e-mails, routes
+  db/                     migrations SQL versionnées (PostgreSQL)
 packages/chess-core/      règles d'échecs pures (wrapper typé de chess.js) + tests
 packages/ludo-core/       règles du Ludo, IA heuristique, événements + tests (voir son README)
 ```
@@ -401,6 +404,129 @@ Test de fumée d'un serveur lancé (deux vrais clients WebSocket, coup illégal 
   Installable depuis le navigateur (« Installer l'application ») ; le jeu local et contre
   Stockfish fonctionne ensuite hors ligne.
 
+## Phase 3 — G1 : comptes et authentification
+
+Le jeu reste **entièrement jouable sans compte** (local, contre Stockfish, et en ligne avec un code
+de salle, comme à l'étape E). Le compte est facultatif ; il servira aux amis, succès, monnaie et
+reprise de parties des sous-étapes suivantes.
+
+### Lancer avec les comptes
+
+```bash
+cp .env.example .env        # puis remplir POSTGRES_PASSWORD, DATABASE_URL, BETTER_AUTH_SECRET
+docker compose up -d db     # PostgreSQL 17 (publié sur 127.0.0.1:5432 seulement)
+npm run server              # terminal 1 : applique les migrations puis écoute sur :8080
+npm run dev                 # terminal 2 : http://localhost:5173/compte
+```
+
+Ou tout en Docker : `docker compose up --build` (serveur + base), puis `http://localhost:8080`.
+Le serveur **refuse de démarrer** sans `DATABASE_URL` ni `BETTER_AUTH_SECRET` (message clair) :
+les comptes ne vivent jamais en mémoire seule. Les salles de jeu, elles, restent en mémoire.
+
+Aucun secret n'est dans le dépôt : `.env` est ignoré par git, `.env.example` ne contient que des
+champs vides ou des exemples. Le secret se génère avec
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+
+### Choix techniques
+
+- **Better Auth 1.7.29** (licence MIT, notice dans [`licenses/better-auth.LICENSE.md`](licenses/better-auth.LICENSE.md)),
+  branché sur le serveur Node existant (`toNodeHandler`) sous `/api/auth/*`. Plugins : `username`
+  (pseudo unique) et `magicLink`.
+- **PostgreSQL, sans ORM** : Better Auth parle à la base par son adaptateur Kysely intégré (pilote
+  `pg`) ; nos quelques tables passent par des requêtes SQL paramétrées. Un ORM n'apportait rien à
+  ce volume. **Migrations versionnées** dans `apps/server/src/db/migrations.ts`, appliquées au
+  démarrage sous verrou consultatif et notées dans `schema_migrations` ; une migration publiée ne
+  change jamais. Le SQL des tables de Better Auth a été généré par
+  `npm run schema:print -w @jeux/server`, puis complété (valeurs par défaut, contraintes).
+- **Mots de passe : Argon2id** (recommandation OWASP) via `@node-rs/argon2`, à la place du scrypt
+  par défaut de Better Auth : 19 MiB, 2 passes, 1 fil (minimum OWASP). Les paramètres sont dans
+  chaque haché (format PHC) et pourront être relevés sans invalider les anciens. Longueur : 10 à
+  128 caractères.
+- **Sessions en base, révocables** : le cache de session en cookie reste désactivé (défaut), donc
+  une session révoquée est refusée à la requête suivante. Cookie `jeux.session_token` HttpOnly,
+  SameSite=Lax (nécessaire au retour de Google), Secure dès que `BETTER_AUTH_URL` est en https.
+  Aucun jeton dans localStorage ni sessionStorage.
+- **Liste des sessions sans jeton** : les routes `list-sessions` et `revoke-session` de Better Auth
+  (qui renvoient les jetons au JavaScript de la page) sont fermées. Elles sont remplacées par
+  `GET /api/account/sessions` (identifiant, dates, « Chrome sur Windows ») et
+  `POST /api/account/sessions/revoke` (par identifiant, limité à ses propres sessions).
+- **Télémétrie Better Auth** : désactivée explicitement.
+
+### Moyens de connexion
+
+| Moyen                    | Comportement                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E-mail + mot de passe    | Inscription : pseudo, e-mail, mot de passe, année de naissance. Connexion par e-mail.                                                                                                                                                                                                                                                                                 |
+| Lien magique             | **Connexion seulement** (jamais de création de compte : il faut un pseudo et une déclaration d'âge). Valable 10 min, à usage unique. Réponse identique que le compte existe ou non.                                                                                                                                                                                   |
+| Google (OAuth)           | Activé si `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` sont fournis (URI de redirection : `<BETTER_AUTH_URL>/api/auth/callback/google`). **Pas d'inscription implicite** : « Créer mon compte avec Google » transmet pseudo et année avec la demande ; « Se connecter avec Google » ne sert qu'aux comptes existants. Le nom et la photo Google ne sont jamais repris. |
+| Mot de passe oublié      | Lien à usage unique valable **1 heure** ; le changement ferme toutes les sessions.                                                                                                                                                                                                                                                                                    |
+| Vérification de l'e-mail | Lien envoyé à l'inscription (valable 24 h). Un compte non vérifié peut jouer ; la vérification sera exigée pour payer (G8).                                                                                                                                                                                                                                           |
+| Passkeys, 2FA            | Optionnels dans le cahier des charges : pas encore câblés (prévus quand le plugin officiel sera intégré).                                                                                                                                                                                                                                                             |
+
+**E-mails** : le prestataire n'est pas choisi (point ouvert). L'envoi passe par une interface
+isolée (`apps/server/src/accounts/mailer.ts`). En développement (`MAIL_TRANSPORT=dev`, interdit en
+production), les messages restent en mémoire du serveur et s'affichent sur
+**`/dev/mailbox`** ; avec `MAIL_TRANSPORT=none`, rien n'est envoyé. Aucune adresse ni aucun lien
+n'est écrit dans les journaux.
+
+**Google** n'a pas pu être vérifié ici faute d'identifiants OAuth réels : le parcours est codé et
+documenté, à tester avec des identifiants de développement (étape 63 du script).
+
+### Âge déclaré
+
+On demande **seulement une année de naissance** : ni date complète, ni pièce d'identité. Une année
+ne donne pas l'âge au jour près ; l'interprétation retenue est **prudente** : l'âge minimal possible
+(année courante − année de naissance − 1) doit être d'au moins **15 ans** pour créer un compte (et
+de 18 ans pour payer, en G8). Un joueur de 15 ans né en fin d'année peut donc devoir attendre le
+1ᵉʳ janvier ; si le relecteur préfère, on peut demander aussi le mois. Un âge refusé l'est avec un
+message clair (« Tu peux jouer sans compte ») et sans création de compte. L'année ne peut pas être
+modifiée ensuite.
+
+### Pseudo et préférences
+
+- Pseudo : 3 à 20 caractères, lettres (accents compris), chiffres, « _ » et « - » ; unique sans
+  tenir compte de la casse ; le préfixe `retire_` est réservé aux comptes supprimés. Le nom affiché
+  est toujours le pseudo.
+- Préférences : avatar (liste fermée, pas d'envoi d'image), visibilité du statut (amis seulement
+  par défaut, tout le monde, invisible), thème, réduction des mouvements (appliquée aux animations
+  comme la préférence du système).
+
+### Limites de débit
+
+Stockées en base (elles survivent à un redémarrage), par adresse IP de la connexion (un en-tête
+envoyé par le client ne peut pas la remplacer) :
+
+| Action                                   | Limite               |
+| ---------------------------------------- | -------------------- |
+| Connexion (e-mail ou pseudo)             | 5 par minute         |
+| Inscription                              | 3 par minute         |
+| Lien magique, mot de passe oublié        | 3 par 15 minutes     |
+| Réinitialisation, renvoi de vérification | 5 et 3 par 15 min    |
+| Export, suppression de compte            | 5 par heure (compte) |
+| Autres routes de compte                  | 100 par minute       |
+
+### Mes données (RGPD)
+
+- **Données collectées** : pseudo, e-mail, mot de passe haché, année de naissance, préférences ;
+  pour chaque session : dates, agent utilisateur et adresse IP (sécurité, jamais affichée dans
+  l'interface) ; journal de sécurité (type et date seulement). Aucune donnée n'est revendue.
+- **Export** : « Télécharger mes données » produit un JSON (profil, préférences, sessions, moyens de
+  connexion sans secret, journal, écritures d'achat ; les rubriques des étapes suivantes — amis,
+  parties, inventaire, soldes — sont présentes et vides).
+- **Suppression = anonymisation** (transaction unique) : pseudo remplacé par « Joueur retiré »,
+  e-mail, année et préférences effacés, mot de passe et liaison Google supprimés, toutes les
+  sessions fermées, journal purgé. Plus aucune connexion n'est possible, par aucun moyen. La ligne
+  du compte est **conservée** (les parties des adversaires y renvoient ; `GET /api/players/:id`
+  renvoie « Joueur retiré ») ainsi que les **écritures d'achat** : la table `purchases` existe dès
+  G1, avec une clé étrangère `on delete restrict` qui interdit toute suppression physique d'un
+  compte ayant des achats. Leur durée de conservation reste à confirmer par un conseil ; elles ne
+  sont pas effacées automatiquement.
+
+### Pas encore dans G1
+
+Le ticket WebSocket à usage unique (connexion des comptes au jeu en ligne) arrive au début de G2 :
+en attendant, les parties en ligne se jouent avec l'identité d'invité de l'étape E, même connecté.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -480,6 +606,20 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 56. **Stockfish multi-thread** : niveau Expert, DevTools → Réseau : `stockfish-19-lite.js` est chargé (au lieu de `-lite-single`) ; dans la console, `crossOriginIsolated` vaut `true`.
 57. **PWA** : `npm run build && npm run preview` ; DevTools → Application : manifeste valide, service worker actif ; passer hors ligne et recharger : l'accueil s'affiche, une partie locale ou contre Stockfish reste jouable.
 
+**Phase 3 — G1 (comptes) : `docker compose up -d db`, `npm run server`, `npm run dev`, puis `http://localhost:5173/compte` :**
+
+58. **Sans compte** : l'accueil propose « Se connecter » ; une partie locale, contre Stockfish et en ligne avec un code fonctionne comme avant.
+59. **Inscription** : pseudo, e-mail, mot de passe (10 caractères ou plus), année de naissance. Avec une année trop récente (moins de 15 ans) : message « Il faut avoir au moins 15 ans… », aucun compte créé. Avec une année valide : l'écran « Mon compte » s'affiche, l'accueil montre le pseudo.
+60. **Vérification** : `/dev/mailbox` montre « Confirme ton adresse e-mail » ; ouvrir le lien : « adresse confirmée ».
+61. **Redémarrage** : arrêter puis relancer `npm run server` ; recharger : toujours connecté (session en base).
+62. **Sessions** : se connecter au même compte dans un autre navigateur ; dans le premier, « Sessions ouvertes » en montre deux ; « Révoquer » l'autre : il est déconnecté à son rechargement.
+63. **Lien magique et Google** : « Recevoir un lien de connexion » (lien dans `/dev/mailbox`, une seule utilisation). Google seulement avec des identifiants OAuth de développement dans `.env` : « Créer mon compte avec Google » puis « Se connecter avec Google ».
+64. **Mot de passe oublié** : lien dans `/dev/mailbox`, choisir un nouveau mot de passe ; l'ancien ne marche plus, les autres sessions sont fermées.
+65. **Limites** : six mauvais mots de passe d'affilée : « Trop d'essais » au sixième.
+66. **Préférences** : avatar, visibilité du statut, thème, réduire les mouvements ; enregistrées après rechargement.
+67. **Mes données** : « Télécharger mes données » donne un JSON lisible (pas de mot de passe ni de jeton).
+68. **Suppression** : recopier son pseudo, confirmer : retour à l'accueil, « Se connecter » ; la connexion avec l'ancien e-mail échoue.
+
 ## Critères de l'étape A
 
 | Critère                                                     | Vérification                                    |
@@ -553,6 +693,26 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 | Bonus : glisser-déposer, ombres, sons, Stockfish multi-thread, PWA | étapes 53–57                                                                   |
 | Tests                                                              | 161 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 18 serveur, 35 web  |
 
+## Critères de G1 (phase 3)
+
+| Critère                                                                                           | Vérification                                                                                                |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| PostgreSQL requis ; inscription et sessions survivent à un redémarrage                            | test « sessions en base… redémarrage » ; démarrage refusé sans `DATABASE_URL` ; étape 61                    |
+| `better-auth` épinglé en 1.7.29 ; mot de passe jamais en clair                                    | `apps/server/package.json` ; tests Argon2id et « mot de passe haché »                                       |
+| Inscription, connexion, déconnexion, reset, lien magique                                          | tests d'intégration ; étapes 59–64                                                                          |
+| OAuth Google                                                                                      | codé et documenté ; **non vérifié ici** (identifiants requis), étape 63                                     |
+| Déclaration d'âge exigée ; moins de 15 ans refusé                                                 | tests unitaires et d'intégration ; étape 59                                                                 |
+| Révocation d'une session en base ; plus d'API authentifiée ensuite                                | test « révocation d'une session » ; étape 62                                                                |
+| Export JSON ; suppression : plus de connexion, profil anonymisé, « Joueur retiré », achats prévus | tests « export JSON » et « suppression : anonymisation » ; étapes 67–68                                     |
+| On joue encore en invité (local et code de salle)                                                 | smoke test WebSocket ; étape 58                                                                             |
+| Abus de connexion / reset limités                                                                 | tests « une rafale… est limitée (429) » ; étape 65                                                          |
+| Aucun secret dans git ; `.env.example` sans valeur réelle ; notice MIT de Better Auth             | `.gitignore`, `.env.example`, `licenses/`                                                                   |
+| Tests                                                                                             | 183 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 40 serveur (dont 15 sur PostgreSQL réel), 35 web |
+
+Les tests d'intégration des comptes créent une base temporaire `jeux_test_…` sur le PostgreSQL de
+`DATABASE_URL` (lu dans `.env`), puis la suppriment. Sans PostgreSQL joignable, ils sont ignorés et
+le signalent.
+
 ## Licence
 
 Ce projet est distribué sous **GNU General Public License v3.0** (`GPL-3.0-only`). Le texte
@@ -568,7 +728,10 @@ Bibliothèques tierces distribuées avec le build, dont les notices d'origine so
 | three        | 0.187.0 | MIT          |
 | stockfish    | 19.0.1  | GPL-3.0      |
 
-Le serveur et le protocole utilisent aussi `ws` (MIT) et `zod` (MIT).
+Le serveur et le protocole utilisent aussi `ws` (MIT) et `zod` (MIT) ; les comptes, Better Auth
+(MIT, notice dans [`licenses/`](licenses/better-auth.LICENSE.md)), `pg` (MIT) et
+`@node-rs/argon2` (MIT). La liste complète des paquets embarqués dans le serveur et leurs notices
+est produite à chaque build dans `apps/server/dist/licenses/` (toutes MIT, ISC ou BSD-2-Clause).
 
 Ces licences sont compatibles avec un dépôt GPL-3.0. Aucun asset tiers (modèle, texture, son,
 icône) n'est inclus : pièces, plateaux, sons et icônes sont générés par le code.
@@ -587,12 +750,13 @@ chargement.
 
 ## Hors périmètre
 
-Comptes, authentification, paiements, publicité, réseaux sociaux ; variantes d'échecs et de Ludo
+Paiements, publicité, réseaux sociaux (les comptes arrivent avec la phase 3) ; variantes d'échecs et de Ludo
 non décrites ; chat vocal, tournois, classement persistant, matchmaking ; moteur physique ;
 backend lourd ; déploiement public en WSS. Ces sujets relèvent de la phase 3 (cahier des charges
 distinct), qui ne commence qu'après la validation de l'étape E.
 
-## MVP et phase 2
+## MVP, phase 2 et phase 3
 
 - **MVP** : A (fondations + échecs hotseat) → B (Stockfish) → C (Ludo local) → D (animations, transitions, polish responsive). Chaque étape attend la validation du relecteur.
 - **Phase 2** : E (multijoueur WebSocket en LAN, docker-compose) → F (reprise formalisée, accessibilité, performance, PWA optionnelle).
+- **Phase 3** (cahier des charges distinct) : G1 (comptes, PostgreSQL) → G2 (serveur public WSS, ticket, test de charge) → G3 (amis) → G4 (parties entre amis) → G5 (historique, reprise) → G6 (succès, monnaie gagnée) → G7 (cosmétiques) → G8 (paiements réels). Même règle : validation du relecteur à chaque sous-étape.

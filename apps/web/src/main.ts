@@ -32,6 +32,21 @@ const router = new Router(
       load: () => import('./ludo/ludo-screen').then((m) => m.ludoScreen),
     },
     {
+      path: '/compte',
+      title: 'Mon compte — Salle de jeux 3D',
+      load: () => import('./account/account-screen').then((m) => m.accountScreen),
+    },
+    {
+      path: '/compte/nouveau-mot-de-passe',
+      title: 'Nouveau mot de passe — Salle de jeux 3D',
+      load: () => import('./account/reset-screen').then((m) => m.resetScreen),
+    },
+    {
+      path: '/dev/mailbox',
+      title: 'Boîte de réception (développement) — Salle de jeux 3D',
+      load: () => import('./account/mailbox-screen').then((m) => m.mailboxScreen),
+    },
+    {
       path: '/ludo',
       title: 'Ludo — Salle de jeux 3D',
       // Code-splitting : ludo-core et la scène du Ludo ne sont chargés qu'à l'entrée dans le jeu.

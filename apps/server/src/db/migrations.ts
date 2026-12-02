@@ -1,0 +1,127 @@
+/**
+ * Migrations SQL versionnées, appliquées dans l'ordre au démarrage (voir migrate.ts) et
+ * enregistrées dans la table schema_migrations. Une migration publiée ne se modifie JAMAIS :
+ * toute évolution passe par une nouvelle entrée.
+ *
+ * Le SQL est embarqué ici (et non dans des fichiers .sql) pour que le serveur, assemblé en un
+ * seul fichier par esbuild, n'ait aucun chemin à résoudre à l'exécution.
+ *
+ * 001 : tables de Better Auth 1.7.29 (user, session, account, verification, rateLimit) et
+ * colonnes du plugin username, générées par scripts/print-auth-schema.ts, puis complétées par
+ * des valeurs par défaut et des contraintes.
+ * 002 : journal de sécurité et écritures d'achat (conservées après anonymisation d'un compte).
+ */
+export interface Migration {
+  id: string;
+  sql: string;
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    id: '001_auth',
+    sql: `
+create table "user" (
+  "id" text not null primary key,
+  "name" text not null,
+  "email" text not null unique,
+  "emailVerified" boolean not null,
+  "image" text,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "username" text unique,
+  "displayUsername" text,
+  "birthYear" integer not null,
+  "accountState" text not null default 'active'
+    check ("accountState" in ('active', 'anonymized')),
+  "statusVisibility" text not null default 'friends'
+    check ("statusVisibility" in ('everyone', 'friends', 'invisible')),
+  "theme" text not null default 'dark' check ("theme" in ('dark', 'light')),
+  "reducedMotion" boolean not null default false,
+  "avatar" text not null default 'pion',
+  "anonymizedAt" timestamptz
+);
+
+create table "session" (
+  "id" text not null primary key,
+  "expiresAt" timestamptz not null,
+  "token" text not null unique,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz not null,
+  "ipAddress" text,
+  "userAgent" text,
+  "userId" text not null references "user" ("id") on delete cascade
+);
+
+create table "account" (
+  "id" text not null primary key,
+  "accountId" text not null,
+  "providerId" text not null,
+  "userId" text not null references "user" ("id") on delete cascade,
+  "accessToken" text,
+  "refreshToken" text,
+  "idToken" text,
+  "accessTokenExpiresAt" timestamptz,
+  "refreshTokenExpiresAt" timestamptz,
+  "scope" text,
+  "password" text,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz not null
+);
+
+create table "verification" (
+  "id" text not null primary key,
+  "identifier" text not null,
+  "value" text not null,
+  "expiresAt" timestamptz not null,
+  "createdAt" timestamptz default CURRENT_TIMESTAMP not null,
+  "updatedAt" timestamptz default CURRENT_TIMESTAMP not null
+);
+
+create table "rateLimit" (
+  "id" text not null primary key,
+  "key" text not null unique,
+  "count" integer not null,
+  "lastRequest" bigint not null
+);
+
+create index "session_userId_idx" on "session" ("userId");
+create index "account_userId_idx" on "account" ("userId");
+create index "verification_identifier_idx" on "verification" ("identifier");
+`,
+  },
+  {
+    id: '002_audit_purchases',
+    sql: `
+-- Journal de sécurité visible par le joueur (aucune IP, aucun agent utilisateur).
+create table audit_security (
+  id bigserial primary key,
+  user_id text not null references "user" ("id") on delete cascade,
+  type text not null,
+  created_at timestamptz not null default now()
+);
+create index audit_security_user_idx on audit_security (user_id, created_at desc);
+
+-- Écritures d'achat (la boutique arrive en G8). Elles sont CONSERVÉES quand un compte est
+-- anonymisé : les comptes ne sont jamais supprimés physiquement (anonymisation), et
+-- « on delete restrict » empêche toute suppression d'un compte qui a des achats.
+-- Aucune donnée de carte n'est stockée (c'est le prestataire de paiement).
+create table purchases (
+  id bigserial primary key,
+  user_id text not null references "user" ("id") on delete restrict,
+  sku text not null,
+  provider text not null,
+  external_id text,
+  amount_cents integer not null check (amount_cents >= 0),
+  currency text not null,
+  state text not null,
+  idempotency_key text not null unique,
+  invoice_number text,
+  amount_excl_tax_cents integer,
+  tax_rate_basis_points integer,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index purchases_user_idx on purchases (user_id);
+`,
+  },
+];
