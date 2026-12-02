@@ -21,3 +21,4 @@ export {
 } from './game.js';
 export { LOW_GAIN, NEAR_ARRIVAL, chooseAiMove, isThreatened } from './ai.js';
 export { restoreLudoGame } from './serialize.js';
+export { tokensAfter } from './replay.js';

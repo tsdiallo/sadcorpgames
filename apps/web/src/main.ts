@@ -37,6 +37,16 @@ const router = new Router(
       load: () => import('./account/account-screen').then((m) => m.accountScreen),
     },
     {
+      path: '/parties',
+      title: 'Mes parties — Salle de jeux 3D',
+      load: () => import('./account/history-screen').then((m) => m.historyScreen),
+    },
+    {
+      path: '/parties/:id',
+      title: 'Revoir une partie — Salle de jeux 3D',
+      load: () => import('./account/replay-screen').then((m) => m.replayScreen),
+    },
+    {
       path: '/amis',
       title: 'Amis — Salle de jeux 3D',
       load: () => import('./account/friends-screen').then((m) => m.friendsScreen),

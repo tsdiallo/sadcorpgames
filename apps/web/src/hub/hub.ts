@@ -48,6 +48,57 @@ export const hubScreen: ScreenFactory = (root) => {
     '👥 Amis',
     friendsBadge,
   );
+  // Mes parties (G5) : historique, et partie en ligne en cours à reprendre.
+  const gamesLink = h(
+    'a',
+    { class: 'btn', href: '/parties', 'data-link': true, hidden: true },
+    '📜 Mes parties',
+  );
+  const onlineResume = h('div', { class: 'resume-list' });
+  const refreshActive = (): void => {
+    void fetch('/api/games/active', { credentials: 'same-origin' })
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<{ active: { code: string; game: 'chess' | 'ludo' } | null }>)
+          : null,
+      )
+      .then((data) => {
+        const a = data?.active;
+        replace(
+          onlineResume,
+          a
+            ? h(
+                'section',
+                { class: 'resume', 'aria-label': 'Partie en ligne en cours' },
+                h(
+                  'div',
+                  {},
+                  h(
+                    'strong',
+                    {},
+                    `Une partie ${a.game === 'chess' ? 'd’échecs' : 'de Ludo'} en ligne t’attend.`,
+                  ),
+                  h(
+                    'div',
+                    { class: 'muted' },
+                    'Ta place est gardée 24 heures : reprends-la sur cet appareil ou un autre.',
+                  ),
+                ),
+                h(
+                  'a',
+                  {
+                    class: 'btn btn-primary',
+                    href: `/${a.game}/room/${a.code}`,
+                    'data-link': true,
+                  },
+                  'Reprendre',
+                ),
+              )
+            : null,
+        );
+      })
+      .catch(() => {});
+  };
   const refreshFriends = (): void => {
     void fetch('/api/friends', { credentials: 'same-origin' })
       .then((r) => (r.ok ? (r.json() as Promise<{ incoming: unknown[] }>) : null))
@@ -89,9 +140,11 @@ export const hubScreen: ScreenFactory = (root) => {
       const pseudo = data?.user?.displayUsername;
       accountLink.textContent = pseudo ? `👤 ${pseudo}` : '👤 Se connecter';
       friendsLink.hidden = !pseudo;
+      gamesLink.hidden = !pseudo;
       if (pseudo) {
         refreshFriends();
         refreshInvites();
+        refreshActive();
       }
       void presence.sync(Boolean(pseudo));
       accountLink.setAttribute(
@@ -140,9 +193,18 @@ export const hubScreen: ScreenFactory = (root) => {
             'Choisis ton jeu. Tout se passe dans ton navigateur ; le compte est facultatif.',
           ),
         ),
-        h('div', { class: 'hub-actions' }, accountLink, friendsLink, soundButton, themeButton),
+        h(
+          'div',
+          { class: 'hub-actions' },
+          accountLink,
+          friendsLink,
+          gamesLink,
+          soundButton,
+          themeButton,
+        ),
       ),
       inviteBox,
+      onlineResume,
       resume,
       h(
         'nav',

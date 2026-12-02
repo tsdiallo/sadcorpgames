@@ -4,7 +4,7 @@ import type { ServerMessage } from '@jeux/protocol';
 import { ChessRoom } from './chess-room.js';
 import { clientIp } from './config.js';
 import { ClientConnection } from './connection.js';
-import type { GameRecord } from './games/record.js';
+import { finishedOnly, type GameRecord } from './games/record.js';
 import { LudoRoom } from './ludo-room.js';
 import { createGameLimiter, createRoomLimiter } from './rate-limit.js';
 import { RoomRegistry } from './rooms.js';
@@ -28,7 +28,7 @@ function harness() {
   const registry = new RoomRegistry(
     (code, game, options) =>
       game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
-    (r) => records.push(r),
+    finishedOnly((r) => records.push(r)),
   );
   const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
   const client = (account: { userId: string; pseudo: string } | null, ip = '10.0.0.1') => {
@@ -128,15 +128,51 @@ describe('fin de partie enregistrée (games)', () => {
     ]);
   });
 
-  it('partie interrompue (grâce dépassée) : enregistrée « aborted »', () => {
+  it('invité déconnecté plus de 3 min : partie interrompue, enregistrée « aborted »', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const g = h.client(null, '10.0.0.2');
+    g.send({ type: 'join_room', code });
+    g.conn.closed();
+    expect(a.socket.last('opponent_disconnected')?.graceSeconds).toBe(180);
+    vi.advanceTimersByTime(3 * 60_000 + 1000);
+    expect(h.records.map((r) => r.status)).toEqual(['aborted']);
+  });
+
+  it('compte déconnecté (G5) : siège gardé 24 h, sans délai d’inactivité ; reprise par le compte', () => {
     const h = harness();
     const a = h.client(alice);
     a.send({ type: 'create_room', game: 'chess', options: {} });
     const code = a.socket.last('room_created')?.code ?? '';
     const b = h.client(bruno, '10.0.0.2');
     b.send({ type: 'join_room', code });
+    a.send({ type: 'chess_move', from: 'e2', to: 'e4' }); // c'est à Bruno (Noirs)
     b.conn.closed();
-    vi.advanceTimersByTime(3 * 60_000 + 1000);
+    expect(a.socket.last('opponent_disconnected')?.graceSeconds).toBe(24 * 3600);
+    // Ni les 3 min de grâce ni les 5 min d'inactivité ne s'appliquent à un compte absent.
+    vi.advanceTimersByTime(6 * 60 * 60_000);
+    expect(h.records).toHaveLength(0);
+    // Bruno revient (nouvel onglet, même compte) : même siège, même position, à lui de jouer.
+    const back = h.client(bruno, '10.0.0.3');
+    back.send({ type: 'join_room', code });
+    expect(back.socket.last('room_state')?.you.seat).toBe('b');
+    back.send({ type: 'chess_move', from: 'e7', to: 'e5' });
+    const state = a.socket.last('game_state')?.state as ChessGameState;
+    expect(state.moves).toHaveLength(2);
+  });
+
+  it('compte absent plus de 24 h : partie close « aborted »', () => {
+    const h = harness();
+    const a = h.client(alice);
+    a.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const b = h.client(bruno, '10.0.0.2');
+    b.send({ type: 'join_room', code });
+    a.send({ type: 'chess_move', from: 'e2', to: 'e4' }); // au tour de Bruno, absent
+    b.conn.closed();
+    vi.advanceTimersByTime(24 * 60 * 60_000 + 1000);
     expect(h.records.map((r) => r.status)).toEqual(['aborted']);
   });
 

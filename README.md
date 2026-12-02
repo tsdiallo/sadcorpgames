@@ -3,9 +3,8 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : phase 3, sous-étape G4 livrée** (parties entre amis : invitations, file des sièges),
-> en attente de validation. MVP (A à D), phase 2 (E), G1 (comptes), G2 (serveur WSS, ticket,
-> test de charge) et G3 (amis) validés.
+> **État : phase 3, sous-étape G5 livrée** (historique, reprise et revisionnage des parties en
+> ligne), en attente de validation. MVP (A à D), phase 2 (E) et G1 à G4 validés.
 
 ## Lancement
 
@@ -360,7 +359,7 @@ Test de fumée d'un serveur lancé (deux vrais clients WebSocket, coup illégal 
 - **Identité d'onglet** : identifiant anonyme aléatoire en `sessionStorage` (un nouvel onglet = un
   nouveau joueur), avec une copie en `localStorage` valable 90 s pour survivre à une fermeture
   accidentelle ; aucune donnée personnelle. Recharger la page rejoint le même siège.
-- **Déconnexion** : le siège est gardé **3 minutes** (veille du téléphone, changement
+- **Déconnexion** : le siège est gardé **3 minutes** (24 h pour un compte depuis G5) (veille du téléphone, changement
   d'application, perte réseau ; reconnexion automatique, bandeau « Reconnexion… »). Passé ce
   délai :
   - échecs : la partie est **annulée** (personne ne gagne) ;
@@ -370,7 +369,9 @@ Test de fumée d'un serveur lancé (deux vrais clients WebSocket, coup illégal 
   - Ludo : le siège est repris par l'IA.
 - **Salle** : détruite après 15 minutes sans aucune activité.
 - **Redémarrage du serveur** : les salles sont en mémoire, elles sont perdues ; les clients
-  affichent « Cette salle n'existe plus » et reviennent au choix du mode.
+  affichent « Cette salle n'existe plus » et reviennent au choix du mode. _Depuis G5, une
+  partie **commencée** est persistée et recréée au redémarrage ; un joueur connecté à un compte
+  garde sa place 24 h (voir « Phase 3 — G5 »)._
 - **Protections** : origine WebSocket vérifiée (même hôte, ou liste `ALLOWED_ORIGINS`, jamais
   `*`) ; messages limités à 4 Ko et validés par schéma ; 20 messages de jeu par seconde et
   6 créations / entrées de salle par minute et par adresse IP ; ping applicatif toutes les 15 s.
@@ -734,6 +735,67 @@ Quand plusieurs amis acceptent alors qu'il ne reste pas assez de places :
   réattribué plus tard à une autre salle, l'ancienne invitation ne mène pas dedans.
 - Suppression de compte : ses invitations sont effacées.
 
+## Phase 3 — G5 : historique, reprise, revisionnage
+
+### Parties persistées
+
+Chaque partie **en ligne** arbitrée par le serveur est enregistrée en base :
+
+- **au démarrage** : ligne `games` (statut « en cours ») et ses sièges (compte, invité ou IA) ;
+- **pendant la partie** : un **instantané complet** de la salle (état de jeu, sièges et, pour le
+  Ludo, **tous** les événements depuis le début), réécrit au plus une fois par seconde, hors du
+  chemin du coup ;
+- **à la fin** : statut, gagnant, classement, nombre de coups et dernier instantané.
+
+Une partie contre un ami ou un invité apparaît chez **chaque compte** qui l'a jouée. Les parties
+**locales** (contre l'ordinateur dans le navigateur, à deux sur un appareil) restent dans le
+navigateur comme avant : le serveur ne les a pas arbitrées.
+
+### Reprendre une partie en cours
+
+- **Invité** : rien ne change, sa place est gardée **3 minutes** (étape E).
+- **Joueur connecté à un compte** : sa place est gardée **24 heures** (`TIMINGS.accountResume`,
+  à calibrer).
+  - Il peut fermer l'onglet, changer d'appareil, revenir le lendemain.
+  - L'accueil affiche « Une partie … en ligne t'attend — Reprendre », et « Mes parties » montre
+    la partie « En cours » avec un bouton « Reprendre ».
+  - Pendant son absence, le délai d'inactivité de 5 minutes ne s'applique pas quand c'est à lui
+    de jouer : c'est le délai de reprise qui court. Le délai d'inactivité reprend dès son retour.
+  - L'adversaire voit « s'est déconnecté. Sa place est gardée 24 h : il pourra reprendre la
+    partie plus tard ».
+- **Redémarrage du serveur** : les parties en cours sont **recréées au démarrage** depuis leur
+  dernier instantané, sous leur code de salle (« 1 partie(s) en cours reprise(s) » dans le
+  journal). Chacun y retrouve son siège et la position.
+  - L'instantané est revérifié par chess-core (coups rejoués) ou ludo-core.
+  - Les invités d'une partie reprise ont 3 minutes pour revenir.
+- **Personne ne revient en 24 h** : la partie est close « interrompue ».
+- Un compte n'a jamais deux parties en cours à la fois (G4).
+
+### Historique et revisionnage
+
+- **« Mes parties »** (`/parties`, lien sur l'accueil une fois connecté) :
+  - les parties en ligne, les plus récentes d'abord, filtrables Toutes / Échecs / Ludo ;
+  - pour chacune : jeu, résultat (victoire, défaite, nulle, place au Ludo, interrompue, en
+    cours), adversaires (pseudo, « Invité » ou « Ordinateur »), date, nombre de coups ;
+  - 20 par page, bouton « Voir plus ».
+- **« Revoir »** (`/parties/:id`) : un plateau **2D** léger et lisible sur téléphone.
+  - Curseur : début / précédent / suivant / fin, glissière, liste cliquable, flèches du clavier.
+  - Le coup ou l'événement courant est décrit en phrase.
+  - **Échecs** :
+    - position après chaque coup (FEN calculée par le serveur), dernier coup surligné ;
+    - plateau tourné du côté du joueur ;
+    - **PGN** copiable et téléchargeable (`.pgn`), relisible par chess.js (vérifié par un test).
+  - **Ludo** :
+    - le plateau est le même dessin que la texture 3D, vu de dessus, avec la lettre de chaque
+      pion ;
+    - les positions sont reconstruites depuis la file **complète** des événements, par la
+      fonction pure `tokensAfter` de ludo-core ;
+    - un test vérifie, à chaque étape de parties simulées entières, que la position rejouée est
+      exactement l'état réel.
+- **Confidentialité** : une partie n'est visible que des comptes qui l'ont jouée (sinon 404).
+- **Suppression de compte** : ses parties sont gardées pour les adversaires, qui voient
+  « Joueur retiré ».
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -855,6 +917,15 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 86. **Refus et expiration** : B refuse : A voit « a refusé », la salle reste ouverte. Une invitation sans réponse expire après 10 minutes (« sans réponse ») ; la carte, elle, disparaît après 2 minutes.
 87. **Code et blocage** : un non-ami rejoint toujours avec le code. A bloque B : B n'apparaît plus dans le panneau d'invitation de A, et une invitation déjà reçue disparaît de la cloche de B.
 88. **Ludo à 3 humains** : A crée une salle de Ludo (4 places, 3 humains) et invite B et C ; les deux acceptent, la partie commence avec la 4ᵉ couleur à l'IA.
+
+**Phase 3 — G5 (historique, reprise, revisionnage) : deux comptes A et B :**
+
+89. **Reprise après fermeture** : A et B jouent une partie d'échecs en ligne ; après quelques coups, A ferme son onglet. B voit « sa place est gardée 24 h ». A rouvre le site (même compte, autre onglet ou autre appareil) : l'accueil affiche « Une partie d'échecs en ligne t'attend — Reprendre » ; A retrouve son siège et la position.
+90. **Redémarrage du serveur** : pendant une partie, arrêter puis relancer `npm run server` (ou le conteneur). Le journal affiche « 1 partie(s) en cours reprise(s) » ; A et B reprennent la partie au même coup.
+91. **Historique** : finir la partie ; « 📜 Mes parties » de A et de B la montre (résultat de chacun, adversaire, date). Les filtres Échecs / Ludo trient la liste.
+92. **Revoir** : « Revoir » ; parcourir avec ◀ ▶, la glissière, la liste et les flèches du clavier ; « Copier le PGN » puis le coller dans un outil d'échecs (lichess.org/paste, par exemple) : la partie est relue à l'identique.
+93. **Revoir une partie de Ludo** : même chose ; les pions bougent case par case dans le bon ordre, les pions pris retournent à l'écurie.
+94. **Confidentialité** : un compte C qui ouvre l'adresse `/parties/<id>` d'une partie de A et B reçoit « Partie introuvable ».
 
 ## Critères de l'étape A
 
@@ -984,6 +1055,17 @@ le signalent.
 | Blocage : pas d'invitation dans les deux sens                                             | test « pas d'invitation vers un non-ami ni entre joueurs bloqués » ; étape 87                               |
 | Refus, expiration : hôte informé, salle conservée                                         | tests « refus… », « place réservée non utilisée… » ; étape 86                                               |
 | Tests                                                                                     | 216 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 73 serveur (dont 38 sur PostgreSQL réel), 35 web |
+
+## Critères de G5 (phase 3)
+
+| Critère                                                                                 | Vérification                                                                                                                                                         |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Une partie en ligne figée au milieu se reprend après fermeture d'onglet, avec le compte | tests « compte déconnecté… reprise » et « partie figée… redémarrage du serveur » ; vérifié dans le navigateur (fermeture, redémarrage, « Reprendre ») ; étapes 89–90 |
+| Une partie terminée se revoit coup par coup ; PGN relisible par chess.js                | test « historique… » (mat du berger relu par chess.js) ; vérifié dans le navigateur ; étapes 91–92                                                                   |
+| Ludo : revisionnage fidèle (events[])                                                   | tests `tokensAfter` (chaque étape = état réel) et « Ludo : tous les événements sont gardés » ; étape 93                                                              |
+| La partie apparaît chez chaque compte concerné ; visible d'eux seuls                    | test « historique… » (gagnant et perdant ; 404 pour un tiers) ; étape 94                                                                                             |
+| Pas de régression de charge                                                             | [`docs/charge-g2.md`](docs/charge-g2.md), « Relance en G5 » (p95 40,5 ms, 0 %)                                                                                       |
+| Tests                                                                                   | 225 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 78 serveur (dont 41 sur PostgreSQL réel), 35 web                                                          |
 
 ## Licence
 

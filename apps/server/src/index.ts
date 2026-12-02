@@ -6,7 +6,9 @@ import { startAccounts } from './accounts/index.js';
 import { ChessRoom } from './chess-room.js';
 import { consumeTicket, sweepTickets } from './accounts/tickets.js';
 import { ConfigError, clientIp, isOriginAllowed, loadAuthConfig, loadConfig } from './config.js';
-import { createGameRecorder } from './games/record.js';
+import { createGameStore } from './games/record.js';
+import { restoreActiveGames } from './games/restore.js';
+import { createGamesRoutes } from './games/routes.js';
 import { PresenceHub } from './friends/presence.js';
 import { createFriendsRoutes } from './friends/routes.js';
 import { FriendsService } from './friends/service.js';
@@ -49,6 +51,7 @@ const accounts = await startAccounts(
   console.error(`[db] démarrage impossible : ${(err as Error).message}`);
   process.exit(1);
 });
+const gameStore = createGameStore(accounts.pool);
 // Amis et présence (G3) : la présence lit dans le registre si un compte est en partie.
 const friendsService = new FriendsService(accounts.pool);
 const presence: PresenceHub = new PresenceHub(accounts.pool, friendsService, (userId) =>
@@ -57,7 +60,7 @@ const presence: PresenceHub = new PresenceHub(accounts.pool, friendsService, (us
 const registry = new RoomRegistry(
   (code, game, options) =>
     game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
-  createGameRecorder(accounts.pool),
+  gameStore,
   (userIds) => presence.changed(userIds),
 );
 hooks.friends = createFriendsRoutes({ service: friendsService, presence });
@@ -65,6 +68,14 @@ hooks.onUserUpdated = (userId) => presence.changed([userId]);
 // Parties entre amis (G4).
 const invites = new InvitesService(accounts.pool, registry, presence, friendsService);
 hooks.invites = createInvitesRoutes(invites);
+hooks.games = createGamesRoutes(accounts.pool, registry);
+// Reprise (G5) : les parties en cours persistées sont recréées ; leurs joueurs y reviennent.
+const restored = await restoreActiveGames(accounts.pool, registry);
+if (restored.restored || restored.closed) {
+  console.log(
+    `[parties] ${restored.restored} partie(s) en cours reprise(s), ${restored.closed} close(s) (plus de 24 h).`,
+  );
+}
 const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
 const serveStatic = config.webDist ? createStaticHandler(config.webDist) : null;
 const startedAt = Date.now();
@@ -177,7 +188,8 @@ function shutdown(): void {
   registry.disposeAll();
   invites.dispose();
   wss.close();
-  void accounts.pool.end();
+  // Dernières positions écrites avant de fermer la base : les parties reprendront au redémarrage.
+  void gameStore.flush().finally(() => void accounts.pool.end());
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();
 }

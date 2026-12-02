@@ -1,4 +1,4 @@
-# Rapport de test de charge — phase 3 (G2, relancé en G3)
+# Rapport de test de charge — phase 3 (G2, relancé en G3 et G5)
 
 Mesures réelles du 2 décembre 2026, refaites à l'identique avec les commandes ci-dessous. Aucun
 chiffre de ce rapport n'est estimé : tout vient de `apps/server/scripts/load-test.mjs`.
@@ -127,6 +127,22 @@ Lecture :
   explique ces 150 à 200 ms.
 - **Piste si besoin** (sans objet à cette échelle) : garder en mémoire la liste d'amis des
   joueurs connectés.
+
+## Relance en G5 : avec la persistance des parties
+
+Depuis G5, chaque partie en ligne est écrite en base au démarrage, pendant la partie (instantané
+au plus une fois par seconde et par partie) et à la fin. Même scénario que ci-dessus (100 clients,
+25 parties, 20 amis chacun) :
+
+| Mesure                                       | Résultat                  |
+| -------------------------------------------- | ------------------------- |
+| Parties terminées / enregistrées en base     | 25 / 25 / 25              |
+| Latence d'un coup p50 / **p95** / p99        | 12,9 / **40,5** / 59,0 ms |
+| **Taux d'erreurs**                           | **0 %**                   |
+| Statut « en partie » reçu par les amis (p95) | 216,9 ms                  |
+
+L'écriture des positions en cours de partie ne dégrade pas la latence des coups : elle reste au
+niveau de G2 et G3, et l'écriture a lieu hors du chemin du coup.
 
 ## Refaire le test
 

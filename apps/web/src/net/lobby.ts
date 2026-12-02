@@ -280,7 +280,11 @@ export function onlineBanner(
     } else if (e.kind === 'message') {
       const m = e.message;
       if (m.type === 'opponent_disconnected') {
-        opponentAway = `${seatName(m.seat)} s’est déconnecté. Sa place est gardée 3 minutes.`;
+        // G5 : un compte garde sa place 24 h (il reprendra la partie), un invité 3 minutes.
+        opponentAway =
+          (m.graceSeconds ?? 180) >= 3600
+            ? `${seatName(m.seat)} s’est déconnecté. Sa place est gardée ${Math.round((m.graceSeconds ?? 0) / 3600)} h : il pourra reprendre la partie plus tard.`
+            : `${seatName(m.seat)} s’est déconnecté. Sa place est gardée 3 minutes.`;
         show(opponentAway);
       } else if (m.type === 'opponent_reconnected') {
         opponentAway = null;

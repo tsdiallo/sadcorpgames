@@ -10,7 +10,7 @@ import {
   type SeatInfo,
   type ServerMessage,
 } from '@jeux/protocol';
-import type { GameRecorder } from './games/record.js';
+import type { GameRecord, GameStore, RoomSnapshot } from './games/record.js';
 
 /**
  * Salles en mémoire (éphémères). Une salle garde ses membres par `playerId` (aléatoire, attribué
@@ -60,8 +60,10 @@ export abstract class Room {
   /** Sièges au démarrage (un siège Ludo repris par l'IA garde ici son joueur d'origine). */
   private participants = new Map<Seat, { kind: 'human' | 'guest'; userId: string | null }>();
   private recorded = false;
-  /** Enregistrement de fin de partie (absent dans les tests unitaires). */
-  recorder: GameRecorder | null = null;
+  /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
+  store: GameStore | null = null;
+  /** Partie abandonnée par tous (24 h sans personne) : terminée « aborted ». */
+  private abandoned = false;
   /** Les comptes de cette salle ont peut-être changé de statut (en partie / plus en partie). */
   onPresence: ((userIds: string[]) => void) | null = null;
   /**
@@ -93,6 +95,14 @@ export abstract class Room {
   /** Sièges tenus par l'IA (Ludo). */
   protected aiSeats(): Seat[] {
     return [];
+  }
+  /** Options de création à garder dans l'instantané (couleurs déjà tirées). */
+  protected abstract snapshotOptions(): unknown;
+  /** Recharge l'état de jeu d'un instantané (validé par chess-core / ludo-core). */
+  protected abstract restoreState(snapshot: RoomSnapshot): boolean;
+  /** Tous les événements depuis le début (Ludo), pour le revisionnage. */
+  protected fullEvents(): unknown[] | undefined {
+    return undefined;
   }
   /** Résultat à enregistrer quand la partie est finie. */
   protected abstract result(): {
@@ -159,6 +169,14 @@ export abstract class Room {
         });
       }
       this.start();
+      this.store?.started({
+        id: this.gameId,
+        kind: this.game,
+        roomCode: this.code,
+        startedAt: this.startedAt,
+        players: this.playersRecord(),
+        snapshot: this.snapshot(),
+      });
       this.presenceChanged();
       this.broadcast({ type: 'game_started', code: this.code });
       this.broadcastRoomState();
@@ -176,7 +194,10 @@ export abstract class Room {
     member.conn = conn;
     if (reconnect) this.broadcast({ type: 'opponent_reconnected', seat: member.seat }, member);
     this.broadcastRoomState();
-    if (this.started) this.sendState(member);
+    if (this.started) {
+      this.sendState(member);
+      this.armTurnTimer(); // le délai d'inactivité reprend quand le joueur au trait revient
+    }
   }
 
   /** Départ volontaire : le siège est libéré comme après le délai de grâce. */
@@ -192,7 +213,10 @@ export abstract class Room {
     this.loseSeat(member, 'disconnected');
   }
 
-  /** Connexion perdue : siège gardé TIMINGS.seatGrace. */
+  /**
+   * Connexion perdue : siège gardé TIMINGS.seatGrace (3 min) pour un invité, et
+   * TIMINGS.accountResume (24 h) pour un compte, qui peut reprendre sa partie plus tard.
+   */
   disconnect(member: Member, conn?: Connection): void {
     if (member.conn === null) return;
     // Le siège a déjà été repris par une autre connexion (autre onglet du même compte).
@@ -207,12 +231,31 @@ export abstract class Room {
       this.broadcastRoomState();
       return;
     }
-    this.broadcast({ type: 'opponent_disconnected', seat: member.seat }, member);
-    this.broadcastRoomState();
+    this.startGrace(member);
+  }
+
+  private graceFor(member: Member): number {
+    return member.userId ? TIMINGS.accountResume : TIMINGS.seatGrace;
+  }
+
+  private startGrace(member: Member, broadcast = true): void {
+    const grace = this.graceFor(member);
+    if (broadcast) {
+      this.broadcast(
+        {
+          type: 'opponent_disconnected',
+          seat: member.seat,
+          graceSeconds: Math.round(grace / 1000),
+        },
+        member,
+      );
+      this.broadcastRoomState();
+    }
+    this.armTurnTimer();
     member.graceTimer = setTimeout(() => {
       member.graceTimer = null;
       if (member.conn === null && !this.disposed) this.loseSeat(member, 'disconnected');
-    }, TIMINGS.seatGrace);
+    }, grace);
   }
 
   private loseSeat(member: Member, reason: 'disconnected' | 'inactive'): void {
@@ -223,29 +266,92 @@ export abstract class Room {
     this.afterChange();
   }
 
-  /** Enregistre la partie une seule fois, dès qu'elle est finie. */
+  private playersRecord(): GameRecord['players'] {
+    const human = new Set(this.humanSeats());
+    const seats = [...new Set([...this.humanSeats(), ...this.aiSeats()])];
+    return seats.map((seat) => {
+      const p = human.has(seat) ? this.participants.get(seat) : undefined;
+      return p ? { seat, kind: p.kind, userId: p.userId } : { seat, kind: 'ai', userId: null };
+    });
+  }
+
+  /** Instantané complet de la salle (reprise après redémarrage, revisionnage). */
+  snapshot(): RoomSnapshot {
+    const events = this.fullEvents();
+    return {
+      v: 1,
+      game: this.game,
+      options: this.snapshotOptions(),
+      members: this.members.map((m) => ({
+        seat: m.seat,
+        userId: m.userId,
+        playerId: m.playerId,
+        displayName: m.displayName,
+      })),
+      state: this.gameState(),
+      ...(events ? { events } : {}),
+    };
+  }
+
+  /** Enregistre la partie une seule fois, dès qu'elle est finie (ou abandonnée de tous). */
   private recordIfOver(): void {
-    if (this.recorded || !this.started || !this.isOver() || !this.gameId || !this.startedAt) return;
+    const over = this.isOver() || this.abandoned;
+    if (this.recorded || !this.started || !over || !this.gameId || !this.startedAt) return;
     this.recorded = true;
     this.presenceChanged();
     const r = this.result();
-    const human = new Set(this.humanSeats());
-    const seats = [...new Set([...this.humanSeats(), ...this.aiSeats()])];
-    this.recorder?.({
+    this.store?.finished({
       id: this.gameId,
       kind: this.game,
       roomCode: this.code,
-      status: r.status,
-      winner: r.winner,
-      ranking: r.ranking,
+      status: this.isOver() ? r.status : 'aborted',
+      winner: this.isOver() ? r.winner : null,
+      ranking: this.isOver() ? r.ranking : [],
       plies: r.plies,
       startedAt: this.startedAt,
       endedAt: new Date(),
-      players: seats.map((seat) => {
-        const p = human.has(seat) ? this.participants.get(seat) : undefined;
-        return p ? { seat, kind: p.kind, userId: p.userId } : { seat, kind: 'ai', userId: null };
-      }),
+      players: this.playersRecord(),
+      snapshot: this.snapshot(),
     });
+  }
+
+  /** Personne n'est revenu dans le délai : la partie est close, « interrompue ». */
+  abandon(): void {
+    if (!this.isActive()) return;
+    this.abandoned = true;
+    this.recordIfOver();
+  }
+
+  /**
+   * Recrée une partie en cours depuis son instantané (démarrage du serveur). Les joueurs sont
+   * absents : chacun retrouve son siège en revenant (compte : 24 h ; invité : 3 min).
+   */
+  restore(
+    snapshot: RoomSnapshot,
+    info: { gameId: string; startedAt: Date; players: GameRecord['players'] },
+  ): boolean {
+    if (!this.restoreState(snapshot)) return false;
+    this.started = true;
+    this.gameId = info.gameId;
+    this.startedAt = info.startedAt;
+    for (const p of info.players) {
+      if (p.kind !== 'ai')
+        this.participants.set(p.seat as Seat, { kind: p.kind, userId: p.userId });
+    }
+    for (const m of snapshot.members) {
+      const member: Member = {
+        playerId: m.playerId,
+        userId: m.userId,
+        seat: m.seat as Seat,
+        displayName: m.displayName,
+        conn: null,
+        graceTimer: null,
+      };
+      this.members.push(member);
+      this.startGrace(member, false);
+    }
+    this.touch();
+    return true;
   }
 
   protected removeMember(member: Member): void {
@@ -372,6 +478,9 @@ export abstract class Room {
     this.touch();
     this.broadcastState();
     this.armTurnTimer();
+    if (this.started && !this.isOver() && this.gameId) {
+      this.store?.progress(this.gameId, this.snapshot());
+    }
     this.recordIfOver();
   }
 
@@ -389,7 +498,8 @@ export abstract class Room {
     if (!this.started || this.isOver()) return;
     const seat = this.seatToPlay();
     const member = this.members.find((m) => m.seat === seat);
-    if (!seat || !member) return;
+    // Joueur au trait absent : pas de délai d'inactivité, c'est le délai de reprise qui court.
+    if (!seat || !member || member.conn === null) return;
     const warnAfter = TIMINGS.turnInactivity - TIMINGS.turnInactivityWarning;
     this.warnTimer = setTimeout(() => {
       this.broadcast({
@@ -421,7 +531,7 @@ export class RoomRegistry {
 
   constructor(
     private readonly factory: (code: string, game: 'chess' | 'ludo', options: unknown) => Room,
-    private readonly recorder: GameRecorder | null = null,
+    private readonly store: GameStore | null = null,
     private readonly onPresence: ((userIds: string[]) => void) | null = null,
   ) {}
 
@@ -442,8 +552,28 @@ export class RoomRegistry {
     let code = generateCode();
     while (this.rooms.has(code)) code = generateCode();
     const room = this.factory(code, game, options);
-    room.recorder = this.recorder;
+    room.store = this.store;
     room.onPresence = this.onPresence;
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  /** Recrée au démarrage une partie persistée « en cours ». */
+  restore(
+    code: string,
+    snapshot: RoomSnapshot,
+    info: { gameId: string; startedAt: Date; players: GameRecord['players'] },
+  ): Room | null {
+    if (this.rooms.has(code)) return null;
+    let room: Room;
+    try {
+      room = this.factory(code, snapshot.game, snapshot.options);
+    } catch {
+      return null;
+    }
+    room.store = this.store;
+    room.onPresence = this.onPresence;
+    if (!room.restore(snapshot, info)) return null;
     this.rooms.set(code, room);
     return room;
   }
@@ -462,9 +592,13 @@ export class RoomRegistry {
     for (const [code, room] of this.rooms) {
       // Inactive (aucun message, aucun coup) depuis 15 min — ce qui couvre une salle restée vide —,
       // ou plus aucun membre du tout (tous partis avant le début).
-      const idle = now - room.lastActivity >= TIMINGS.roomExpiry;
+      // Une partie en cours avec au moins un compte attend jusqu'à 24 h (reprise par compte).
+      const resumable = room.isActive() && room.userIds().length > 0;
+      const limit = resumable ? TIMINGS.accountResume : TIMINGS.roomExpiry;
+      const idle = now - room.lastActivity >= limit;
       if (idle || room.members.length === 0) {
         const ids = room.userIds();
+        room.abandon();
         room.dispose();
         this.rooms.delete(code);
         if (ids.length) this.onPresence?.(ids);

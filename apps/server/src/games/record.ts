@@ -1,10 +1,17 @@
 import type { Pool } from 'pg';
 
 /**
- * Enregistrement de fin de partie (phase 3, G2) : chaque partie en ligne arbitrée par le serveur
- * reçoit un identifiant `games.id` (UUID) et ses sièges sont notés (compte, invité ou IA).
- * C'est cet identifiant, et non un empreinte de PGN, qui servira aux gains et succès (G6) ; la
- * reprise et le revisionnage (G5) ajouteront l'état de jeu complet.
+ * Parties en ligne persistées (G2 → G5).
+ *
+ * - Au démarrage d'une partie arbitrée : ligne `games` (statut « playing ») et ses sièges
+ *   (`game_players` : compte, invité ou IA), avec un INSTANTANÉ complet de la salle.
+ * - À chaque changement : l'instantané est réécrit, au plus une fois par seconde et par partie
+ *   (les écritures en attente sont vidées à la fin de la partie et à l'arrêt du serveur).
+ * - À la fin : statut, gagnant, classement, nombre de coups et dernier instantané.
+ *
+ * L'instantané permet de REPRENDRE une partie après un redémarrage du serveur (salles
+ * recréées au démarrage) et de la REVOIR coup par coup. `games.id` reste l'identifiant qui
+ * servira aux gains (G6).
  */
 export interface GameRecord {
   id: string;
@@ -17,25 +24,141 @@ export interface GameRecord {
   startedAt: Date;
   endedAt: Date;
   players: { seat: string; kind: 'human' | 'guest' | 'ai'; userId: string | null }[];
+  /** Instantané final (absent dans certains tests). */
+  snapshot?: RoomSnapshot;
 }
 
-export type GameRecorder = (record: GameRecord) => void;
+export interface GameStart {
+  id: string;
+  kind: 'chess' | 'ludo';
+  roomCode: string;
+  startedAt: Date;
+  players: GameRecord['players'];
+  snapshot: RoomSnapshot;
+}
 
-export function createGameRecorder(pool: Pool): GameRecorder {
-  return (record) => {
-    void saveGame(pool, record).catch((err: unknown) => {
-      console.error(`[games] enregistrement impossible : ${(err as Error).message}`);
-    });
+/** Ce qu'il faut pour recréer une salle en cours de partie. */
+export interface RoomSnapshot {
+  v: 1;
+  game: 'chess' | 'ludo';
+  /** Options de création, couleurs déjà tirées (échecs : couleur de l'hôte résolue). */
+  options: unknown;
+  members: { seat: string; userId: string | null; playerId: string; displayName: string }[];
+  /** ChessGameState ou LudoGameState. */
+  state: unknown;
+  /** Ludo : TOUS les événements (l'état n'en garde que les 200 derniers). */
+  events?: unknown[];
+}
+
+export interface GameStore {
+  started(start: GameStart): void;
+  progress(id: string, snapshot: RoomSnapshot): void;
+  finished(record: GameRecord): void;
+  /** Écrit les instantanés en attente (arrêt du serveur). */
+  flush(): Promise<void>;
+}
+
+/** Magasin minimal : seulement la fin de partie (tests unitaires). */
+export function finishedOnly(fn: (record: GameRecord) => void): GameStore {
+  return {
+    started: () => {},
+    progress: () => {},
+    finished: fn,
+    flush: () => Promise.resolve(),
   };
 }
 
+const PROGRESS_THROTTLE_MS = 1000;
+
+export function createGameStore(pool: Pool): GameStore {
+  const pending = new Map<string, RoomSnapshot>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const log = (err: unknown): void => {
+    console.error(`[games] écriture impossible : ${(err as Error).message}`);
+  };
+  // Les écritures d'une même partie sont faites dans l'ordre (début, progrès, fin).
+  const chains = new Map<string, Promise<void>>();
+  const enqueue = (id: string, fn: () => Promise<void>): Promise<void> => {
+    const next = (chains.get(id) ?? Promise.resolve()).then(fn).catch(log);
+    chains.set(id, next);
+    void next.finally(() => {
+      if (chains.get(id) === next) chains.delete(id);
+    });
+    return next;
+  };
+
+  const flush = async (): Promise<void> => {
+    timer = null;
+    const batch = [...pending];
+    pending.clear();
+    await Promise.all(
+      batch.map(([id, snapshot]) =>
+        enqueue(id, async () => {
+          await pool.query(
+            `UPDATE games SET snapshot = $2, updated_at = now() WHERE id = $1 AND status = 'playing'`,
+            [id, JSON.stringify(snapshot)],
+          );
+        }),
+      ),
+    );
+  };
+
+  return {
+    started(start) {
+      void enqueue(start.id, () => saveStart(pool, start));
+    },
+    progress(id, snapshot) {
+      pending.set(id, snapshot);
+      timer ??= setTimeout(() => void flush(), PROGRESS_THROTTLE_MS);
+    },
+    finished(record) {
+      pending.delete(record.id);
+      void enqueue(record.id, () => saveGame(pool, record));
+    },
+    async flush() {
+      if (timer) clearTimeout(timer);
+      await flush();
+      await Promise.all([...chains.values()]);
+    },
+  };
+}
+
+async function saveStart(pool: Pool, start: GameStart): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO games (id, kind, room_code, status, started_at, snapshot, updated_at)
+       VALUES ($1, $2, $3, 'playing', $4, $5, now()) ON CONFLICT (id) DO NOTHING`,
+      [start.id, start.kind, start.roomCode, start.startedAt, JSON.stringify(start.snapshot)],
+    );
+    for (const p of start.players) {
+      await client.query(
+        `INSERT INTO game_players (game_id, seat, kind, user_id) VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING`,
+        [start.id, p.seat, p.kind, p.userId],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Fin de partie (crée la ligne si le début n'a pas été enregistré). */
 export async function saveGame(pool: Pool, record: GameRecord): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO games (id, kind, room_code, status, result, started_at, ended_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO games (id, kind, room_code, status, result, started_at, ended_at, snapshot, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+       ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, result = EXCLUDED.result,
+         ended_at = EXCLUDED.ended_at, snapshot = COALESCE(EXCLUDED.snapshot, games.snapshot),
+         updated_at = now()`,
       [
         record.id,
         record.kind,
@@ -44,11 +167,13 @@ export async function saveGame(pool: Pool, record: GameRecord): Promise<void> {
         JSON.stringify({ winner: record.winner, ranking: record.ranking, plies: record.plies }),
         record.startedAt,
         record.endedAt,
+        record.snapshot ? JSON.stringify(record.snapshot) : null,
       ],
     );
     for (const p of record.players) {
       await client.query(
-        'INSERT INTO game_players (game_id, seat, kind, user_id) VALUES ($1, $2, $3, $4)',
+        `INSERT INTO game_players (game_id, seat, kind, user_id) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (game_id, seat) DO NOTHING`,
         [record.id, p.seat, p.kind, p.userId],
       );
     }

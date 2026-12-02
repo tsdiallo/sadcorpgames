@@ -25,6 +25,7 @@ import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
  * - GET  /api/players/:id              profil public minimal (pseudo, avatar) ;
  * - /api/friends…                      amis (G3), voir friends/routes.ts ;
  * - /api/invites…                      invitations entre amis (G4), voir invites/routes.ts ;
+ * - /api/games…                        historique, reprise, revisionnage (G5), games/routes.ts ;
  * - GET  /api/dev/mailbox?to=…         boîte de réception de développement (MAIL_TRANSPORT=dev).
  */
 export interface AccountRoutesDeps {
@@ -100,7 +101,10 @@ export function createAccountRoutes({
 
     const friendsPath = path === '/api/friends' || path.startsWith('/api/friends/');
     const invitesPath = path === '/api/invites' || path.startsWith('/api/invites/');
-    if (!path.startsWith('/api/account/') && !friendsPath && !invitesPath) return false;
+    const gamesPath = path === '/api/games' || path.startsWith('/api/games/');
+    if (!path.startsWith('/api/account/') && !friendsPath && !invitesPath && !gamesPath) {
+      return false;
+    }
 
     const session = await sessionOf(req);
     if (!session) {
@@ -109,7 +113,7 @@ export function createAccountRoutes({
     }
     const userId = session.user.id;
 
-    if (friendsPath || invitesPath) {
+    if (friendsPath || invitesPath || gamesPath) {
       if (
         req.method !== 'GET' &&
         !isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)
@@ -117,7 +121,7 @@ export function createAccountRoutes({
         sendJson(res, 403, { error: 'forbidden-origin', message: 'Origine refusée.' });
         return true;
       }
-      const handler = friendsPath ? hooks.friends : hooks.invites;
+      const handler = friendsPath ? hooks.friends : invitesPath ? hooks.invites : hooks.games;
       if (handler && (await handler(req, res, url, userId, () => readJson(req), sendJson)))
         return true;
       return (notFound(res), true);

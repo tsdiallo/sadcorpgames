@@ -5,13 +5,16 @@ import {
   chooseToken,
   colorsFor,
   createLudoGame,
+  restoreLudoGame,
   roll,
   type LudoAiLevel,
+  type LudoEvent,
   type LudoColor,
   type LudoGameState,
   type SeatConfig,
 } from '@jeux/ludo-core';
 import { ludoRoomOptionsSchema, type Seat } from '@jeux/protocol';
+import type { RoomSnapshot } from './games/record.js';
 import { Room, type GameMessage, type Member } from './rooms.js';
 
 /** Délai avant chaque action de l'IA : laisse aux clients le temps d'animer le lancer et la marche. */
@@ -32,11 +35,15 @@ export class LudoRoom extends Room {
   private readonly aiLevel: LudoAiLevel;
   private readonly fullRanking: boolean;
   private match: LudoGameState | null = null;
+  /** Tous les événements depuis le début (l'état n'en garde que les 200 derniers). */
+  private allEvents: LudoEvent[] = [];
+  private readonly rawOptions: unknown;
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'ludo');
     const options = ludoRoomOptionsSchema.parse(rawOptions);
+    this.rawOptions = options;
     this.colors = colorsFor(options.playerCount);
     this.humanColors = this.colors.slice(0, options.humans);
     this.aiLevel = options.aiLevel;
@@ -69,11 +76,37 @@ export class LudoRoom extends Room {
       seats,
       fullRanking: this.fullRanking,
     });
+    this.collectEvents(this.match);
     this.scheduleAi();
   }
 
   protected gameState(): unknown {
     return this.match;
+  }
+
+  protected snapshotOptions(): unknown {
+    return this.rawOptions;
+  }
+
+  protected override fullEvents(): unknown[] {
+    return this.allEvents;
+  }
+
+  protected restoreState(snapshot: RoomSnapshot): boolean {
+    const game = restoreLudoGame(snapshot.state);
+    if (!game || game.phase === 'game-over') return false;
+    this.match = game;
+    this.allEvents = Array.isArray(snapshot.events)
+      ? (snapshot.events as LudoEvent[])
+      : [...game.events];
+    this.scheduleAi();
+    return true;
+  }
+
+  /** Ajoute à l'historique complet les événements nouveaux de l'état. */
+  private collectEvents(state: LudoGameState): void {
+    const last = this.allEvents.at(-1)?.seq ?? 0;
+    for (const e of state.events) if (e.seq > last) this.allEvents.push(e);
   }
 
   protected result() {
@@ -149,6 +182,7 @@ export class LudoRoom extends Room {
 
   private update(next: LudoGameState): void {
     this.match = next;
+    this.collectEvents(next);
     this.afterChange();
     if (next.phase === 'game-over') this.announceEnd();
     else this.scheduleAi();

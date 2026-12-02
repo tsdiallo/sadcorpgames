@@ -5,11 +5,13 @@ import {
   declineDraw,
   offerDraw,
   resign,
+  restoreGame,
   type ChessGameState,
   type Color,
   type Square,
 } from '@jeux/chess-core';
 import { chessRoomOptionsSchema, type Seat } from '@jeux/protocol';
+import type { RoomSnapshot } from './games/record.js';
 import { Room, type GameMessage, type Member } from './rooms.js';
 
 /**
@@ -60,6 +62,18 @@ export class ChessRoom extends Room {
 
   isOver(): boolean {
     return this.match !== null && this.match.status !== 'playing';
+  }
+
+  protected snapshotOptions(): unknown {
+    return { hostColor: this.seats[0] };
+  }
+
+  protected restoreState(snapshot: RoomSnapshot): boolean {
+    // Relu et rejoué coup par coup par chess-core : un instantané incohérent est refusé.
+    const game = restoreGame(snapshot.state);
+    if (!game || game.status !== 'playing') return false;
+    this.match = game;
+    return true;
   }
 
   protected result() {

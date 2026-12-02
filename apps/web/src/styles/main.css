@@ -1104,3 +1104,120 @@ dialog .btn-row {
 .invite-box[hidden] {
   display: none;
 }
+
+/* ---------- Mes parties et revisionnage (phase 3, G5) ---------- */
+
+.replay-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 560px) minmax(220px, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  .replay-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.replay-board {
+  width: 100%;
+  max-width: 560px;
+}
+
+.chess-2d {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  aspect-ratio: 1;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.sq {
+  display: grid;
+  place-items: center;
+  font-size: clamp(1.4rem, 6.5vw, 2.6rem);
+  line-height: 1;
+}
+
+.sq-light {
+  background: #ecdab9;
+}
+
+.sq-dark {
+  background: #ae8a68;
+}
+
+.sq-last {
+  box-shadow: inset 0 0 0 999px rgb(255 214 90 / 45%);
+}
+
+.pc-w {
+  color: #fff;
+  text-shadow:
+    0 0 1px #000,
+    0 0 2px #000,
+    0 1px 2px rgb(0 0 0 / 60%);
+}
+
+.pc-b {
+  color: #15130f;
+  text-shadow: 0 0 1px rgb(255 255 255 / 50%);
+}
+
+.ludo-2d {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+
+.replay-caption {
+  min-height: 2.6em;
+  margin: 10px 0 6px;
+}
+
+.replay-board + .replay-caption + input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.replay-controls .btn {
+  min-width: var(--touch);
+  font-size: 1.1rem;
+}
+
+.replay-side {
+  max-height: 70vh;
+  overflow-y: auto;
+  margin-bottom: 0;
+}
+
+.replay-list {
+  margin: 0;
+  padding: 0;
+  list-style: none; /* la numérotation est dans le texte (« 1. e4 », « 1… e5 ») */
+}
+
+.replay-list li.is-active {
+  font-weight: 800;
+  background: var(--surface-2);
+  border-radius: 6px;
+}
+
+.link-btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 4px 6px;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.link-btn:focus-visible {
+  outline: 3px solid var(--accent);
+}

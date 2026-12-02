@@ -149,7 +149,12 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     reason: invalidReasonSchema,
     message: z.string(),
   }),
-  z.object({ type: z.literal('opponent_disconnected'), seat: seatSchema }),
+  z.object({
+    type: z.literal('opponent_disconnected'),
+    seat: seatSchema,
+    /** Phase 3 (G5) : durée pendant laquelle la place est gardée (24 h pour un compte). */
+    graceSeconds: z.number().int().min(0).optional(),
+  }),
   z.object({ type: z.literal('opponent_reconnected'), seat: seatSchema }),
   z.object({ type: z.literal('seat_replaced_by_ai'), seat: seatSchema }),
   z.object({
@@ -238,6 +243,11 @@ export const TIMINGS = {
   pingInterval: 15_000,
   /** Un siège déconnecté est gardé ce temps (bascule d'appli, veille mobile). */
   seatGrace: 3 * 60_000,
+  /**
+   * Phase 3 (G5) : siège d'un joueur CONNECTÉ À UN COMPTE, gardé ce temps (partie persistée,
+   * reprise par le compte, même après un redémarrage du serveur). À calibrer.
+   */
+  accountResume: 24 * 60 * 60_000,
   /** Salle vide ou inactive détruite après ce délai. */
   roomExpiry: 15 * 60_000,
   /** Inactivité d'un joueur au trait : avertissement puis abandon. */

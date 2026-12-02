@@ -13,6 +13,7 @@
  * 003 : tickets WebSocket à usage unique, parties arbitrées et leurs sièges (G2).
  * 004 : amis, blocages, journal anti-spam des demandes (G3).
  * 005 : invitations à une salle privée (G4).
+ * 006 : instantanés de partie pour la reprise et le revisionnage (G5).
  */
 export interface Migration {
   id: string;
@@ -229,6 +230,17 @@ create table room_invites (
 );
 create index room_invites_invitee_idx on room_invites (invitee_id, created_at desc);
 create index room_invites_room_idx on room_invites (room_id);
+`,
+  },
+  {
+    id: '006_games_snapshots',
+    sql: `
+-- Reprise et revisionnage (G5) : instantané complet de la salle (état de jeu, sièges, et pour
+-- le Ludo tous les événements), réécrit pendant la partie.
+alter table games add column snapshot jsonb;
+alter table games add column updated_at timestamptz not null default now();
+create index games_playing_idx on games (updated_at) where status = 'playing';
+create index games_started_idx on games (started_at desc);
 `,
   },
 ];

@@ -1,4 +1,5 @@
 import type { createFriendsRoutes } from '../friends/routes.js';
+import type { createGamesRoutes } from '../games/routes.js';
 import type { createInvitesRoutes } from '../invites/routes.js';
 
 /**
@@ -10,6 +11,8 @@ export interface AccountHooks {
   friends?: ReturnType<typeof createFriendsRoutes>;
   /** Routes /api/invites (G4). */
   invites?: ReturnType<typeof createInvitesRoutes>;
+  /** Routes /api/games (G5 : historique, reprise, revisionnage). */
+  games?: ReturnType<typeof createGamesRoutes>;
   /** Un compte a modifié son profil (par ex. la visibilité de son statut). */
   onUserUpdated?: (userId: string) => void;
 }
