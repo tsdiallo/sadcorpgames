@@ -1,4 +1,4 @@
-import { PCFSoftShadowMap, WebGLRenderer } from 'three';
+import { PCFShadowMap, WebGLRenderer } from 'three';
 
 /**
  * Un seul WebGLRenderer pour toute l'application (section 2.1) : il est créé à la
@@ -31,7 +31,7 @@ export function getRenderer(): WebGLRenderer {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   // Ombres portées (bonus) : sur bureau uniquement ; coupées sur mobile (section 4.5).
   renderer.shadowMap.enabled = !isMobileDevice();
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.type = PCFShadowMap;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   return renderer;
 }

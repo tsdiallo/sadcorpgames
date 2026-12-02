@@ -1,7 +1,13 @@
 import { legalMoves, type ChessGameState, type MoveInput } from '@jeux/chess-core';
 import type { AiLevel } from './levels';
 import { UciEngine, type UciTransport } from './uci';
-import { checkEngineFiles, workerTransport } from './worker-transport';
+import {
+  STOCKFISH_MT_URL,
+  canUseThreads,
+  checkEngineFiles,
+  suggestedThreads,
+  workerTransport,
+} from './worker-transport';
 
 /**
  * Adversaire IA aux échecs : mélange coups au hasard et coups de Stockfish selon le niveau.
@@ -29,19 +35,43 @@ export class AiPlayer {
   static async create(level: AiLevel, transport?: () => UciTransport): Promise<AiPlayer> {
     current?.dispose();
     current = null;
+    if (!transport && level.multiThread && canUseThreads()) {
+      // Bonus : moteur multi-thread pour Expert. En cas d'échec, repli sur lite-single.
+      try {
+        const mtWasm = STOCKFISH_MT_URL.replace(/\.js$/, '.wasm');
+        await checkEngineFiles(mtWasm);
+        return await AiPlayer.start(level, () => workerTransport(STOCKFISH_MT_URL), true);
+      } catch (err) {
+        console.warn('Moteur multi-thread indisponible, repli sur lite-single', err);
+      }
+    }
     if (!transport) await checkEngineFiles();
-    const engine = new UciEngine((transport ?? workerTransport)());
+    return AiPlayer.start(level, transport ?? workerTransport, false);
+  }
+
+  private static async start(
+    level: AiLevel,
+    transport: () => UciTransport,
+    threaded: boolean,
+  ): Promise<AiPlayer> {
+    const engine = new UciEngine(transport());
     const player = new AiPlayer(engine, level);
+    player.threaded = threaded;
     current = player;
     try {
       await engine.init();
-      await engine.configure({ skill: level.skill });
+      await engine.configure(
+        threaded ? { skill: level.skill, threads: suggestedThreads() } : { skill: level.skill },
+      );
     } catch (err) {
       player.dispose();
       throw err;
     }
     return player;
   }
+
+  /** Vrai si le moteur multi-thread a été chargé (diagnostic). */
+  threaded = false;
 
   /** Options UCI réellement exposées par le moteur (affichage / diagnostic). */
   get availableOptions(): string[] {

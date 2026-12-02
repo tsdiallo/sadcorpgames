@@ -24,6 +24,8 @@ export interface AiLevel {
   movetimeMs: number;
   depth?: number;
   minThinkMs: number;
+  /** Bonus : moteur multi-thread si la page le permet (Expert uniquement). */
+  multiThread?: boolean;
 }
 
 export const AI_LEVELS: readonly AiLevel[] = [
@@ -74,6 +76,7 @@ export const AI_LEVELS: readonly AiLevel[] = [
     skill: 20,
     movetimeMs: 1500,
     minThinkMs: 0,
+    multiThread: true,
   },
 ];
 

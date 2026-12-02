@@ -3,10 +3,31 @@ import { EngineError, type UciTransport } from './uci';
 /**
  * Le moteur est chargé par `new Worker(...)` sur le fichier .js servi depuis public/stockfish/
  * (jamais importé dans le bundle). Le .js charge le .wasm voisin. URL relative au site.
+ *
+ * Deux variantes de stockfish@19.0.1 sont servies :
+ * - lite-single (par défaut, partout) : un seul thread, aucun prérequis ;
+ * - lite (bonus) : multi-thread, qui exige SharedArrayBuffer, donc une page « isolée »
+ *   (en-têtes COOP same-origin + COEP require-corp, servis par le serveur et par Vite).
+ *   Utilisée seulement pour le niveau Expert, et seulement si la page est isolée.
  */
 export const STOCKFISH_URL = `${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`;
+export const STOCKFISH_MT_URL = `${import.meta.env.BASE_URL}stockfish/stockfish-19-lite.js`;
 
 export const STOCKFISH_WASM_URL = STOCKFISH_URL.replace(/\.js$/, '.wasm');
+
+/** Le moteur multi-thread peut-il tourner ici (page isolée, SharedArrayBuffer présent) ? */
+export function canUseThreads(): boolean {
+  return (
+    typeof SharedArrayBuffer === 'function' &&
+    (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true
+  );
+}
+
+/** Threads proposés au moteur multi-thread : laisse un cœur libre pour l'affichage, plafond 4. */
+export function suggestedThreads(): number {
+  const cores = typeof navigator === 'object' ? navigator.hardwareConcurrency || 2 : 2;
+  return Math.max(2, Math.min(4, cores - 1));
+}
 
 /**
  * Vérification préalable du .wasm (requête HEAD). Sans elle, un fichier absent n'est détecté

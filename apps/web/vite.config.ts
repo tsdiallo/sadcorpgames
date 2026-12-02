@@ -37,6 +37,16 @@ function thirdPartyLicenses(packages: string[]): Plugin {
  * toute route inconnue (/chess, /ludo…) renvoie index.html. Un rechargement ne donne donc pas de 404.
  * Pour un autre hébergement statique, configurer la même réécriture vers /index.html (voir README).
  */
+/**
+ * Isolation cross-origin (bonus Stockfish multi-thread) : COOP + COEP rendent
+ * SharedArrayBuffer disponible. Mêmes en-têtes que le serveur de jeu (apps/server/src/static.ts).
+ * Toutes les ressources de l'app sont servies par la même origine : rien n'est bloqué.
+ */
+const isolationHeaders = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
+
 export default defineConfig({
   appType: 'spa',
   plugins: [thirdPartyLicenses(['chess.js', 'three'])],
@@ -47,6 +57,14 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
   },
   // Développement : le WebSocket /ws est relayé vers le serveur de jeu (npm run server, port 8080).
-  server: { host: true, proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } } },
-  preview: { host: true, proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } } },
+  server: {
+    host: true,
+    headers: isolationHeaders,
+    proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } },
+  },
+  preview: {
+    host: true,
+    headers: isolationHeaders,
+    proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } },
+  },
 });

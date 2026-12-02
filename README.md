@@ -3,8 +3,9 @@
 Application web (SPA) qui propose deux jeux en 3D dans le navigateur, accessibles depuis un hub
 commun : **les échecs** et **le Ludo**. Rendu Three.js, règles en modules TypeScript purs.
 
-> **État : étape D livrée** (animations, transitions entre phases, finitions responsive, thème
-> clair), en attente de validation. Étapes A, B et C validées. Fin du MVP après validation de D.
+> **État : étape E livrée** (multijoueur en ligne sur le réseau local, docker-compose) avec les
+> bonus (glisser-déposer, ombres, sons, Stockfish multi-thread, classement complet du Ludo, PWA),
+> en attente de validation. Étapes A à D validées (MVP terminé).
 
 ## Lancement
 
@@ -16,15 +17,17 @@ npm install
 npm run dev          # serveur de dev : http://localhost:5173
 ```
 
-| Script              | Effet                                                    |
-| ------------------- | -------------------------------------------------------- |
-| `npm run dev`       | Serveur de développement Vite (front).                   |
-| `npm run build`     | Typecheck puis build de production dans `apps/web/dist`. |
-| `npm run preview`   | Sert le build de production : http://localhost:4173      |
-| `npm test`          | Tests Vitest de tous les paquets.                        |
-| `npm run typecheck` | `tsc` strict sur tous les paquets.                       |
-| `npm run lint`      | ESLint.                                                  |
-| `npm run format`    | Prettier (`format:check` pour vérifier sans écrire).     |
+| Script                 | Effet                                                    |
+| ---------------------- | -------------------------------------------------------- |
+| `npm run dev`          | Serveur de développement Vite (front).                   |
+| `npm run build`        | Typecheck puis build de production dans `apps/web/dist`. |
+| `npm run preview`      | Sert le build de production : http://localhost:4173      |
+| `npm test`             | Tests Vitest de tous les paquets.                        |
+| `npm run typecheck`    | `tsc` strict sur tous les paquets.                       |
+| `npm run lint`         | ESLint.                                                  |
+| `npm run format`       | Prettier (`format:check` pour vérifier sans écrire).     |
+| `npm run server`       | Serveur de jeu en ligne (WebSocket), port 8080.          |
+| `npm run build:server` | Bundle du serveur : `apps/server/dist/server.cjs`.       |
 
 `npm install` copie aussi le moteur Stockfish dans `apps/web/public/stockfish/` (script
 `apps/web/scripts/copy-stockfish.mjs`, relancé avant chaque `dev` et `build`, voir « Stockfish »).
@@ -60,8 +63,9 @@ packages/chess-core/      règles d'échecs pures (wrapper typé de chess.js) + 
 packages/ludo-core/       règles du Ludo, IA heuristique, événements + tests (voir son README)
 ```
 
-Conformément au cahier des charges, `apps/server` et `packages/protocol` n'existent pas encore
-(ils arrivent à l'étape E).
+Étape E : `apps/server` (serveur de jeu : HTTP statique, `/health`, WebSocket `/ws`, salles,
+autorité sur les coups via chess-core et ludo-core) et `packages/protocol` (messages client ↔
+serveur validés par zod, délais partagés).
 
 Principes appliqués :
 
@@ -229,6 +233,11 @@ Plateau en croix de 15 × 15 cases (`apps/web/src/ludo/layout.ts`, testé) :
   (R, V, J, B), pour ne pas dépendre de la seule couleur.
 - **Cases sûres** : des étoiles marquent les cases 8, 21, 34 et 47 ; les départs sont colorés et
   étoilés.
+- **Géométrie classique** : chaque départ est une case en retrait du bout de son bras (Rouge en
+  (1, 6), à côté de son écurie) ; l'entrée de couloir est la case du milieu du bout de bras, deux
+  cases avant le départ. Un pion fait donc 50 pas du départ à son entrée (voir le README de
+  ludo-core). Choix validé par le relecteur : ce sont ces index (départs 0/13/26/39, étoiles
+  8/21/34/47, entrées 50/11/24/37) qui sont figés pour la suite, phase 3 comprise.
 - **Couleurs absentes** : leur quartier est grisé et n'a pas de pions.
 - **Joueur qui a la main** : il est mis en avant, sa couleur devenant intense et lumineuse sur tout
   le plateau (écurie, départ, couloir, triangle).
@@ -305,6 +314,93 @@ Vérifié dans le navigateur intégré :
 - environ 145 FPS pendant les animations sur bureau ;
 - barres d'actions entièrement visibles à 360 × 667, en haut comme en bas de page.
 
+## Étape E : multijoueur en ligne (réseau local)
+
+### Lancer
+
+Deux façons, au choix :
+
+```bash
+# 1. Développement : serveur de jeu + front Vite (le WebSocket /ws est relayé par Vite)
+npm run server       # terminal 1 : http://localhost:8080 (WebSocket /ws, /health)
+npm run dev          # terminal 2 : http://localhost:5173
+
+# 2. Image Docker : un seul processus sert le front, /health et /ws
+docker compose up --build   # http://localhost:8080
+```
+
+Depuis un autre appareil du même réseau (téléphone, second ordinateur) : ouvrir
+`http://<IP-de-cette-machine>:5173` (mode 1) ou `:8080` (mode 2). L'IP se lit avec `ipconfig`
+(Windows) ou `ip addr` (Linux). Le pare-feu doit autoriser le port. Configuration par variables
+d'environnement, sans secret : voir [`.env.example`](.env.example) (`PORT`, `HOST`,
+`ALLOWED_ORIGINS`). **Pas de TLS** : un déploiement public en WSS est hors périmètre de cette étape.
+
+Test de fumée d'un serveur lancé (deux vrais clients WebSocket, coup illégal refusé, origine
+étrangère rejetée) : `node apps/server/scripts/smoke.mjs http://localhost:8080`.
+
+### Jouer en ligne
+
+- **Échecs** : écran de configuration → « En ligne (réseau local) » → « Créer une salle ». Un code
+  de 6 caractères s'affiche (alphabet sans caractères ambigus), avec un lien direct
+  `/chess/room/CODE`. L'autre joueur saisit le code ou ouvre le lien. La partie commence quand les
+  deux sièges sont occupés. Nulle proposée / acceptée, abandon.
+- **Ludo** : même principe (`/ludo/room/CODE`), de 2 à 4 humains ; les places libres sont tenues
+  par l'IA. Le dé est tiré **par le serveur** (`crypto.randomInt`).
+- Un visiteur de trop reçoit « Cette salle est complète ».
+
+### Comportement en ligne
+
+- **Autorité du serveur** : chaque coup ou lancer est validé par chess-core / ludo-core côté
+  serveur ; le client n'applique que l'état renvoyé (`events[]` numérotés pour le Ludo). Un coup
+  illégal est refusé avec un message.
+- **Identité d'onglet** : identifiant anonyme aléatoire en `sessionStorage` (un nouvel onglet = un
+  nouveau joueur), avec une copie en `localStorage` valable 90 s pour survivre à une fermeture
+  accidentelle ; aucune donnée personnelle. Recharger la page rejoint le même siège.
+- **Déconnexion** : le siège est gardé **3 minutes** (veille du téléphone, changement
+  d'application, perte réseau ; reconnexion automatique, bandeau « Reconnexion… »). Passé ce
+  délai :
+  - échecs : la partie est **annulée** (personne ne gagne) ;
+  - Ludo : le siège est **repris par l'IA** et la partie continue.
+- **Inactivité au trait** : avertissement après 4 minutes, puis au bout de **5 minutes** :
+  - échecs : défaite par abandon ;
+  - Ludo : le siège est repris par l'IA.
+- **Salle** : détruite après 15 minutes sans aucune activité.
+- **Redémarrage du serveur** : les salles sont en mémoire, elles sont perdues ; les clients
+  affichent « Cette salle n'existe plus » et reviennent au choix du mode.
+- **Protections** : origine WebSocket vérifiée (même hôte, ou liste `ALLOWED_ORIGINS`, jamais
+  `*`) ; messages limités à 4 Ko et validés par schéma ; 20 messages de jeu par seconde et
+  6 créations / entrées de salle par minute et par adresse IP ; ping applicatif toutes les 15 s.
+
+## Bonus livrés avec l'étape E
+
+- **Glisser-déposer (échecs)** : saisir une pièce et la lâcher sur sa case d'arrivée ; mêmes coups
+  légaux qu'au tap (le tap reste disponible). Un lâcher illégal ramène la pièce à sa case ; une
+  promotion ouvre le choix habituel.
+- **Ombres portées** (bureau uniquement, coupées sur mobile) : pièces, pions et dé projettent une
+  ombre douce sur le plateau. Au Ludo, l'ombre simulée du dé est alors masquée.
+- **Sons** : synthétisés par WebAudio (aucun fichier audio, donc aucune question de licence) :
+  pose et prise de pièce, échec, roulement du dé calé sur ses rebonds, un pas par case, arrivée
+  d'un pion. Bouton « Son : activé / coupé » sur l'accueil, choix mémorisé ; **coupé par défaut
+  sur appareil tactile**. Rien ne joue avant un premier geste de l'utilisateur.
+- **Stockfish multi-thread** : pour le niveau **Expert uniquement**, la variante
+  `stockfish-19-lite.js` (même version 19.0.1) est chargée avec 2 à 4 threads (cœurs du
+  processeur moins un, plafond 4). Elle exige une page isolée : le serveur de jeu, `npm run dev`
+  et `npm run preview` envoient `Cross-Origin-Opener-Policy: same-origin` et
+  `Cross-Origin-Embedder-Policy: require-corp`. Sans isolation (autre hébergement) ou en cas
+  d'échec, repli automatique sur lite-single. Les autres niveaux, calibrés en lite-single, y
+  restent.
+- **Classement complet (Ludo)** : option à la création de la partie ; la partie continue après le
+  premier arrivé jusqu'à ce qu'il ne reste qu'un joueur, et l'écran de fin affiche le classement.
+- **PWA** : manifeste, icônes (générées par `apps/web/scripts/make-icons.mjs`, sans asset tiers),
+  service worker `sw.js`, enregistré **uniquement en production** :
+  - pages : réseau d'abord, `index.html` en cache si hors ligne ;
+  - fichiers statiques de la même origine : cache d'abord ;
+  - jamais mis en cache : `/ws`, `/health`, requêtes autres que GET, autres origines. Le jeu en
+    ligne demande donc toujours le réseau.
+
+  Installable depuis le navigateur (« Installer l'application ») ; le jeu local et contre
+  Stockfish fonctionne ensuite hors ligne.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -363,6 +459,26 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 41. **Caméra** : verrouillée par défaut ; « Bouger la vue » puis « Recadrer » ; un tap hors de ce mode sélectionne.
 42. **FPS** : sur un Android 2022 d'entrée ou milieu de gamme et un iPhone récent, ouvrir le jeu avec `?debug=1` et faire avancer un pion : l'overlay doit indiquer au moins 30 FPS ; si la mesure descend sous 30, la densité passe à 1,5 (« plafonnée »).
 43. **Thème** : sur l'accueil, « Thème clair » puis « Thème sombre » ; le choix est conservé après rechargement, y compris le fond des scènes 3D.
+
+**Étape E — en ligne (deux appareils ou deux onglets ; `npm run server` + `npm run dev`, ou `docker compose up --build`) :**
+
+44. **Salle d'échecs** : onglet A → Échecs → En ligne → Créer une salle ; noter le code. Onglet B (ou téléphone sur le même Wi-Fi) → saisir le code. La partie commence ; un coup joué en A apparaît en B.
+45. **Lien direct** : ouvrir `/chess/room/CODE` dans l'onglet B : il rejoint la même salle.
+46. **Salle complète** : un 3ᵉ onglet sur le même code affiche « Cette salle est complète ».
+47. **Rechargement** : recharger l'onglet A en pleine partie : il retrouve son siège et la position.
+48. **Coupure** : arrêter le serveur : bandeau de reconnexion ; le relancer : la salle n'existe plus, message clair et retour au choix du mode.
+49. **Nulle et abandon** : proposer la nulle en A, l'accepter en B ; nouvelle salle, abandonner : l'autre est déclaré gagnant.
+50. **Ludo en ligne** : créer une salle de Ludo à 3 ; deux onglets rejoignent, la 3ᵉ place est tenue par l'IA ; le dé est le même sur tous les onglets.
+51. **Siège perdu** (Ludo) : fermer un onglet humain et attendre 3 minutes : son siège passe à l'IA, la partie continue.
+52. **Docker** : `docker compose up --build`, puis `http://localhost:8080/health` répond et `node apps/server/scripts/smoke.mjs` réussit.
+
+**Bonus :**
+
+53. **Glisser-déposer** : saisir un cavalier et le lâcher sur une case légale (coup joué) puis sur une case illégale (retour à sa case).
+54. **Sons** : sur l'accueil, « Son : activé » ; jouer un coup, une prise, lancer le dé ; « Son : coupé » rend le jeu silencieux, choix conservé après rechargement.
+55. **Ombres** : sur bureau, pièces, pions et dé ont une ombre douce ; sur téléphone, aucune.
+56. **Stockfish multi-thread** : niveau Expert, DevTools → Réseau : `stockfish-19-lite.js` est chargé (au lieu de `-lite-single`) ; dans la console, `crossOriginIsolated` vaut `true`.
+57. **PWA** : `npm run build && npm run preview` ; DevTools → Application : manifeste valide, service worker actif ; passer hors ligne et recharger : l'accueil s'affiche, une partie locale ou contre Stockfish reste jouable.
 
 ## Critères de l'étape A
 
@@ -423,6 +539,20 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 | 30 FPS sur les appareils de référence, densité plafonnée à 1,5 si besoin | étape 42 — **à mesurer sur les appareils réels** (non disponibles ici) |
 | Thème sombre / clair                                                     | étape 43                                                               |
 
+## Critères de l'étape E
+
+| Critère                                                            | Vérification                                                                   |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Serveur WebSocket, autorité sur les coups (chess-core / ludo-core) | `apps/server/src/server.test.ts` ; étape 44 ; coup illégal refusé (smoke test) |
+| Salle par code, lien direct, salle complète                        | étapes 44–46                                                                   |
+| Reconnexion : même siège, grâce de 3 min, puis annulation / IA     | tests serveur ; étapes 47, 51                                                  |
+| Inactivité au trait (avertissement, puis abandon / IA)             | tests serveur                                                                  |
+| Origine vérifiée, messages bornés et validés, limites de débit     | tests serveur et protocole ; smoke test (origine étrangère rejetée)            |
+| docker-compose fonctionnel, `/health`                              | étape 52                                                                       |
+| Aucun secret, `.env.example` sans valeur réelle, pas de TLS public | `.env.example`, Dockerfile                                                     |
+| Bonus : glisser-déposer, ombres, sons, Stockfish multi-thread, PWA | étapes 53–57                                                                   |
+| Tests                                                              | 161 tests : 39 `chess-core`, 61 `ludo-core`, 8 `protocol`, 18 serveur, 35 web  |
+
 ## Licence
 
 Ce projet est distribué sous **GNU General Public License v3.0** (`GPL-3.0-only`). Le texte
@@ -438,27 +568,29 @@ Bibliothèques tierces distribuées avec le build, dont les notices d'origine so
 | three        | 0.187.0 | MIT          |
 | stockfish    | 19.0.1  | GPL-3.0      |
 
-Ces licences sont compatibles avec un dépôt GPL-3.0. Aucun asset tiers (modèle, texture, son)
-n'est inclus : pièces et échiquier sont générés par le code.
+Le serveur et le protocole utilisent aussi `ws` (MIT) et `zod` (MIT).
+
+Ces licences sont compatibles avec un dépôt GPL-3.0. Aucun asset tiers (modèle, texture, son,
+icône) n'est inclus : pièces, plateaux, sons et icônes sont générés par le code.
 
 ### Stockfish
 
 Le moteur est **stockfish.js 19.0.1** (port WebAssembly de Stockfish 19, GPL-3.0), variante
-`stockfish-19-lite-single`. Code source correspondant :
+`stockfish-19-lite-single`, et `stockfish-19-lite` (multi-thread) pour le niveau Expert sur une
+page isolée (voir « Bonus »). Code source correspondant :
 https://github.com/nmrugg/stockfish.js/tree/v19.0.1 (et celui de Stockfish lui-même :
 https://github.com/official-stockfish/Stockfish). C'est cette licence GPL-3.0 qui impose celle
 du dépôt ; le code de l'application est ce dépôt, sous la même licence.
 
-**Bonus documenté, non livré** : passer à `stockfish-19-lite.js` ou au moteur complet
-multi-threads (≈ 94 Mo) exige que le serveur envoie `Cross-Origin-Opener-Policy: same-origin` et
-`Cross-Origin-Embedder-Policy: require-corp` (sinon `SharedArrayBuffer` est indisponible). Ce
-n'est pas activé tant que l'étape B n'est pas validée avec lite-single.
+Le moteur complet multi-thread (≈ 94 Mo) n'est pas utilisé : trop lourd pour le budget de
+chargement.
 
 ## Hors périmètre
 
 Comptes, authentification, paiements, publicité, réseaux sociaux ; variantes d'échecs et de Ludo
 non décrites ; chat vocal, tournois, classement persistant, matchmaking ; moteur physique ;
-backend lourd ; déploiement public en WSS.
+backend lourd ; déploiement public en WSS. Ces sujets relèvent de la phase 3 (cahier des charges
+distinct), qui ne commence qu'après la validation de l'étape E.
 
 ## MVP et phase 2
 

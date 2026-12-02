@@ -1,4 +1,5 @@
-// Copie le moteur Stockfish (stockfish@19.0.1, variante lite-single) dans public/stockfish/.
+// Copie le moteur Stockfish (stockfish@19.0.1) dans public/stockfish/ : la variante lite-single
+// (utilisée partout) et la variante lite multi-thread (bonus, niveau Expert sur page isolée).
 // Lancé automatiquement après `npm install` (postinstall) et avant `dev` / `build`
 // (predev, prebuild). Idempotent : ne recopie que si la taille ou la date diffère.
 //
@@ -13,6 +14,8 @@ const EXPECTED_VERSION = '19.0.1';
 const FILES = [
   ['bin/stockfish-19-lite-single.js', 'stockfish-19-lite-single.js'],
   ['bin/stockfish-19-lite-single.wasm', 'stockfish-19-lite-single.wasm'],
+  ['bin/stockfish-19-lite.js', 'stockfish-19-lite.js'],
+  ['bin/stockfish-19-lite.wasm', 'stockfish-19-lite.wasm'],
   ['Copying.txt', 'COPYING.txt'],
 ];
 

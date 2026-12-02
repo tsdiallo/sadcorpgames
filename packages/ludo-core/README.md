@@ -9,6 +9,10 @@ et, à l'étape E, par le serveur.
 Anneau principal de **52 cases (index 0 à 51)**, parcouru dans le **sens horaire**.
 Ordre de jeu horaire : **Rouge, Vert, Jaune, Bleu**.
 
+Les entrées de couloir ont été ramenées de 51/12/25/38 à 50/11/24/37 pour retrouver la géométrie
+d'un plateau classique (départ une case en retrait du bout du bras). Ce choix a été validé par le
+relecteur : ce sont les index ci-dessous qui sont figés, y compris pour la phase 3.
+
 | Couleur | Départ (sûr) | Étoile (sûre) = départ + 8 | Entrée de couloir (non sûre) |
 | ------- | ------------ | -------------------------- | ---------------------------- |
 | Rouge   | 0            | 8                          | 50                           |

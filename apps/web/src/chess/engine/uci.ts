@@ -33,6 +33,8 @@ export interface EngineSettings {
   skill: number;
   /** Si défini : UCI_LimitStrength + UCI_Elo. */
   limitElo?: number;
+  /** Nombre de threads (moteur multi-thread uniquement), borné par le min/max annoncé. */
+  threads?: number;
 }
 
 export interface UciMove {
@@ -121,6 +123,11 @@ export class UciEngine {
     }
     if (settings.limitElo !== undefined && this.supports('UCI_Elo')) {
       this.setOption('UCI_Elo', String(Math.round(settings.limitElo)));
+    }
+    const threadsOpt = this.options.get('Threads');
+    if (settings.threads !== undefined && threadsOpt && (threadsOpt.max ?? 1) > 1) {
+      const n = Math.max(threadsOpt.min ?? 1, Math.min(threadsOpt.max ?? 1, settings.threads));
+      this.setOption('Threads', String(Math.round(n)));
     }
     this.transport.send('ucinewgame');
     await this.ready();

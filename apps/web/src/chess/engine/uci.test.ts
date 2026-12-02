@@ -5,7 +5,7 @@ import { levelById, type AiLevel } from './levels';
 import { EngineError, UciEngine, parseBestMove, parseOptionLine, type UciTransport } from './uci';
 
 /** Faux moteur UCI : répond aux commandes comme stockfish lite-single. */
-function fakeEngine(opts: { bestmove?: string; silent?: boolean } = {}) {
+function fakeEngine(opts: { bestmove?: string; silent?: boolean; maxThreads?: number } = {}) {
   const sent: string[] = [];
   let listener: (line: string) => void = () => {};
   let errorListener: (e: Error) => void = () => {};
@@ -20,6 +20,7 @@ function fakeEngine(opts: { bestmove?: string; silent?: boolean } = {}) {
         emit('option name Skill Level type spin default 20 min 0 max 20');
         emit('option name UCI_LimitStrength type check default false');
         emit('option name UCI_Elo type spin default 1320 min 1320 max 3190');
+        emit(`option name Threads type spin default 1 min 1 max ${opts.maxThreads ?? 1}`);
         emit('uciok');
       } else if (cmd === 'isready') emit('readyok');
       else if (cmd.startsWith('go')) emit(`bestmove ${opts.bestmove ?? 'e2e4'} ponder e7e5`);
@@ -70,6 +71,20 @@ describe('UciEngine', () => {
     expect(move).toEqual({ from: 'e2', to: 'e4' });
     expect(f.sent).toContain('position fen fen-x');
     expect(f.sent).toContain('go movetime 100 depth 2');
+  });
+
+  it('Threads : envoyé seulement si le moteur est multi-thread, borné par son maximum', async () => {
+    const single = fakeEngine();
+    const e1 = new UciEngine(single.transport);
+    await e1.init();
+    await e1.configure({ skill: 20, threads: 3 });
+    expect(single.sent.some((c) => c.includes('Threads'))).toBe(false);
+
+    const multi = fakeEngine({ maxThreads: 2 });
+    const e2 = new UciEngine(multi.transport);
+    await e2.init();
+    await e2.configure({ skill: 20, threads: 3 });
+    expect(multi.sent).toContain('setoption name Threads value 2');
   });
 
   it('échec de chargement : délai dépassé (WASM absent)', async () => {

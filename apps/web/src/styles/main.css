@@ -827,6 +827,12 @@ dialog .btn-row {
   gap: 12px;
 }
 
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* ---------- Barre d'actions essentielles ---------- */
 
 .action-bar {

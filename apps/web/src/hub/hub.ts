@@ -1,6 +1,7 @@
 import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
+import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
 import { getTheme, toggleTheme } from '../ui/theme';
 
 /** Écran d'accueil : choix du jeu, reprise de partie, mentions de licence. */
@@ -20,6 +21,20 @@ export const hubScreen: ScreenFactory = (root) => {
     syncThemeButton();
   });
   syncThemeButton();
+
+  // Sourdine (bonus sons) : choix mémorisé ; par défaut coupé sur appareil tactile.
+  const soundButton = h('button', { class: 'btn', type: 'button' });
+  const syncSoundButton = (): void => {
+    const on = isSoundEnabled();
+    soundButton.textContent = on ? '🔊 Son : activé' : '🔇 Son : coupé';
+    soundButton.setAttribute('aria-pressed', String(on));
+    soundButton.setAttribute('aria-label', on ? 'Couper le son' : 'Activer le son');
+  };
+  soundButton.addEventListener('click', () => {
+    setSoundEnabled(!isSoundEnabled());
+    syncSoundButton();
+  });
+  syncSoundButton();
 
   const resumeBox = (text: string, href: string): HTMLElement =>
     h(
@@ -54,7 +69,7 @@ export const hubScreen: ScreenFactory = (root) => {
           h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
           h('p', {}, 'Choisis ton jeu. Tout se passe dans ton navigateur, sans compte.'),
         ),
-        themeButton,
+        h('div', { class: 'hub-actions' }, soundButton, themeButton),
       ),
       resume,
       h(

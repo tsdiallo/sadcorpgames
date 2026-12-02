@@ -42,3 +42,12 @@ const router = new Router(
 );
 
 void router.start();
+
+// PWA (bonus) : le service worker n'est enregistré qu'en production (pas de cache en développement).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err: unknown) => {
+      console.warn('Service worker non enregistré', err);
+    });
+  });
+}

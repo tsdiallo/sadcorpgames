@@ -30,6 +30,7 @@ import {
 import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
 import { easeOutCubic } from '../scene/tween';
+import { play } from '../ui/sound';
 import {
   LUDO_COLORS,
   LUDO_COLORS_ACTIVE,
@@ -121,6 +122,19 @@ export class LudoView {
     this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6));
     const key = new DirectionalLight(0xffffff, 2);
     key.position.set(6, 14, 9);
+    if (this.stage.shadows) {
+      // Ombres portées douces (bonus, bureau uniquement) : cadrées sur le plateau.
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.left = -9;
+      key.shadow.camera.right = 9;
+      key.shadow.camera.top = 9;
+      key.shadow.camera.bottom = -9;
+      key.shadow.camera.near = 1;
+      key.shadow.camera.far = 40;
+      key.shadow.bias = -0.0005;
+      key.shadow.normalBias = 0.02;
+    }
     this.stage.scene.add(key);
 
     // Plateau : plan texturé posé sur un socle.
@@ -134,7 +148,9 @@ export class LudoView {
     const topMat = new MeshStandardMaterial({ map: boardTex, roughness: 0.8 });
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.4, BOARD_EXTENT).translate(0, -0.22, 0);
     const baseMat = new MeshStandardMaterial({ color: 0x3a2a1f, roughness: 0.8 });
-    this.stage.scene.add(new Mesh(topGeo, topMat), new Mesh(baseGeo, baseMat));
+    const top = new Mesh(topGeo, topMat);
+    top.receiveShadow = this.stage.shadows;
+    this.stage.scene.add(top, new Mesh(baseGeo, baseMat));
     this.owned.push(topGeo, topMat, baseGeo, baseMat);
 
     // Pions : silhouette commune, couleur + lettre sur le dessus.
@@ -165,6 +181,7 @@ export class LudoView {
         const group = new Group();
         const body = new Mesh(bodyGeo, bodyMat);
         body.userData = { color, token };
+        body.castShadow = this.stage.shadows;
         group.add(body, new Mesh(labelGeo, labelMat));
         this.stage.scene.add(group);
         this.tokens.set(`${color}:${token}`, { group, body, ref: { color, token } });
@@ -186,6 +203,7 @@ export class LudoView {
     });
     this.die = new Mesh(dieGeo, dieMats);
     this.die.position.set(0, DIE_SIZE / 2 + 0.02, 0);
+    this.die.castShadow = this.stage.shadows;
     this.dieValue = initial.dice.value ?? 6;
     this.die.quaternion.copy(dieQuaternion(this.dieValue, 0.4));
     this.stage.scene.add(this.die);
@@ -199,6 +217,8 @@ export class LudoView {
     });
     this.dieShadow = new Mesh(shadowGeo, shadowMat);
     this.dieShadow.renderOrder = 1;
+    // Avec les vraies ombres (bureau), le disque simulé est inutile.
+    this.dieShadow.visible = !this.stage.shadows;
     this.stage.scene.add(this.dieShadow);
     this.owned.push(shadowGeo, shadowMat);
     this.placeShadow(0);
@@ -314,6 +334,7 @@ export class LudoView {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
         await this.hop(t, this.targetOf(state, event.color, event.token), 320, 0.8);
+        play('place');
         return;
       }
       case 'move': {
@@ -323,6 +344,7 @@ export class LudoView {
         return;
       }
       case 'capture':
+        play('capture');
         await Promise.all(
           event.captured.map(async (c) => {
             const t = this.tokens.get(`${c.color}:${c.token}`);
@@ -331,6 +353,9 @@ export class LudoView {
             await this.appear(t, this.targetOf(state, c.color, c.token));
           }),
         );
+        return;
+      case 'finish':
+        play('finish');
         return;
       default:
         return;
@@ -365,6 +390,7 @@ export class LudoView {
     const target = dieQuaternion(value, Math.random() * Math.PI * 2);
     const qRoll = new Quaternion();
     const qWobble = new Quaternion();
+    if (!this.stage.reducedMotion) play('dice');
 
     await this.stage.tweens.run(
       this.stage.reducedMotion ? 0 : DIE_ROLL_MS,
@@ -433,6 +459,7 @@ export class LudoView {
       await this.pop(t, 1, 0.05, 120);
       t.group.position.set(final.x, 0, final.z);
       await this.pop(t, 0.05, final.scale, 120);
+      play('place');
       return;
     }
     for (let i = 0; i < path.length; i++) {
@@ -440,6 +467,7 @@ export class LudoView {
       const last = i === path.length - 1;
       const step = last ? final : { ...toWorld(gridPointOf(color, token, pos)), scale: 1 };
       await this.hop(t, step, STEP_MS, STEP_LIFT);
+      play('step');
     }
   }
 

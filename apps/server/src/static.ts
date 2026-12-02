@@ -73,7 +73,9 @@ function serve(res: ServerResponse, path: string, headOnly: boolean): void {
     ...SECURITY_HEADERS,
     'Content-Type': MIME[ext] ?? 'application/octet-stream',
     'Cache-Control':
-      ext === '.html'
+      // index.html et le service worker (PWA) sont toujours revalidés : une nouvelle version
+      // du site est prise en compte au chargement suivant.
+      ext === '.html' || path.endsWith(`${sep}sw.js`)
         ? 'no-cache'
         : immutable
           ? 'public, max-age=31536000, immutable'
