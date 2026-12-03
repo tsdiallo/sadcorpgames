@@ -13,6 +13,8 @@ import type { Point } from './camera-gestures';
  * alors les doigts restés en mémoire. Une capture perdue vaut annulation du pointeur.
  */
 export const CLICK_SLOP_PX = 10;
+/** Appui long (tactile) : durée avant l'aperçu, sans bouger au-delà de CLICK_SLOP_PX. */
+export const LONG_PRESS_MS = 450;
 
 /** Ce que l'on lit d'un PointerEvent. */
 export interface PointerLike {
@@ -37,6 +39,13 @@ export interface PointerHandlers {
   twoFinger(before: [Point, Point], after: [Point, Point]): void;
   /** Capture le pointeur sur le canvas (le geste continue hors du canvas). */
   capture(pointerId: number): void;
+  /**
+   * Aperçu sous un point : souris qui survole sans bouton, ou doigt resté appuyé LONG_PRESS_MS.
+   * Un appui long relâché ne produit pas de tap.
+   */
+  preview?(x: number, y: number): void;
+  /** Fin de l'aperçu (doigt levé après un appui long, souris sortie du canvas). */
+  previewEnd?(): void;
 }
 
 export class PointerInput {
@@ -45,8 +54,23 @@ export class PointerInput {
   private rotating: Point | null = null;
   private start: { x: number; y: number; id: number } | null = null;
   private dragging = false;
+  private longTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Un appui long est en cours (aperçu affiché) : le relâcher ne fait pas de tap. */
+  private pressing = false;
 
   constructor(private readonly on: PointerHandlers) {}
+
+  private clearLong(): void {
+    if (this.longTimer !== undefined) clearTimeout(this.longTimer);
+    this.longTimer = undefined;
+  }
+
+  private endPress(): void {
+    this.clearLong();
+    if (!this.pressing) return;
+    this.pressing = false;
+    this.on.previewEnd?.();
+  }
 
   down(ev: PointerLike): void {
     if (ev.pointerType === 'mouse') {
@@ -71,9 +95,20 @@ export class PointerInput {
     if (this.touches.size === 1) {
       this.start = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
       this.dragging = false;
+      this.endPress();
+      if (this.on.preview) {
+        const { clientX: x, clientY: y, pointerId: id } = ev;
+        this.longTimer = setTimeout(() => {
+          this.longTimer = undefined;
+          if (this.start?.id !== id) return;
+          this.pressing = true;
+          this.on.preview?.(x, y);
+        }, LONG_PRESS_MS);
+      }
     } else {
-      // Deuxième doigt : geste de caméra, plus de tap.
+      // Deuxième doigt : geste de caméra, plus de tap (ni d'aperçu).
       this.start = null;
+      this.endPress();
       this.gesture = this.touchPair();
     }
   }
@@ -100,11 +135,17 @@ export class PointerInput {
       const start = this.start;
       if (start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) {
         this.start = null;
+        this.clearLong();
       }
       return;
     }
     const start = this.start;
-    if (!start || start.id !== ev.pointerId) return;
+    if (!start) {
+      // Souris sans bouton enfoncé : survol.
+      this.on.preview?.(ev.clientX, ev.clientY);
+      return;
+    }
+    if (start.id !== ev.pointerId) return;
     if (!this.dragging) {
       if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= CLICK_SLOP_PX) return;
       if (!this.on.dragStart(start.x, start.y)) {
@@ -126,6 +167,12 @@ export class PointerInput {
     this.start = null;
     if (ev.pointerType !== 'mouse') {
       this.touches.delete(ev.pointerId);
+      if (this.pressing) {
+        // Appui long relâché : l'aperçu disparaît, sans jouer.
+        this.endPress();
+        return;
+      }
+      this.clearLong();
       if (this.gesture) {
         // Fin du geste : le doigt restant ne produit pas de tap.
         if (this.touches.size < 2) this.gesture = null;
@@ -143,6 +190,7 @@ export class PointerInput {
   }
 
   cancel(ev: Pick<PointerLike, 'pointerId'>): void {
+    this.endPress();
     if (this.dragging) this.on.dragCancel();
     this.dragging = false;
     this.start = null;
@@ -163,6 +211,7 @@ export class PointerInput {
 
   /** Oublie tout geste en cours (fin de partie, sortie d'écran). */
   reset(): void {
+    this.endPress();
     this.touches.clear();
     this.gesture = null;
     this.rotating = null;

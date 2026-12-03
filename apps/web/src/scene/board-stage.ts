@@ -66,6 +66,10 @@ export class BoardStage {
   onDragMove: (clientX: number, clientY: number) => void = () => {};
   onDragEnd: (clientX: number, clientY: number) => void = () => {};
   onDragCancel: () => void = () => {};
+  /** Aperçu sous un point : survol à la souris, ou appui long au doigt. */
+  onPreview: (clientX: number, clientY: number) => void = () => {};
+  /** Fin de l'aperçu (souris sortie du plateau, doigt levé). */
+  onPreviewEnd: () => void = () => {};
   /** La vue a été déplacée par le joueur (true) ou recentrée (false). */
   onViewChange: (moved: boolean) => void = () => {};
   /** La caméra ou le cadre a changé (repositionner ce qui est posé sur le plateau en HTML). */
@@ -91,6 +95,8 @@ export class BoardStage {
     rotate: (dx, dy) => this.moveView((p, b) => rotateBy(p, dx, dy, b)),
     twoFinger: (before, now) => this.moveView((p, b) => twoFingerStep(p, before, now, b)),
     capture: (id) => this.capture(id),
+    preview: (x, y) => this.onPreview(x, y),
+    previewEnd: () => this.onPreviewEnd(),
   });
   private radius = 20;
   private phi: number;
@@ -131,6 +137,7 @@ export class BoardStage {
     this.canvas.addEventListener('lostpointercapture', this.onLostCapture);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
+    this.canvas.addEventListener('pointerleave', this.onPointerLeave);
     renderer.setAnimationLoop(() => this.frame());
   }
 
@@ -263,6 +270,7 @@ export class BoardStage {
     this.canvas.removeEventListener('lostpointercapture', this.onLostCapture);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
     this.endGestures();
     this.offTheme();
     this.detach();
@@ -366,10 +374,9 @@ export class BoardStage {
     const probe = this.camera.clone();
     const corner = new Vector3();
     const fits = (r: number): boolean => {
-      probe.position
-        .setFromSphericalCoords(r, this.options.phi, this.homeTheta)
-        .add(this.options.target);
-      probe.lookAt(this.options.target);
+      const target = this.targetFor(this.homeTheta);
+      probe.position.setFromSphericalCoords(r, this.options.phi, this.homeTheta).add(target);
+      probe.lookAt(target);
       probe.updateMatrixWorld();
       for (const [x, z] of [
         [-half, -half],
@@ -377,7 +384,7 @@ export class BoardStage {
         [half, half],
         [-half, half],
       ] as const) {
-        corner.set(this.options.target.x + x, 0, this.options.target.z + z).project(probe);
+        corner.set(target.x + x, 0, target.z + z).project(probe);
         if (Math.abs(corner.x) > 0.96 || Math.abs(corner.y) > 0.96) return false;
       }
       return true;
@@ -387,10 +394,21 @@ export class BoardStage {
     return r;
   }
 
+  /**
+   * Point visé pour un azimut : la cible des options tourne avec la caméra autour de l'axe
+   * vertical (un plateau vu d'un autre côté reste cadré de la même façon).
+   */
+  private targetFor(theta: number): Vector3 {
+    const a = theta - (this.options.theta ?? 0);
+    const { x, y, z } = this.options.target;
+    return new Vector3(x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a));
+  }
+
   private placeCamera(): void {
     const offset = new Vector3().setFromSphericalCoords(this.radius, this.phi, this.theta);
-    this.camera.position.copy(this.options.target).add(offset);
-    this.camera.lookAt(this.options.target);
+    const target = this.targetFor(this.theta);
+    this.camera.position.copy(target).add(offset);
+    this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
     this.dirty = true;
     this.onCameraChange();
@@ -400,6 +418,10 @@ export class BoardStage {
   // Entrées : interprétées par PointerInput (taps, glisser-déposer, gestes de caméra).
 
   private readonly onContextMenu = (ev: Event): void => ev.preventDefault();
+
+  private readonly onPointerLeave = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'mouse') this.onPreviewEnd();
+  };
 
   private readonly onWheel = (ev: WheelEvent): void => {
     ev.preventDefault();

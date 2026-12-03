@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { PointerInput, type PointerLike } from './pointer-input';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_PRESS_MS, PointerInput, type PointerLike } from './pointer-input';
 
 function setup(dragOk = true) {
   const log: string[] = [];
@@ -114,5 +114,64 @@ describe('PointerInput', () => {
     input.down(mouse(5, 5));
     input.up(mouse(5, 5));
     expect(log.at(-1)).toBe('tap 5,5');
+  });
+
+  describe('aperçu (survol, appui long)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    function withPreview() {
+      const log: string[] = [];
+      const input = new PointerInput({
+        tap: (x, y) => log.push(`tap ${x},${y}`),
+        dragStart: () => false,
+        dragMove: () => {},
+        dragEnd: () => {},
+        dragCancel: () => {},
+        rotate: () => {},
+        twoFinger: () => {},
+        capture: () => {},
+        preview: (x, y) => log.push(`preview ${x},${y}`),
+        previewEnd: () => log.push('previewEnd'),
+      });
+      return { input, log };
+    }
+
+    it('la souris qui survole sans bouton donne un aperçu', () => {
+      const { input, log } = withPreview();
+      input.move(mouse(40, 50));
+      expect(log).toEqual(['preview 40,50']);
+    });
+
+    it('appui long au doigt : aperçu, puis relâché sans tap', () => {
+      vi.useFakeTimers();
+      const { input, log } = withPreview();
+      input.down(touch(1, 100, 100));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      input.up(touch(1, 100, 100));
+      expect(log).toEqual(['preview 100,100', 'previewEnd']);
+    });
+
+    it('un tap court reste un tap, sans aperçu', () => {
+      vi.useFakeTimers();
+      const { input, log } = withPreview();
+      input.down(touch(1, 100, 100));
+      vi.advanceTimersByTime(LONG_PRESS_MS - 100);
+      input.up(touch(1, 100, 100));
+      vi.advanceTimersByTime(500);
+      expect(log).toEqual(['tap 100,100']);
+    });
+
+    it('un doigt qui glisse ou un deuxième doigt annulent l’appui long', () => {
+      vi.useFakeTimers();
+      const { input, log } = withPreview();
+      input.down(touch(1, 100, 100));
+      input.move(touch(1, 130, 100));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      input.up(touch(1, 130, 100));
+      input.down(touch(2, 10, 10));
+      input.down(touch(3, 60, 60, false));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(log).toEqual([]);
+    });
   });
 });
