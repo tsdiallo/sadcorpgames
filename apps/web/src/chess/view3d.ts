@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   BoxGeometry,
   CircleGeometry,
   DirectionalLight,
@@ -7,8 +8,10 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D as SpotTarget,
   PlaneGeometry,
   RingGeometry,
+  SpotLight,
   Vector3,
   type BufferGeometry,
   type CanvasTexture,
@@ -117,8 +120,18 @@ export class ChessView {
   private readonly boardCanvas = document.createElement('canvas');
   private readonly boardTexture: CanvasTexture;
   private readonly boardTop: Mesh;
-  private readonly markerGeo: Record<'square' | 'dot' | 'ring' | 'checkRing', BufferGeometry>;
-  private readonly markerMat: Record<'selected' | 'last' | 'target' | 'check', MeshBasicMaterial>;
+  private readonly markerGeo: Record<
+    'square' | 'dot' | 'ring' | 'checkRing' | 'frame' | 'innerFrame' | 'halo',
+    BufferGeometry
+  >;
+  private readonly markerMat: Record<
+    'selected' | 'last' | 'lastFrame' | 'target' | 'check' | 'checkHalo',
+    MeshBasicMaterial
+  >;
+  /** Lumière douce à cône serré sur la case d'arrivée du dernier coup (éteinte sinon). */
+  private readonly spot: SpotLight;
+  /** Arrête le halo pulsé du roi en échec. */
+  private stopPulse: (() => void) | null = null;
 
   private queue: Promise<void> = Promise.resolve();
   private rendered: ChessGameState | null = null;
@@ -208,16 +221,36 @@ export class ChessView {
       dot: new CircleGeometry(0.17, 24).rotateX(-Math.PI / 2),
       ring: new RingGeometry(0.39, 0.47, 32).rotateX(-Math.PI / 2),
       checkRing: new RingGeometry(0.3, 0.48, 32).rotateX(-Math.PI / 2),
+      // Cadres carrés (anneau à 4 segments tourné de 45°) : lisibles sans distinguer les couleurs.
+      frame: squareFrame(0.43, 0.49),
+      innerFrame: squareFrame(0.33, 0.37),
+      halo: new CircleGeometry(0.62, 40).rotateX(-Math.PI / 2),
     };
     const flat = (color: number, opacity: number) =>
       new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+    const glow = (color: number, opacity: number) =>
+      new MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      });
     this.markerMat = {
       selected: flat(0xf0c25e, 0.6),
-      last: flat(0xf0c25e, 0.3),
+      last: glow(0xffc768, 0.32),
+      lastFrame: flat(0xf0c25e, 0.95),
       target: flat(0x0f3d33, 0.7),
-      check: flat(0xe5484d, 0.75),
+      check: flat(0xe5484d, 0.95),
+      checkHalo: glow(0xff3b3b, 0.5),
     };
     this.owned.push(...Object.values(this.markerGeo), ...Object.values(this.markerMat));
+
+    // Toujours présente (intensité nulle sans dernier coup) : le nombre de lumières ne change
+    // jamais, donc aucun shader n'est recompilé en cours de partie.
+    this.spot = new SpotLight(0xffe0a0, 0, 7, 0.2, 0.7, 2);
+    this.spot.target = new SpotTarget();
+    this.stage.scene.add(this.spot, this.spot.target);
 
     this.stage.scene.add(this.piecesGroup, this.markersGroup);
     this.fx = new FxLayer(this.stage.scene, this.stage.tweens, () => this.stage.reducedMotion);
@@ -275,10 +308,34 @@ export class ChessView {
       this.markersGroup.add(m);
     };
     if (h.lastMove) {
-      add(this.markerGeo.square, this.markerMat.last, h.lastMove.from, 0.004);
-      add(this.markerGeo.square, this.markerMat.last, h.lastMove.to, 0.004);
+      // Dernier coup : lumière douce sur les deux cases, contour fin, projecteur sur l'arrivée.
+      for (const sq of [h.lastMove.from, h.lastMove.to]) {
+        add(this.markerGeo.square, this.markerMat.last, sq, 0.004);
+        add(this.markerGeo.frame, this.markerMat.lastFrame, sq, 0.005);
+      }
+      const to = squareToWorld(h.lastMove.to);
+      this.spot.position.set(to.x, 4.2, to.z);
+      this.spot.target.position.set(to.x, 0, to.z);
+      this.spot.target.updateMatrixWorld();
+      this.spot.intensity = 14;
+    } else {
+      this.spot.intensity = 0;
     }
-    if (h.check) add(this.markerGeo.checkRing, this.markerMat.check, h.check, 0.008);
+    this.stopPulse?.();
+    this.stopPulse = null;
+    if (h.check) {
+      // Échec : halo rouge (pulsé, fixe si « Réduire les mouvements ») et double contour.
+      add(this.markerGeo.halo, this.markerMat.checkHalo, h.check, 0.007);
+      add(this.markerGeo.frame, this.markerMat.check, h.check, 0.008);
+      add(this.markerGeo.innerFrame, this.markerMat.check, h.check, 0.008);
+      const halo = this.markerMat.checkHalo;
+      halo.opacity = 0.5;
+      if (!this.stage.reducedMotion) {
+        this.stopPulse = this.stage.addTicker((now) => {
+          halo.opacity = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(now / 260));
+        });
+      }
+    }
     if (h.selected) add(this.markerGeo.square, this.markerMat.selected, h.selected, 0.006);
     for (const t of h.targets) {
       add(
@@ -316,12 +373,18 @@ export class ChessView {
 
   setReducedMotion(reduced: boolean): void {
     this.stage.reducedMotion = reduced;
+    if (reduced && this.stopPulse) {
+      this.stopPulse();
+      this.stopPulse = null;
+      this.markerMat.checkHalo.opacity = 0.5;
+    }
   }
 
   dispose(): void {
     if (this.benchTimer !== undefined) window.clearInterval(this.benchTimer);
     if (this.disposed) return;
     this.disposed = true;
+    this.stopPulse?.();
     this.stage.dispose();
     for (const o of this.owned) o.dispose();
     this.pieces.clear();
@@ -570,4 +633,15 @@ export class ChessView {
 
 function thetaFor(color: Color): number {
   return color === 'w' ? 0 : Math.PI;
+}
+
+/** Cadre carré centré sur une case : anneau à 4 segments tourné de 45° (rayon = demi-côté × √2). */
+function squareFrame(innerHalf: number, outerHalf: number): BufferGeometry {
+  return new RingGeometry(
+    innerHalf * Math.SQRT2,
+    outerHalf * Math.SQRT2,
+    4,
+    1,
+    Math.PI / 4,
+  ).rotateX(-Math.PI / 2);
 }
