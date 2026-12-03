@@ -59,7 +59,8 @@ export function drawLudoBoard(
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, size, size);
 
-  // Écuries : quartier coloré, cour claire, quatre emplacements et la lettre de la couleur.
+  // Écuries : quartier coloré, cour claire, quatre emplacements et la lettre de la couleur (si
+  // elle est en jeu).
   for (const c of COLORS) {
     const [ox, oy] = YARD_ORIGIN[c];
     ctx.fillStyle = colorOf(c);
@@ -80,6 +81,8 @@ export function drawLudoBoard(
       ctx.fill();
       ctx.globalAlpha = 1;
     }
+    // Une couleur absente n'a pas de lettre : seules celles en jeu sont nommées sur le plateau.
+    if (!present.includes(c)) continue;
     ctx.fillStyle = colorOf(c);
     ctx.font = `700 ${Math.round(u * 1.1)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';

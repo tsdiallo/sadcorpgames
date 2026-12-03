@@ -16,6 +16,7 @@ import {
   type TokenPosition,
   type TokenRef,
 } from '@jeux/ludo-core';
+import { playerCountHelp, presentColors } from './help';
 import { announce, prefersReducedMotion } from '../a11y/live';
 import { ludoLook } from '../cosmetics/looks';
 import { benchActive } from '../cosmetics/store';
@@ -193,10 +194,6 @@ function loadSetup(): LudoSetupSettings {
     humans: typeof raw?.humans === 'number' && raw.humans >= 1 && raw.humans <= 4 ? raw.humans : 2,
     aiLevel: raw?.aiLevel === 'easy' ? 'easy' : 'normal',
   };
-}
-
-function presentColors(count: 2 | 3 | 4): LudoColor[] {
-  return createLudoGame({ id: 'x', playerCount: count }).players.map((p) => p.color);
 }
 
 function setupScreen(
@@ -470,11 +467,7 @@ function setupScreen(
               h('label', { class: 'check' }, input, `${i + 2} joueurs`),
             ),
           ),
-          h(
-            'p',
-            { class: 'muted', style: 'margin:4px 0 0' },
-            'À 2 joueurs : Rouge contre Jaune (face à face). À 3 : sans Bleu. Rouge commence toujours.',
-          ),
+          h('p', { class: 'muted', style: 'margin:4px 0 0' }, playerCountHelp()),
         ),
         h(
           'fieldset',
