@@ -345,6 +345,8 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
     ).rows,
     balances: (await pool.query('SELECT jetons, eclats FROM balances WHERE user_id = $1', [userId]))
       .rows[0] ?? { jetons: 0, eclats: 0 },
+    progress: (await pool.query('SELECT xp FROM user_progress WHERE user_id = $1', [userId]))
+      .rows[0] ?? { xp: 0 },
     ledger: (
       await pool.query(
         `SELECT currency, amount, reason, origin, game_id AS "gameId", achievement_id AS "achievementId",

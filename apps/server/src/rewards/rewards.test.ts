@@ -85,7 +85,7 @@ describe.skipIf(!dbAvailable)('gains et succès (PostgreSQL réel)', () => {
       w,
     ]);
     expect(ledger.rows[0].s).toBe(260);
-    expect(notes.find((x) => x.userId === w)?.m).toMatchObject({
+    expect(notes.find((x) => x.userId === w && x.m.type === 'rewards')?.m).toMatchObject({
       type: 'rewards',
       jetons: 260,
       note: null,
@@ -110,12 +110,9 @@ describe.skipIf(!dbAvailable)('gains et succès (PostgreSQL réel)', () => {
     expect(await bal(w)).toEqual({ jetons: 0, eclats: 0 });
     expect(await bal(b)).toEqual({ jetons: 0, eclats: 0 });
     expect(await unlocked(w)).toEqual([]);
-    expect(notes.map((x) => (x.m as { note: string }).note)).toEqual([
-      'too-short',
-      'too-short',
-      'aborted',
-      'aborted',
-    ]);
+    expect(
+      notes.filter((x) => x.m.type === 'rewards').map((x) => (x.m as { note: string }).note),
+    ).toEqual(['too-short', 'too-short', 'aborted', 'aborted']);
   });
 
   it('contre Stockfish : moins que contre un humain, sans dépendre du niveau ; succès d’exploit sans gain', async () => {

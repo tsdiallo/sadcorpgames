@@ -4,7 +4,16 @@ import type { ServerMessage } from '@jeux/protocol';
 import type { Pool, PoolClient } from 'pg';
 import type { GameRecord } from '../games/record.js';
 import { ACHIEVEMENTS, type AchievementContext } from './catalog.js';
-import { applyDailyLimits, baseGain, eligibility, participations } from './rules.js';
+import {
+  applyDailyLimits,
+  applyDailyXp,
+  baseGain,
+  baseXp,
+  eligibility,
+  levelFor,
+  participations,
+  type Outcome,
+} from './rules.js';
 
 /**
  * Gains et succès d'une partie terminée (phase 3, G6). Appelé par le magasin des parties APRÈS
@@ -12,9 +21,12 @@ import { applyDailyLimits, baseGain, eligibility, participations } from './rules
  * 1. `game_rewards` (clé compte + partie) : une partie n'est traitée qu'une fois — rejouer le
  *    traitement ne paie rien de plus ;
  * 2. gain de la partie (Jetons), après plafond quotidien, inscrit au grand livre ;
- * 3. succès nouvellement débloqués (`user_achievements`, une fois chacun) et leur récompense.
- * Les index uniques du grand livre sont une seconde garantie contre un double crédit.
- * Le joueur connecté reçoit ensuite un message `rewards` (gains, succès, ou raison de l'absence).
+ * 3. XP de la partie (lot 5a), même plafond quotidien, ajoutée à `user_progress` ;
+ * 4. succès nouvellement débloqués (`user_achievements`, une fois chacun) et leur récompense.
+ * Les index uniques du grand livre sont une seconde garantie contre un double crédit. Avant de
+ * lire les totaux du jour, la ligne `user_progress` du compte est verrouillée : deux parties du
+ * même compte traitées en même temps ne dépassent donc pas ensemble les plafonds.
+ * Le joueur connecté reçoit ensuite le bilan `game_summary` (écran de fin), puis `rewards`.
  */
 export type Notify = (userId: string, message: ServerMessage) => void;
 
@@ -32,8 +44,10 @@ export class RewardsService {
   async processGame(record: GameRecord): Promise<void> {
     const elig = eligibility(record);
     for (const p of participations(record)) {
-      const message = await this.processFor(record, elig, p);
-      if (message) this.notify(p.userId, message);
+      const messages = await this.processFor(record, elig, p);
+      if (!messages) continue;
+      this.notify(p.userId, messages.summary);
+      this.notify(p.userId, messages.rewards);
     }
   }
 
@@ -42,7 +56,7 @@ export class RewardsService {
     record: GameRecord,
     elig: ReturnType<typeof eligibility>,
     p: ReturnType<typeof participations>[number],
-  ): Promise<Extract<ServerMessage, { type: 'rewards' }> | null> {
+  ): Promise<{ summary: SummaryMessage; rewards: RewardsMessage } | null> {
     {
       const client = await this.pool.connect();
       try {
@@ -65,27 +79,51 @@ export class RewardsService {
           return null;
         }
         if (!elig.ok) {
+          const xp = await currentXp(client, p.userId);
           await client.query('COMMIT');
-          return rewardsMessage(record.id, 0, 0, [], elig.note);
+          return {
+            summary: summaryMessage(record, p.outcome, xp, 0, 0, 0, [], elig.note),
+            rewards: rewardsMessage(record.id, 0, 0, [], elig.note),
+          };
         }
-        // --- Gain de la partie, plafonné
-        const today = await client.query<{ n: number; total: number }>(
-          `SELECT count(*)::int AS n, coalesce(sum(jetons), 0)::int AS total FROM game_rewards
+        // --- Verrou du compte : les totaux du jour lus ci-dessous ne bougent plus.
+        await client.query(
+          'INSERT INTO user_progress (user_id) VALUES ($1) ON CONFLICT DO NOTHING',
+          [p.userId],
+        );
+        const locked = await client.query<{ xp: number }>(
+          'SELECT xp FROM user_progress WHERE user_id = $1 FOR UPDATE',
+          [p.userId],
+        );
+        const xpBefore = locked.rows[0]?.xp ?? 0;
+        // --- Gain de la partie et XP, plafonnés
+        const today = await client.query<{ n: number; total: number; xp: number }>(
+          `SELECT count(*)::int AS n, coalesce(sum(jetons), 0)::int AS total,
+                  coalesce(sum(xp), 0)::int AS xp FROM game_rewards
             WHERE user_id = $1 AND eligible AND game_id <> $2
               AND created_at >= date_trunc('day', now())`,
           [p.userId, record.id],
         );
+        const gamesToday = today.rows[0]?.n ?? 0;
         const gain = applyDailyLimits(
           baseGain(record.kind, p),
-          today.rows[0]?.n ?? 0,
+          gamesToday,
           today.rows[0]?.total ?? 0,
         );
+        const xp = applyDailyXp(baseXp(record.kind, p), gamesToday, today.rows[0]?.xp ?? 0);
         if (gain.jetons > 0) {
           await credit(client, p.userId, 'jetons', gain.jetons, 'game', record.id, null);
         }
+        if (xp > 0) {
+          await client.query(
+            `UPDATE user_progress SET xp = xp + $2, version = version + 1, updated_at = now()
+              WHERE user_id = $1`,
+            [p.userId, xp],
+          );
+        }
         await client.query(
-          'UPDATE game_rewards SET jetons = $3, note = $4 WHERE user_id = $1 AND game_id = $2',
-          [p.userId, record.id, gain.jetons, gain.note],
+          'UPDATE game_rewards SET jetons = $3, note = $4, xp = $5 WHERE user_id = $1 AND game_id = $2',
+          [p.userId, record.id, gain.jetons, gain.note, xp],
         );
         // --- Succès
         const ctx = await this.context(client, record, p);
@@ -127,7 +165,19 @@ export class RewardsService {
           }
         }
         await client.query('COMMIT');
-        return rewardsMessage(record.id, jetons, eclats, unlocked, gain.note);
+        return {
+          summary: summaryMessage(
+            record,
+            p.outcome,
+            xpBefore,
+            xp,
+            jetons,
+            eclats,
+            unlocked,
+            gain.note,
+          ),
+          rewards: rewardsMessage(record.id, jetons, eclats, unlocked, gain.note),
+        };
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         console.error(`[gains] partie ${record.id} : ${(err as Error).message}`);
@@ -187,6 +237,18 @@ export class RewardsService {
     };
   }
 
+  /** XP totale et niveau du compte. */
+  async progress(
+    userId: string,
+  ): Promise<{ xp: number; level: number; into: number; span: number }> {
+    const r = await this.pool.query<{ xp: number }>(
+      'SELECT xp FROM user_progress WHERE user_id = $1',
+      [userId],
+    );
+    const xp = r.rows[0]?.xp ?? 0;
+    return { xp, ...levelFor(xp) };
+  }
+
   async balance(userId: string): Promise<Balance> {
     const r = await this.pool.query<Balance>(
       'SELECT jetons, eclats FROM balances WHERE user_id = $1',
@@ -198,6 +260,7 @@ export class RewardsService {
   /** Écran « Succès » : soldes, catalogue avec progression, derniers mouvements. */
   async overview(userId: string) {
     const balance = await this.balance(userId);
+    const progress = await this.progress(userId);
     const unlocked = await this.pool.query<{ achievement_id: string; unlocked_at: Date }>(
       'SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id = $1',
       [userId],
@@ -241,6 +304,7 @@ export class RewardsService {
     );
     return {
       balance,
+      progress,
       achievements: ACHIEVEMENTS.map((a) => ({
         id: a.id,
         game: a.game,
@@ -292,12 +356,52 @@ async function credit(
   );
 }
 
+type RewardsMessage = Extract<ServerMessage, { type: 'rewards' }>;
+type SummaryMessage = Extract<ServerMessage, { type: 'game_summary' }>;
+type Note = RewardsMessage['note'];
+
+async function currentXp(db: PoolClient, userId: string): Promise<number> {
+  const r = await db.query<{ xp: number }>('SELECT xp FROM user_progress WHERE user_id = $1', [
+    userId,
+  ]);
+  return r.rows[0]?.xp ?? 0;
+}
+
+function summaryMessage(
+  record: GameRecord,
+  outcome: Outcome,
+  xpBefore: number,
+  gained: number,
+  jetons: number,
+  eclats: number,
+  achievements: { id: string; title: string }[],
+  note: Note,
+): SummaryMessage {
+  return {
+    type: 'game_summary',
+    gameId: record.id,
+    game: record.kind,
+    outcome,
+    xp: {
+      gained,
+      total: xpBefore + gained,
+      before: levelFor(xpBefore),
+      after: levelFor(xpBefore + gained),
+    },
+    jetons,
+    eclats,
+    quests: [],
+    achievements,
+    note,
+  };
+}
+
 function rewardsMessage(
   gameId: string,
   jetons: number,
   eclats: number,
   achievements: { id: string; title: string }[],
-  note: 'too-short' | 'aborted' | 'daily-cap' | 'reduced' | null,
-): Extract<ServerMessage, { type: 'rewards' }> {
+  note: Note,
+): RewardsMessage {
   return { type: 'rewards', gameId, jetons, eclats, achievements, note };
 }
