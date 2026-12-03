@@ -9,11 +9,13 @@ import {
   type Seat,
   type SeatInfo,
   type AiLevel,
+  type NetLevel,
   type ServerMessage,
 } from '@jeux/protocol';
 
 import type { GameRecord, GameStore, RoomSnapshot } from './games/record.js';
 import type { WaitingRecord, WaitingStore } from './games/waiting.js';
+import { cleanGuestName, uniqueName } from './names.js';
 
 /**
  * Salles en mémoire (éphémères). Une salle garde ses membres par `playerId` (aléatoire, attribué
@@ -31,8 +33,11 @@ export interface Connection {
   readonly account: {
     userId: string;
     pseudo: string;
+    avatar?: string;
     cosmetics?: { chessSet?: string; ludoTokens?: string };
   } | null;
+  /** Qualité réseau mesurée sur cette connexion (null : pas encore mesurée). */
+  netLevel?(): NetLevel | null;
   send(message: ServerMessage): void;
   /** Le siège a été repris par un autre onglet du même compte. */
   movedElsewhere(): void;
@@ -52,6 +57,10 @@ export interface Member {
   awaySince: number | null;
   /** Identifiants des dernières actions appliquées (au plus RECENT_ACTIONS). */
   actions: string[];
+  /** Avatar du compte (liste du site) ; invité : aucun. */
+  avatar?: string;
+  /** Heure locale partagée par le joueur (décalage sur UTC en minutes), s'il l'a choisi. */
+  utcOffset?: number;
 }
 
 /** Nombre d'identifiants d'action gardés par joueur pour ignorer les renvois. */
@@ -75,6 +84,10 @@ export abstract class Room {
   private startedAt: Date | null = null;
   /** Sièges au démarrage (un siège Ludo repris par l'IA garde ici son joueur d'origine). */
   private participants = new Map<Seat, { kind: 'human' | 'guest'; userId: string | null }>();
+  /** Sièges dont le joueur est parti en cours de partie (nom gardé pour l'affichage). */
+  private departed = new Map<Seat, string>();
+  /** Diffusion groupée d'un changement mineur (réseau, heure locale). */
+  private softTimer: ReturnType<typeof setTimeout> | null = null;
   private recorded = false;
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
@@ -172,7 +185,7 @@ export abstract class Room {
   // -------------------------------------------------------------------------
   // Membres
 
-  join(conn: Connection, playerId?: string): JoinResult {
+  join(conn: Connection, playerId?: string, guestName?: string): JoinResult {
     this.touch();
     if (conn.account) {
       // Compte : le siège suit le compte, quel que soit l'onglet. Le dernier onglet le reprend.
@@ -223,6 +236,8 @@ export abstract class Room {
       actions: [],
     };
     this.members.push(member);
+    if (conn.account) this.renameGuestsLike(member);
+    else if (guestName !== undefined) this.applyGuestName(member, guestName);
     this.attach(member, conn);
     // Mode `host` : le créateur lance la partie, sauf seul contre l'ordinateur (rien à attendre).
     const auto = this.startMode() === 'auto' || this.capacity() === 1;
@@ -236,6 +251,84 @@ export abstract class Room {
     if (this.started) return [];
     const taken = new Set(this.members.map((m) => m.seat));
     return this.humanSeats().filter((s) => !taken.has(s));
+  }
+
+  // -------------------------------------------------------------------------
+  // Noms, présence, réseau, heure locale
+
+  /** Noms déjà pris pour `member` : les autres joueurs, les couleurs des autres sièges. */
+  private takenNames(member: Member): string[] {
+    const seats = new Set([...this.humanSeats(), ...this.aiSeats(), ...this.freeSeats()]);
+    return [
+      'Ordinateur',
+      ...this.members.filter((m) => m !== member).map((m) => m.displayName),
+      ...[...seats].filter((s) => s !== member.seat).map((s) => this.seatName(s)),
+    ];
+  }
+
+  /** Nom choisi par un invité : nettoyé, puis rendu unique (vide : nom de sa couleur). */
+  private applyGuestName(member: Member, raw: string): void {
+    const wanted = cleanGuestName(raw) || this.seatName(member.seat);
+    member.displayName = uniqueName(wanted, this.takenNames(member));
+  }
+
+  /** Un compte arrive : un invité qui portait déjà ce nom en change (« Nom 2 »). */
+  private renameGuestsLike(account: Member): void {
+    const k = account.displayName.toLocaleLowerCase('fr');
+    for (const m of this.members) {
+      if (m === account || m.userId !== null) continue;
+      if (m.displayName.toLocaleLowerCase('fr') === k) {
+        m.displayName = uniqueName(m.displayName, this.takenNames(m));
+      }
+    }
+  }
+
+  /** Changer son nom (invité, avant le lancement) ou montrer son heure locale. */
+  private profileAction(
+    member: Member,
+    message: Extract<GameMessage, { type: 'set_name' | 'share_local_time' }>,
+  ): void {
+    if (message.type === 'set_name') {
+      if (member.userId !== null) {
+        return this.reject(member, 'not-allowed', 'Ton pseudo se change depuis ton compte.');
+      }
+      if (this.started) return this.reject(member, 'not-allowed', 'La partie a déjà commencé.');
+      this.applyGuestName(member, message.name);
+      this.touch();
+      this.broadcastRoomState();
+      this.persistWaiting();
+      return;
+    }
+    if (message.utcOffset === null) delete member.utcOffset;
+    else member.utcOffset = message.utcOffset;
+    this.softBroadcast();
+  }
+
+  /** Présence, réseau, avatar et heure locale d'un siège humain. */
+  private presenceOf(seat: Seat, m: Member | undefined): Partial<SeatInfo> {
+    if (!m) return this.departed.has(seat) ? { presence: 'gone' } : {};
+    const presence = m.conn ? 'online' : this.departed.has(seat) ? 'gone' : 'reconnecting';
+    const net = m.conn?.netLevel?.() ?? null;
+    return {
+      presence,
+      ...(net ? { net } : {}),
+      ...(m.avatar ? { avatar: m.avatar } : {}),
+      ...(m.utcOffset !== undefined ? { utcOffset: m.utcOffset } : {}),
+    };
+  }
+
+  /** La qualité réseau d'un membre a changé de niveau : diffusée (groupée). */
+  netChanged(): void {
+    this.softBroadcast();
+  }
+
+  /** room_state diffusé au plus une fois par seconde pour les changements mineurs. */
+  private softBroadcast(): void {
+    if (this.softTimer || this.disposed) return;
+    this.softTimer = setTimeout(() => {
+      this.softTimer = null;
+      if (!this.disposed) this.broadcastRoomState();
+    }, 1000);
   }
 
   /** Créateur de la salle : le premier membre (s'il part avant le lancement, le suivant). */
@@ -284,6 +377,10 @@ export abstract class Room {
       if (!this.freeSeats().includes(message.seat)) {
         return this.reject(member, 'not-allowed', 'Cette place n’est pas libre.');
       }
+      // Un invité qui porte encore le nom de sa couleur prend le nom de la nouvelle.
+      if (member.userId === null && member.displayName === this.seatName(member.seat)) {
+        member.displayName = this.seatName(message.seat);
+      }
       member.seat = message.seat;
       this.touch();
       this.broadcastRoomState();
@@ -313,6 +410,8 @@ export abstract class Room {
     if (member.graceTimer) clearTimeout(member.graceTimer);
     member.graceTimer = null;
     member.conn = conn;
+    if (conn.account?.avatar) member.avatar = conn.account.avatar;
+    this.departed.delete(member.seat);
     const wasAway = member.awaySince !== null;
     member.awaySince = null;
     if (this.started && (reconnect || wasAway))
@@ -336,6 +435,7 @@ export abstract class Room {
       return;
     }
     this.broadcast({ type: 'opponent_disconnected', seat: member.seat }, member);
+    this.departed.set(member.seat, member.displayName);
     this.loseSeat(member, 'disconnected');
   }
 
@@ -449,7 +549,10 @@ export abstract class Room {
     if (!this.losesSeatAfterGrace()) return;
     member.graceTimer = setTimeout(() => {
       member.graceTimer = null;
-      if (member.conn === null && !this.disposed) this.loseSeat(member, 'disconnected');
+      if (member.conn === null && !this.disposed) {
+        this.departed.set(member.seat, member.displayName);
+        this.loseSeat(member, 'disconnected');
+      }
     }, grace);
   }
 
@@ -629,9 +732,10 @@ export abstract class Room {
           seat,
           kind: m ? 'human' : this.aiSeats().includes(seat) ? 'ai' : 'open',
           connected: Boolean(m?.conn),
-          displayName: m?.displayName ?? this.seatName(seat),
+          displayName: m?.displayName ?? this.departed.get(seat) ?? this.seatName(seat),
           ...(m?.cosmetics ? { cosmetics: m.cosmetics } : {}),
           ...(m ? this.seatExtras(seat) : {}),
+          ...this.presenceOf(seat, m),
         };
       }),
       ...this.aiSeats()
@@ -681,6 +785,9 @@ export abstract class Room {
   dispatch(member: Member, message: GameMessage): void {
     if (message.type === 'choose_seat' || message.type === 'start_game') {
       return this.lobbyAction(member, message);
+    }
+    if (message.type === 'set_name' || message.type === 'share_local_time') {
+      return this.profileAction(member, message);
     }
     const id = 'actionId' in message ? message.actionId : undefined;
     if (id && member.actions.includes(id)) {
@@ -747,6 +854,7 @@ export abstract class Room {
     this.reservations.clear();
     if (this.turnTimer) clearTimeout(this.turnTimer);
     if (this.warnTimer) clearTimeout(this.warnTimer);
+    if (this.softTimer) clearTimeout(this.softTimer);
     for (const m of this.members) if (m.graceTimer) clearTimeout(m.graceTimer);
   }
 }

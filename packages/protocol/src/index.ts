@@ -87,17 +87,32 @@ export const ludoRoomOptionsSchema = z
   })
   .refine((o) => o.humans <= o.playerCount, { message: 'Plus d’humains que de places' });
 
+/**
+ * Nom choisi par un invité (sans compte). Le serveur le nettoie (20 caractères au plus, sans
+ * balise ni caractère invisible) et le rend unique dans la salle.
+ */
+export const guestNameSchema = z.string().max(80);
+
+/** Décalage de l'heure locale sur UTC, en minutes (heure locale = UTC + décalage). */
+export const utcOffsetSchema = z.number().int().min(-840).max(840);
+
+/** Qualité réseau d'un joueur, en trois niveaux (jamais en millisecondes). */
+export const netLevelSchema = z.enum(['good', 'fair', 'poor']);
+export type NetLevel = z.infer<typeof netLevelSchema>;
+
 /** Création de salle : discriminée par le jeu. */
 export const createRoomSchema = z.discriminatedUnion('game', [
   z.object({
     type: z.literal('create_room'),
     game: z.literal('chess'),
     options: chessRoomOptionsSchema,
+    guestName: guestNameSchema.optional(),
   }),
   z.object({
     type: z.literal('create_room'),
     game: z.literal('ludo'),
     options: ludoRoomOptionsSchema,
+    guestName: guestNameSchema.optional(),
   }),
 ]);
 
@@ -114,12 +129,17 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     code: roomCodeSchema,
     /** Fourni pour reprendre son siège après une déconnexion. */
     playerId: playerIdSchema.optional(),
+    guestName: guestNameSchema.optional(),
   }),
   z.object({ type: z.literal('leave_room') }),
   /** Salle d'attente : prendre une autre place libre (couleur). */
   z.object({ type: z.literal('choose_seat'), seat: z.union([chessColor, ludoColor]) }),
   /** Salle d'attente, créateur seulement (mode `host`) : lancer la partie. */
   z.object({ type: z.literal('start_game') }),
+  /** Salle d'attente, invité seulement : changer le nom affiché aux autres. */
+  z.object({ type: z.literal('set_name'), name: guestNameSchema }),
+  /** Montrer (ou cacher, null) son heure locale aux autres joueurs. Désactivé par défaut. */
+  z.object({ type: z.literal('share_local_time'), utcOffset: utcOffsetSchema.nullable() }),
   z.object({
     type: z.literal('chess_move'),
     from: square,
@@ -179,6 +199,14 @@ export const seatInfoSchema = z.object({
   cosmetics: z
     .object({ chessSet: z.string().max(60).optional(), ludoTokens: z.string().max(60).optional() })
     .optional(),
+  /** Présence : en ligne, en cours de reconnexion, ou parti (absent : déduite de `connected`). */
+  presence: z.enum(['online', 'reconnecting', 'gone']).optional(),
+  /** Qualité réseau mesurée par le serveur (aller-retour du ping), en trois niveaux. */
+  net: netLevelSchema.optional(),
+  /** Avatar choisi par un compte (identifiant de la liste du site). Invité : aucun. */
+  avatar: z.string().max(20).optional(),
+  /** Heure locale partagée par le joueur (décalage sur UTC en minutes), s'il l'a choisi. */
+  utcOffset: utcOffsetSchema.optional(),
 });
 export type SeatInfo = z.infer<typeof seatInfoSchema>;
 

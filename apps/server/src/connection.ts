@@ -1,6 +1,7 @@
 import {
   MIN_CLIENT_PROTOCOL,
   PROTOCOL_VERSION,
+  type NetLevel,
   TIMINGS,
   parseClientMessage,
   type ServerMessage,
@@ -25,12 +26,31 @@ export interface Limits {
 
 let nextId = 1;
 
+/**
+ * Niveaux de qualité réseau, d'après l'aller-retour du ping (moyenne glissante). Une marge évite
+ * d'osciller entre deux niveaux autour d'un seuil.
+ */
+export const NET_THRESHOLDS = { fair: 150, poor: 400, margin: 30 } as const;
+
+export function netLevelFor(rttMs: number, previous: NetLevel | null): NetLevel {
+  const { fair, poor, margin } = NET_THRESHOLDS;
+  // On ne remonte d'un niveau qu'une fois nettement sous le seuil.
+  const up = (limit: number, from: NetLevel): boolean =>
+    previous === from && rttMs > limit - margin;
+  if (rttMs >= poor || up(poor, 'poor')) return 'poor';
+  if (rttMs >= fair || up(fair, 'fair')) return 'fair';
+  return 'good';
+}
+
 export class ClientConnection implements Connection {
   readonly id = nextId++;
   private room: Room | null = null;
   private member: Member | null = null;
   private lastPong = Date.now();
   private violations = 0;
+  /** Aller-retour moyen du ping (ms), ou null avant la première mesure. */
+  private rtt: number | null = null;
+  private net: NetLevel | null = null;
 
   constructor(
     private readonly socket: Socket,
@@ -41,6 +61,7 @@ export class ClientConnection implements Connection {
     readonly account: {
       userId: string;
       pseudo: string;
+      avatar?: string;
       cosmetics?: { chessSet?: string; ludoTokens?: string };
     } | null = null,
     /**
@@ -108,7 +129,28 @@ export class ClientConnection implements Connection {
       this.socket.close(4000, 'Délai dépassé');
       return;
     }
+    // Un pong manqué : le réseau est au moins « faible » tant qu'il ne revient pas.
+    if (this.rtt !== null && now - this.lastPong > TIMINGS.pingInterval * 1.5) this.setNet('poor');
     this.send({ type: 'ping', t: now });
+  }
+
+  /** Qualité réseau de cette connexion (trois niveaux), ou null avant la première mesure. */
+  netLevel(): NetLevel | null {
+    return this.net;
+  }
+
+  /** Mesure d'aller-retour : `t` est l'heure du serveur renvoyée par le client. */
+  private measured(t: number, now: number): void {
+    const sample = now - t;
+    if (!Number.isFinite(sample) || sample < 0 || sample > 60_000) return;
+    this.rtt = this.rtt === null ? sample : this.rtt * 0.7 + sample * 0.3;
+    this.setNet(netLevelFor(this.rtt, this.net));
+  }
+
+  private setNet(level: NetLevel): void {
+    if (level === this.net) return;
+    this.net = level;
+    this.room?.netChanged();
   }
 
   receive(raw: string): void {
@@ -120,6 +162,7 @@ export class ClientConnection implements Connection {
     const message = parsed.message;
     if (message.type === 'pong') {
       this.lastPong = Date.now();
+      this.measured(message.t, this.lastPong);
       return;
     }
     const outdated = this.outdated();
@@ -148,11 +191,12 @@ export class ClientConnection implements Connection {
       this.leaveRoom();
       if (message.type === 'create_room') {
         const room = this.registry.create(message.game, message.options);
-        const res = room.join(this);
+        const res = room.join(this, undefined, message.guestName);
         if (res.ok) {
           this.room = room;
           this.member = res.member;
           this.send({ type: 'room_created', code: room.code, playerId: res.member.playerId });
+          this.ping(); // première mesure du réseau sans attendre le ping régulier
         }
         return;
       }
@@ -165,7 +209,7 @@ export class ClientConnection implements Connection {
         });
         return;
       }
-      const res = room.join(this, message.playerId);
+      const res = room.join(this, message.playerId, message.guestName);
       if (!res.ok) {
         const text =
           res.error === 'seat-taken'
@@ -178,6 +222,7 @@ export class ClientConnection implements Connection {
       }
       this.room = room;
       this.member = res.member;
+      this.ping();
       return;
     }
 

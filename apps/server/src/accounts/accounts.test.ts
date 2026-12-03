@@ -436,6 +436,7 @@ describe.skipIf(!dbAvailable)('comptes (PostgreSQL réel)', () => {
     expect(await consumeTicket(pool, ticket)).toEqual({
       userId: expect.any(String),
       pseudo: body.displayUsername,
+      avatar: 'pion', // avatar par défaut, montré aux autres joueurs d'une salle
     });
     expect(await consumeTicket(pool, ticket)).toBeNull(); // déjà utilisé
     expect(await consumeTicket(pool, 'ticket-inconnu-ticket-inconnu')).toBeNull();

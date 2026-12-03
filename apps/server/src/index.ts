@@ -227,6 +227,7 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
   let account: {
     userId: string;
     pseudo: string;
+    avatar?: string;
     cosmetics?: { chessSet?: string; ludoTokens?: string };
   } | null = null;
   if (ticket !== null) {

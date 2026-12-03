@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Pool } from 'pg';
 
+import { AVATARS } from './rules.js';
+
 /**
  * Tickets WebSocket (phase 3, G2). Après une session HTTP authentifiée, l'API délivre un ticket
  * à usage unique, valable 30 s, que le client présente à l'ouverture du WebSocket
@@ -16,6 +18,8 @@ export const TICKET_TTL_SECONDS = 30;
 export interface TicketOwner {
   userId: string;
   pseudo: string;
+  /** Avatar choisi (liste du site), montré aux autres joueurs d'une salle. */
+  avatar?: string;
 }
 
 const digest = (ticket: string): string => createHash('sha256').update(ticket).digest('hex');
@@ -33,15 +37,23 @@ export async function issueTicket(pool: Pool, userId: string): Promise<string> {
 /** Consomme un ticket ; null s'il est absent, expiré, déjà utilisé ou si le compte n'est plus actif. */
 export async function consumeTicket(pool: Pool, ticket: string): Promise<TicketOwner | null> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(ticket)) return null;
-  const r = await pool.query<{ userId: string; pseudo: string }>(
+  const r = await pool.query<{ userId: string; pseudo: string; avatar: string | null }>(
     `UPDATE ws_tickets t SET consumed_at = now()
        FROM "user" u
       WHERE t.token_hash = $1 AND t.consumed_at IS NULL AND t.expires_at > now()
         AND u.id = t.user_id AND u."accountState" = 'active'
-     RETURNING u.id AS "userId", u."displayUsername" AS pseudo`,
+     RETURNING u.id AS "userId", u."displayUsername" AS pseudo, u."avatar" AS avatar`,
     [digest(ticket)],
   );
-  return r.rows[0] ?? null;
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    userId: row.userId,
+    pseudo: row.pseudo,
+    ...(row.avatar && (AVATARS as readonly string[]).includes(row.avatar)
+      ? { avatar: row.avatar }
+      : {}),
+  };
 }
 
 /** Supprime les tickets expirés depuis plus d'une heure (appelé périodiquement). */
