@@ -1,4 +1,5 @@
 import { h } from './dom';
+import { audioControls } from './audio-controls';
 import { createDrawer } from './drawer';
 import { fullscreenControl } from './fullscreen';
 
@@ -45,6 +46,7 @@ export function gameLayout(parts: GameLayoutParts): GameLayout {
     actions.length ? h('div', { class: 'drawer-actions' }, ...actions) : null,
     h('div', { class: 'drawer-tools' }, parts.recenter, fullscreen.element),
     ...parts.sections,
+    h('details', { class: 'drawer-audio' }, h('summary', {}, 'Son et musique'), audioControls()),
     h('div', { class: 'drawer-foot' }, parts.home),
   ]);
 

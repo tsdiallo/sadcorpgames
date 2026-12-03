@@ -3,6 +3,7 @@ import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
 import { invitesApi, renderInvitationList } from '../net/invitations';
 import { presence } from '../net/presence';
+import { audioControls } from '../ui/audio-controls';
 import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
 import { getTheme, toggleTheme } from '../ui/theme';
 
@@ -232,6 +233,7 @@ export const hubScreen: ScreenFactory = (root) => {
     adminLink,
     soundButton,
     themeButton,
+    h('div', { class: 'hub-menu-audio' }, audioControls()),
   );
   const menuButton = h(
     'button',
