@@ -18,8 +18,8 @@ import {
   zoomBy,
   type CameraBounds,
   type CameraPose,
-  type Point,
 } from './camera-gestures';
+import { PointerInput } from './pointer-input';
 
 /**
  * Socle commun des vues 3D (échecs, Ludo) : scène, caméra cadrée sur le plateau, boucle de rendu
@@ -52,7 +52,6 @@ export interface StageOptions {
   reducedMotion: boolean;
 }
 
-const CLICK_SLOP_PX = 10;
 const INTRO_MS = 700;
 const OUTRO_MS = 450;
 
@@ -82,10 +81,17 @@ export class BoardStage {
   private readonly options: StageOptions;
   /** Vue déplacée par un geste : le recadrage automatique est suspendu jusqu'à recenter(). */
   private userView = false;
-  /** Pointeurs actifs sur le canvas (tactile : un ou deux doigts). */
-  private readonly touches = new Map<number, Point>();
-  private gesture: [Point, Point] | null = null;
-  private rotating: Point | null = null;
+  /** Taps, glisser-déposer et gestes de caméra (logique testée à part). */
+  private readonly input = new PointerInput({
+    tap: (x, y) => this.onTap(x, y),
+    dragStart: (x, y) => this.onDragStart(x, y),
+    dragMove: (x, y) => this.onDragMove(x, y),
+    dragEnd: (x, y) => this.onDragEnd(x, y),
+    dragCancel: () => this.onDragCancel(),
+    rotate: (dx, dy) => this.moveView((p, b) => rotateBy(p, dx, dy, b)),
+    twoFinger: (before, now) => this.moveView((p, b) => twoFingerStep(p, before, now, b)),
+    capture: (id) => this.capture(id),
+  });
   private radius = 20;
   private phi: number;
   private theta: number;
@@ -93,8 +99,6 @@ export class BoardStage {
   private homeTheta: number;
   private dirty = true;
   private disposed = false;
-  private pointerStart: { x: number; y: number; id: number } | null = null;
-  private dragging = false;
   /** Animations continues (halo pulsé…) : la boucle rend une image tant qu'il y en a une. */
   private readonly tickers = new Set<(now: number) => void>();
   private readonly projected = new Vector3();
@@ -124,6 +128,7 @@ export class BoardStage {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerCancel);
+    this.canvas.addEventListener('lostpointercapture', this.onLostCapture);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
     renderer.setAnimationLoop(() => this.frame());
@@ -255,6 +260,7 @@ export class BoardStage {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
+    this.canvas.removeEventListener('lostpointercapture', this.onLostCapture);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.endGestures();
@@ -266,9 +272,7 @@ export class BoardStage {
   // -------------------------------------------------------------------------
 
   private endGestures(): void {
-    this.touches.clear();
-    this.gesture = null;
-    this.rotating = null;
+    this.input.reset();
   }
 
   private bounds(): CameraBounds {
@@ -393,9 +397,7 @@ export class BoardStage {
   }
 
   // -------------------------------------------------------------------------
-  // Entrées. Souris : tap ou glisser-déposer (si la vue le prend en charge) ; un glissement ne
-  // commence qu'au-delà du seuil CLICK_SLOP_PX. Tactile : un doigt ne fait que des taps, deux
-  // doigts déplacent la caméra (et annulent le tap en cours).
+  // Entrées : interprétées par PointerInput (taps, glisser-déposer, gestes de caméra).
 
   private readonly onContextMenu = (ev: Event): void => ev.preventDefault();
 
@@ -404,107 +406,11 @@ export class BoardStage {
     this.moveView((p, b) => zoomBy(p, Math.exp(ev.deltaY * 0.0015), b));
   };
 
-  private readonly onPointerDown = (ev: PointerEvent): void => {
-    if (ev.pointerType === 'mouse') {
-      if (ev.button === 2) {
-        this.rotating = { x: ev.clientX, y: ev.clientY };
-        this.capture(ev.pointerId);
-        return;
-      }
-      if (ev.button !== 0) return;
-      this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-      this.dragging = false;
-      return;
-    }
-    this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-    this.capture(ev.pointerId);
-    if (this.touches.size === 1) {
-      this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-      this.dragging = false;
-    } else {
-      // Deuxième doigt : geste de caméra, plus de tap.
-      this.pointerStart = null;
-      this.gesture = this.touchPair();
-    }
-  };
-
-  private readonly onPointerMove = (ev: PointerEvent): void => {
-    if (ev.pointerType === 'mouse' && this.rotating) {
-      const from = this.rotating;
-      this.rotating = { x: ev.clientX, y: ev.clientY };
-      this.moveView((p, b) => rotateBy(p, ev.clientX - from.x, ev.clientY - from.y, b));
-      return;
-    }
-    if (ev.pointerType !== 'mouse') {
-      if (!this.touches.has(ev.pointerId)) return;
-      this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      if (this.gesture) {
-        const now = this.touchPair();
-        if (!now) return;
-        const before = this.gesture;
-        this.gesture = now;
-        this.moveView((p, b) => twoFingerStep(p, before, now, b));
-        return;
-      }
-      // Un seul doigt : au-delà du seuil, ce n'est plus un tap (et rien d'autre).
-      const start = this.pointerStart;
-      if (start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) {
-        this.pointerStart = null;
-      }
-      return;
-    }
-    const start = this.pointerStart;
-    if (!start || start.id !== ev.pointerId) return;
-    if (!this.dragging) {
-      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= CLICK_SLOP_PX) return;
-      if (!this.onDragStart(start.x, start.y)) {
-        this.pointerStart = null; // glissement refusé : ni tap ni glisser
-        return;
-      }
-      this.dragging = true;
-      this.capture(ev.pointerId);
-    }
-    this.onDragMove(ev.clientX, ev.clientY);
-  };
-
-  private readonly onPointerCancel = (ev: PointerEvent): void => {
-    if (this.dragging) this.onDragCancel();
-    this.dragging = false;
-    this.pointerStart = null;
-    this.rotating = null;
-    this.touches.delete(ev.pointerId);
-    if (this.touches.size < 2) this.gesture = null;
-  };
-
-  private readonly onPointerUp = (ev: PointerEvent): void => {
-    if (ev.pointerType === 'mouse' && ev.button === 2) {
-      this.rotating = null;
-      return;
-    }
-    const start = this.pointerStart;
-    this.pointerStart = null;
-    if (ev.pointerType !== 'mouse') {
-      this.touches.delete(ev.pointerId);
-      if (this.gesture) {
-        // Fin du geste : le doigt restant ne produit pas de tap.
-        if (this.touches.size < 2) this.gesture = null;
-        return;
-      }
-    }
-    if (!start || start.id !== ev.pointerId) return;
-    if (this.dragging) {
-      this.dragging = false;
-      this.onDragEnd(ev.clientX, ev.clientY);
-      return;
-    }
-    if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) return;
-    this.onTap(ev.clientX, ev.clientY);
-  };
-
-  private touchPair(): [Point, Point] | null {
-    const [a, b] = [...this.touches.values()];
-    return a && b ? [{ ...a }, { ...b }] : null;
-  }
+  private readonly onPointerDown = (ev: PointerEvent): void => this.input.down(ev);
+  private readonly onPointerMove = (ev: PointerEvent): void => this.input.move(ev);
+  private readonly onPointerUp = (ev: PointerEvent): void => this.input.up(ev);
+  private readonly onPointerCancel = (ev: PointerEvent): void => this.input.cancel(ev);
+  private readonly onLostCapture = (ev: PointerEvent): void => this.input.lost(ev);
 
   private capture(pointerId: number): void {
     try {
