@@ -98,17 +98,35 @@ async function request<T>(
  * n'envoie jamais de requête vouée au refus (401).
  */
 let signedIn: { at: number; value: Promise<boolean> } | null = null;
+/** Dernière réponse certaine du serveur (null : jamais su). */
+let lastKnown: boolean | null = null;
 const SIGNED_IN_TTL_MS = 10_000;
 
+/**
+ * Serveur injoignable (coupure, redémarrage) : on garde le dernier état connu, sans le mémoriser.
+ * Sinon un joueur connecté se reconnecterait en invité pendant une mise à jour et perdrait l'accès
+ * à son siège.
+ */
 export function isSignedIn(now = Date.now()): Promise<boolean> {
   if (signedIn && now - signedIn.at < SIGNED_IN_TTL_MS) return signedIn.value;
-  const value = accountApi.me().then((user) => user !== null);
-  signedIn = { at: now, value };
-  return value;
+  const entry: { at: number; value: Promise<boolean> } = { at: now, value: Promise.resolve(false) };
+  entry.value = request<{ user: AccountUser } | null>('/api/auth/get-session').then(
+    (r) => {
+      lastKnown = Boolean(r?.user);
+      return lastKnown;
+    },
+    () => {
+      if (signedIn === entry) signedIn = null;
+      return lastKnown ?? false;
+    },
+  );
+  signedIn = entry;
+  return entry.value;
 }
 
 /** À appeler quand l'état du compte change (connexion, déconnexion, suppression). */
 export function setSignedIn(value: boolean): void {
+  lastKnown = value;
   signedIn = { at: Date.now(), value: Promise.resolve(value) };
 }
 

@@ -40,4 +40,25 @@ describe('invité : pas d’appel aux API des comptes', () => {
     const { ticketedServerUrl } = await import('./client');
     expect(await ticketedServerUrl()).toBe('ws://localhost:5173/ws?v=2&ticket=t-1');
   });
+
+  it('serveur en redémarrage : un compte connecté reste un compte (pas de repli en invité)', async () => {
+    let down = false;
+    vi.stubGlobal('fetch', (url: string) => {
+      calls.push(url);
+      if (down) return Promise.resolve(new Response('Bad Gateway', { status: 502 }));
+      if (url.includes('get-session'))
+        return Promise.resolve(new Response('{"user":{"id":"u1"}}', { status: 200 }));
+      return Promise.resolve(new Response('{"ticket":"t-1"}', { status: 200 }));
+    });
+    const { isSignedIn } = await import('../account/api');
+    const t0 = 1_000_000;
+    expect(await isSignedIn(t0)).toBe(true);
+    down = true;
+    expect(await isSignedIn(t0 + 11_000)).toBe(true); // dernier état connu
+    down = false;
+    // L'échec n'a pas été mémorisé : la vérification suivante interroge de nouveau le serveur.
+    const before = calls.filter((u) => u.includes('get-session')).length;
+    expect(await isSignedIn(t0 + 12_000)).toBe(true);
+    expect(calls.filter((u) => u.includes('get-session')).length).toBe(before + 1);
+  });
 });

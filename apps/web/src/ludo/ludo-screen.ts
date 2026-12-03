@@ -584,9 +584,10 @@ function gameScreen(
     : null;
 
   // En ligne avec un seul humain : partie arbitrée contre l'IA du serveur (G6), pas « en ligne ».
+  // On compte les places humaines de la salle, pas les pions : un joueur momentanément joué
+  // par l'ordinateur (absent, inactif) reste un joueur humain.
   const arbitrated =
-    online !== undefined &&
-    initial.players.every((p) => p.type === 'ai' || p.color === online.color);
+    online !== undefined && online.session.seats.filter((s) => s.kind === 'human').length <= 1;
   if (arbitrated) document.title = 'Ludo contre l’IA — Salle de jeux 3D';
   // Fin de partie : le classement flotte sur le plateau avec la suite logique.
   const resultActions = h(
