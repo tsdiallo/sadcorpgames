@@ -33,6 +33,8 @@ export function describeEvent(e: LudoEvent): string | null {
       return `${COLOR_NAMES_FR[e.color]} a rentré ses 4 pions et gagne la partie !`;
     case 'player-finished':
       return `${COLOR_NAMES_FR[e.color]} termine ${e.place === 1 ? '1er' : `${e.place}e`}.`;
+    case 'player-resigned':
+      return `${COLOR_NAMES_FR[e.color]} abandonne la partie.`;
   }
 }
 

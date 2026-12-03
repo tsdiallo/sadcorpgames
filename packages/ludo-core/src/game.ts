@@ -218,7 +218,10 @@ export function chooseToken(state: LudoGameState, token: number): Result<LudoGam
         ? { type: 'game-won', color }
         : { type: 'player-finished', color, place: rank.length },
     );
-    const remaining = next.players.map((p) => p.color).filter((c) => !rank.includes(c));
+    const out = next.resigned ?? [];
+    const remaining = next.players
+      .map((p) => p.color)
+      .filter((c) => !rank.includes(c) && !out.includes(c));
     const over = !next.fullRanking || remaining.length <= 1;
     if (over && next.fullRanking) {
       // Classement complet : le dernier joueur restant est classé d'office.
@@ -241,6 +244,52 @@ export function chooseToken(state: LudoGameState, token: number): Result<LudoGam
 
   next = withEvents(next, events);
   return { ok: true, value: rollsRemaining > 0 ? next : endTurn(next) };
+}
+
+/**
+ * Abandon d'un joueur (en ligne, « Abandonner ») : il ne joue plus et n'est pas classé. S'il ne
+ * reste qu'un joueur en course, il est classé à la suite et la partie se termine.
+ */
+export function resignPlayer(
+  state: LudoGameState,
+  color: LudoColor,
+): Result<LudoGameState, LudoError> {
+  if (state.phase === 'game-over') return { ok: false, error: 'game-over' };
+  const out = state.resigned ?? [];
+  if (
+    !state.players.some((p) => p.color === color) ||
+    state.rank.includes(color) ||
+    out.includes(color)
+  ) {
+    return { ok: false, error: 'illegal-move' };
+  }
+  const resigned = [...out, color];
+  const events: LudoEventInput[] = [{ type: 'player-resigned', color }];
+  const active = state.players
+    .map((p) => p.color)
+    .filter((c) => !state.rank.includes(c) && !resigned.includes(c));
+  if (active.length <= 1) {
+    const rank = [...state.rank];
+    for (const c of active) {
+      rank.push(c);
+      events.push(
+        rank.length === 1
+          ? { type: 'game-won', color: c }
+          : { type: 'player-finished', color: c, place: rank.length },
+      );
+    }
+    const over: LudoGameState = {
+      ...state,
+      resigned,
+      rank,
+      winner: rank[0] ?? null,
+      phase: 'game-over',
+      dice: { ...state.dice, rollsRemaining: 0 },
+    };
+    return { ok: true, value: withEvents(over, events) };
+  }
+  const next = withEvents({ ...state, resigned }, events);
+  return { ok: true, value: state.currentPlayer === color ? endTurn(next) : next };
 }
 
 export function isGameOver(state: LudoGameState): boolean {
@@ -269,13 +318,13 @@ function capturesAt(state: LudoGameState, color: LudoColor, to: TokenPosition): 
   return captured;
 }
 
-/** Joueur suivant dans l'ordre horaire, en sautant ceux qui ont déjà terminé. */
+/** Joueur suivant dans l'ordre horaire, en sautant ceux qui ont terminé ou abandonné. */
 function nextColor(state: LudoGameState): LudoColor {
   const order = state.players.map((p) => p.color);
   const idx = order.indexOf(state.currentPlayer);
   for (let step = 1; step <= order.length; step++) {
     const c = order[(idx + step) % order.length];
-    if (c && !state.rank.includes(c)) return c;
+    if (c && !state.rank.includes(c) && !(state.resigned ?? []).includes(c)) return c;
   }
   return state.currentPlayer;
 }

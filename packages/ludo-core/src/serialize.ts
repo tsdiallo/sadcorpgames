@@ -77,7 +77,21 @@ export function restoreLudoGame(raw: unknown): LudoGameState | null {
   if (phase === 'game-over' && winner === null) return null;
   if (!fullRanking && phase !== 'game-over' && winner !== null) return null;
   if (!Array.isArray(rank) || rank.some((c) => !colors.includes(c as LudoColor))) return null;
-  if (winner !== null && restoredTokens[winner as LudoColor]?.some((p) => p !== 'finished')) {
+  const rawResigned = raw['resigned'];
+  if (
+    rawResigned !== undefined &&
+    (!Array.isArray(rawResigned) ||
+      rawResigned.some((c) => !colors.includes(c as LudoColor) || rank.includes(c)))
+  ) {
+    return null;
+  }
+  const resigned = (rawResigned ?? []) as LudoColor[];
+  // Un gagnant a rentré tous ses pions, sauf s'il l'emporte parce que les autres ont abandonné.
+  if (
+    winner !== null &&
+    resigned.length === 0 &&
+    restoredTokens[winner as LudoColor]?.some((p) => p !== 'finished')
+  ) {
     return null;
   }
 
@@ -111,6 +125,7 @@ export function restoreLudoGame(raw: unknown): LudoGameState | null {
     phase,
     winner: winner as LudoColor | null,
     rank: rank as LudoColor[],
+    ...(resigned.length ? { resigned } : {}),
     events,
     nextSeq: Math.max(nextSeq, maxSeq + 1),
     ...(fullRanking ? { fullRanking: true } : {}),

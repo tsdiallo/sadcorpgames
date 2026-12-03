@@ -13,6 +13,7 @@ export {
   legalMoves,
   movesFor,
   playerOf,
+  resignPlayer,
   roll,
   rollDie,
   tokensOf,
