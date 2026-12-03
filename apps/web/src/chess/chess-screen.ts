@@ -517,6 +517,8 @@ function gameScreen(
       playing && game.inCheck ? h('span', { class: 'check-flag' }, ' — Échec !') : null,
     );
     turnPill.classList.toggle('is-check', playing && game.inCheck);
+    // Adversaire en chargement : plateau grisé (les taps sont déjà ignorés, voir humanCanPlay).
+    stage.classList.toggle('is-waiting', ai !== null && !engineReady);
 
     if (playing) {
       resultBox.hidden = true;
