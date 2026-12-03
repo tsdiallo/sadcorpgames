@@ -80,6 +80,11 @@ const router = new Router(
       load: () => import('./payments/legal-screen').then((m) => m.legalScreen('confidentialite')),
     },
     {
+      path: '/admin',
+      title: 'Administration — Salle de jeux 3D',
+      load: () => import('./admin/admin-screen').then((m) => m.adminScreen),
+    },
+    {
       path: '/compte',
       title: 'Mon compte — Salle de jeux 3D',
       load: () => import('./account/account-screen').then((m) => m.accountScreen),

@@ -390,4 +390,27 @@ create table payment_events (
 alter table balances add column eclats_frozen boolean not null default false;
 `,
   },
+  {
+    id: '010_admin',
+    sql: `
+-- Administration (déploiement de test) : rôle, octrois tracés, journal des actions.
+alter table "user" add column "role" text not null default 'user' check ("role" in ('user', 'admin'));
+alter table ledger drop constraint ledger_origin_check;
+alter table ledger add constraint ledger_origin_check
+  check (origin in ('earned', 'purchased', 'refund', 'adjustment', 'spent', 'admin'));
+alter table inventories drop constraint inventories_source_check;
+alter table inventories add constraint inventories_source_check
+  check (source in ('shop', 'achievement', 'event', 'purchase', 'admin'));
+create table admin_actions (
+  id bigserial primary key,
+  admin_id text not null references "user" ("id") on delete restrict,
+  action text not null,
+  target_user_id text references "user" ("id") on delete set null,
+  target text,
+  details jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+create index admin_actions_recent on admin_actions (created_at desc);
+`,
+  },
 ];

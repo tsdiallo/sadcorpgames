@@ -14,6 +14,8 @@ import { createCosmeticsRoutes } from './cosmetics/routes.js';
 import { CosmeticsService } from './cosmetics/service.js';
 import { RewardsService } from './rewards/service.js';
 import { buildPacks } from './payments/catalog.js';
+import { createAdminRoutes } from './admin/routes.js';
+import { AdminService } from './admin/service.js';
 import { loadPaymentsConfig } from './payments/config.js';
 import { loadLegalIdentity } from './payments/legal.js';
 import { SimulatorProvider, StripeProvider, type PaymentProvider } from './payments/provider.js';
@@ -120,6 +122,14 @@ const payments = new PaymentsService(
 // Le simulateur livre ses webhooks signés au même point d'entrée que Stripe.
 if (simulator) simulator.deliver = (raw, sig) => payments.handleWebhook(raw, sig);
 hooks.payments = createPaymentsRoutes(payments, simulator);
+// Administration : jeton d'amorçage dans l'environnement seulement (jamais dans le dépôt).
+const adminToken = process.env['ADMIN_BOOTSTRAP_TOKEN']?.trim() ?? '';
+hooks.admin = createAdminRoutes(
+  new AdminService(accounts.pool, adminToken.length >= 24 ? adminToken : null, provider),
+);
+if (adminToken && adminToken.length < 24) {
+  console.warn('[admin] ADMIN_BOOTSTRAP_TOKEN ignoré : 24 caractères minimum.');
+}
 console.log(`[paiements] prestataire : ${provider?.name ?? 'aucun (désactivé)'}`);
 // Reprise (G5) : les parties en cours persistées sont recréées ; leurs joueurs y reviennent.
 const restored = await restoreActiveGames(accounts.pool, registry);

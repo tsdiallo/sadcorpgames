@@ -49,6 +49,8 @@ export interface PaymentProvider {
   retrieveCheckout(id: string): Promise<CheckoutSession>;
   /** Vérifie la signature sur le corps brut puis l'analyse ; lève SignatureError sinon. */
   parseWebhook(rawBody: Buffer, signature: string | undefined): ProviderEvent;
+  /** Remboursement (total si montant absent) ; ses effets arrivent par le webhook charge.refunded. */
+  refund(paymentIntent: string, amountCents?: number): Promise<void>;
 }
 
 export class ProviderError extends Error {
@@ -146,6 +148,14 @@ export class StripeProvider implements PaymentProvider {
   parseWebhook(rawBody: Buffer, signature: string | undefined): ProviderEvent {
     verifySignature(rawBody, signature, this.webhookSecret);
     return parseEvent(rawBody);
+  }
+
+  async refund(paymentIntent: string, amountCents?: number): Promise<void> {
+    if (!/^pi_[A-Za-z0-9_]+$/.test(paymentIntent)) throw new ProviderError('paiement inconnu', 404);
+    const form = new URLSearchParams();
+    form.set('payment_intent', paymentIntent);
+    if (amountCents !== undefined) form.set('amount', String(amountCents));
+    await this.call('POST', '/v1/refunds', form, `refund-${paymentIntent}-${amountCents ?? 'all'}`);
   }
 
   private async call(

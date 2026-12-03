@@ -113,6 +113,7 @@ export function createAccountRoutes({
     const rewardsPath = path === '/api/rewards' || path.startsWith('/api/rewards/');
     const cosmeticsPath = path === '/api/cosmetics' || path.startsWith('/api/cosmetics/');
     const paymentsPath = path === '/api/payments' || path.startsWith('/api/payments/');
+    const adminPath = path.startsWith('/api/admin/');
     if (
       !path.startsWith('/api/account/') &&
       !friendsPath &&
@@ -120,7 +121,8 @@ export function createAccountRoutes({
       !gamesPath &&
       !rewardsPath &&
       !cosmeticsPath &&
-      !paymentsPath
+      !paymentsPath &&
+      !adminPath
     ) {
       return false;
     }
@@ -132,7 +134,15 @@ export function createAccountRoutes({
     }
     const userId = session.user.id;
 
-    if (friendsPath || invitesPath || gamesPath || rewardsPath || cosmeticsPath || paymentsPath) {
+    if (
+      friendsPath ||
+      invitesPath ||
+      gamesPath ||
+      rewardsPath ||
+      cosmeticsPath ||
+      paymentsPath ||
+      adminPath
+    ) {
       if (
         req.method !== 'GET' &&
         !isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)
@@ -150,7 +160,9 @@ export function createAccountRoutes({
               ? hooks.rewards
               : cosmeticsPath
                 ? hooks.cosmetics
-                : hooks.payments;
+                : paymentsPath
+                  ? hooks.payments
+                  : hooks.admin;
       if (handler && (await handler(req, res, url, userId, () => readJson(req), sendJson)))
         return true;
       return (notFound(res), true);

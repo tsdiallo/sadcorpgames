@@ -64,6 +64,18 @@ export const hubScreen: ScreenFactory = (root) => {
   });
   // Boutique (G7) : catalogue visible sans compte ; achat et équipement avec un compte.
   const shopLink = h('a', { class: 'btn', href: '/boutique', 'data-link': true }, '🛍 Boutique');
+  // Administration : lien visible seulement pour un compte administrateur.
+  const adminLink = h(
+    'a',
+    { class: 'btn', href: '/admin', 'data-link': true, hidden: true },
+    '🛡 Admin',
+  );
+  const refreshAdmin = (): void => {
+    void fetch('/api/admin/me', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? (r.json() as Promise<{ admin: boolean }>) : null))
+      .then((d) => (adminLink.hidden = !d?.admin))
+      .catch(() => undefined);
+  };
   const refreshWallet = (): void => {
     void fetch('/api/rewards', { credentials: 'same-origin' })
       .then((r) =>
@@ -172,6 +184,7 @@ export const hubScreen: ScreenFactory = (root) => {
         refreshInvites();
         refreshActive();
         refreshWallet();
+        refreshAdmin();
       }
       void presence.sync(Boolean(pseudo));
       accountLink.setAttribute(
@@ -228,6 +241,7 @@ export const hubScreen: ScreenFactory = (root) => {
           gamesLink,
           walletLink,
           shopLink,
+          adminLink,
           soundButton,
           themeButton,
         ),
