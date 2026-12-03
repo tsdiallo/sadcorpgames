@@ -70,6 +70,8 @@ export class BoardStage {
   onDragCancel: () => void = () => {};
   /** La vue a été déplacée par le joueur (true) ou recentrée (false). */
   onViewChange: (moved: boolean) => void = () => {};
+  /** La caméra ou le cadre a changé (repositionner ce qui est posé sur le plateau en HTML). */
+  onCameraChange: () => void = () => {};
   /** Ombres portées actives (bureau) ; coupées sur mobile. */
   readonly shadows: boolean;
   reducedMotion: boolean;
@@ -94,6 +96,9 @@ export class BoardStage {
   private disposed = false;
   private pointerStart: { x: number; y: number; id: number } | null = null;
   private dragging = false;
+  /** Animations continues (halo pulsé…) : la boucle rend une image tant qu'il y en a une. */
+  private readonly tickers = new Set<(now: number) => void>();
+  private readonly projected = new Vector3();
 
   constructor(container: HTMLElement, options: StageOptions) {
     this.options = options;
@@ -132,6 +137,28 @@ export class BoardStage {
   /** La vue a été déplacée par le joueur (bouton « Recentrer » utile). */
   get viewMoved(): boolean {
     return this.userView;
+  }
+
+  /**
+   * Point du monde en pixels CSS, relatifs au coin haut gauche du plateau (null s'il est derrière
+   * la caméra). Sert à poser un bouton HTML sur un endroit du plateau.
+   */
+  project(x: number, y: number, z: number): { x: number; y: number } | null {
+    const p = this.projected.set(x, y, z).project(this.camera);
+    if (p.z > 1) return null;
+    return {
+      x: ((p.x + 1) / 2) * this.canvas.clientWidth,
+      y: ((1 - p.y) / 2) * this.canvas.clientHeight,
+    };
+  }
+
+  /** Ajoute une animation continue ; la fonction retournée l'arrête. */
+  addTicker(fn: (now: number) => void): () => void {
+    this.tickers.add(fn);
+    return () => {
+      this.tickers.delete(fn);
+      this.dirty = true;
+    };
   }
 
   /** Premier objet touché sous un point de l'écran. */
@@ -223,6 +250,7 @@ export class BoardStage {
     if (this.disposed) return;
     this.disposed = true;
     this.tweens.finishAll();
+    this.tickers.clear();
     this.canvas.style.opacity = '';
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -298,9 +326,10 @@ export class BoardStage {
 
   private frame(): void {
     if (this.disposed) return;
-    const animating = this.tweens.active;
+    const animating = this.tweens.active || this.tickers.size > 0;
     const now = performance.now();
     this.tweens.update(now);
+    for (const tick of this.tickers) tick(now);
     if (animating || this.dirty) {
       getRenderer().render(this.scene, this.camera);
       this.dirty = false;
@@ -320,6 +349,7 @@ export class BoardStage {
     }
     this.dirty = true;
     this.frame(); // évite une image étirée pendant le redimensionnement
+    this.onCameraChange();
   }
 
   /** Distance caméra pour que le plateau tienne dans le cadre, quel que soit le format. */
@@ -358,7 +388,9 @@ export class BoardStage {
     const offset = new Vector3().setFromSphericalCoords(this.radius, this.phi, this.theta);
     this.camera.position.copy(this.options.target).add(offset);
     this.camera.lookAt(this.options.target);
+    this.camera.updateMatrixWorld();
     this.dirty = true;
+    this.onCameraChange();
   }
 
   // -------------------------------------------------------------------------
