@@ -10,7 +10,7 @@ import { readJson, writeJson } from '../persist/storage';
  * Sourdine : bouton sur l'accueil, choix mémorisé. Par défaut, son actif sur ordinateur et coupé
  * sur mobile (appareils tactiles).
  */
-export type SoundName = 'place' | 'capture' | 'dice' | 'step' | 'finish' | 'check';
+export type SoundName = 'place' | 'capture' | 'dice' | 'step' | 'finish' | 'check' | 'turn';
 
 const KEY = 'settings:sound';
 let ctx: AudioContext | null = null;
@@ -132,6 +132,11 @@ export function play(name: SoundName, delaySeconds = 0): void {
     case 'check':
       tone(t, 660, 0.08, 0.12);
       tone(t + 0.1, 880, 0.08, 0.12);
+      return;
+    case 'turn':
+      // Alerte de tour (onglet en arrière-plan) : deux notes douces.
+      tone(t, 587, 0.07, 0.16);
+      tone(t + 0.14, 784, 0.07, 0.2);
       return;
     case 'finish':
       [523, 659, 784].forEach((f, i) => tone(t + i * 0.09, f, 0.1, 0.14));

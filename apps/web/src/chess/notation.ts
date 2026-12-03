@@ -1,4 +1,4 @@
-import type { Color, GameStatus, MoveRecord, PieceType } from '@jeux/chess-core';
+import type { Color, EndReason, GameStatus, MoveRecord, PieceType } from '@jeux/chess-core';
 
 /**
  * Affichage en français. L'historique affiche la notation algébrique avec les initiales
@@ -41,8 +41,16 @@ export function describeMove(move: MoveRecord): string {
 export function describeResult(
   status: GameStatus,
   winner: Color | null,
-  endReason?: 'opponent-absent',
+  endReason?: EndReason,
 ): { title: string; detail: string } {
+  if (endReason === 'timeout') {
+    return status === 'resigned'
+      ? { title: 'Temps écoulé', detail: `Les ${COLOR_NAME[winner ?? 'w']} gagnent au temps.` }
+      : {
+          title: 'Temps écoulé',
+          detail: 'L’adversaire ne peut plus mater : partie nulle.',
+        };
+  }
   if (status === 'resigned' && endReason === 'opponent-absent') {
     return {
       title: 'Victoire par absence',

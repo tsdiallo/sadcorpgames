@@ -30,6 +30,8 @@ import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
+import { turnAlert } from '../net/turn-alert';
+import { ludoTurnTimer } from '../net/timers';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
@@ -166,7 +168,16 @@ interface OnlineLudoOptions {
   aiLevel: 'easy' | 'normal';
   fullRanking: boolean;
   aiTakeover: AiTakeover;
+  turnTimer: TurnTimer;
 }
+
+type TurnTimer = 'none' | 15 | 30 | 60;
+const TURN_TIMER_CHOICES: readonly { value: TurnTimer; label: string }[] = [
+  { value: 'none', label: 'Aucun' },
+  { value: 15, label: '15 s' },
+  { value: 30, label: '30 s' },
+  { value: 60, label: '60 s' },
+];
 
 const AI_TAKEOVER_CHOICES: readonly { value: AiTakeover; label: string }[] = [
   { value: 30, label: 'Après 30 s' },
@@ -264,6 +275,15 @@ function setupScreen(
   takeoverSelect.value = '60';
   const readTakeover = (): AiTakeover =>
     AI_TAKEOVER_CHOICES.find((c) => String(c.value) === takeoverSelect.value)?.value ?? 60;
+  // Lot 3 : minuteur de tour tenu par le serveur ; à zéro, il lance le dé ou joue pour le joueur.
+  const timerSelect = h(
+    'select',
+    { class: 'select', 'aria-label': 'Minuteur de tour' },
+    ...TURN_TIMER_CHOICES.map((c) => h('option', { value: String(c.value) }, c.label)),
+  );
+  timerSelect.value = 'none';
+  const readTimer = (): TurnTimer =>
+    TURN_TIMER_CHOICES.find((c) => String(c.value) === timerSelect.value)?.value ?? 'none';
   const codeInput = h('input', {
     class: 'code-input',
     type: 'text',
@@ -461,6 +481,13 @@ function setupScreen(
       takeoverSelect,
     ),
     h(
+      'label',
+      { class: 'seat-row' },
+      h('span', {}, ''),
+      h('span', {}, 'Minuteur de tour'),
+      timerSelect,
+    ),
+    h(
       'button',
       {
         class: 'btn btn-primary',
@@ -474,6 +501,7 @@ function setupScreen(
             aiLevel: s.aiLevel,
             fullRanking: s.fullRanking,
             aiTakeover: readTakeover(),
+            turnTimer: readTimer(),
           });
         },
       },
@@ -567,6 +595,8 @@ function gameScreen(
     : initial.players.filter((p) => p.type === 'human').map((p) => p.color);
   const banner = online ? onlineBanner(online.session) : null;
   const players = online ? playersPanel(online.session) : null;
+  const alerts = online ? turnAlert(online.session) : null;
+  const timers = online ? ludoTurnTimer(online.session) : null;
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
@@ -651,13 +681,16 @@ function gameScreen(
         )
       : null,
     stage,
-    status: players ? h('div', { class: 'status-stack' }, turnPill, players.strip) : turnPill,
+    status: players
+      ? h('div', { class: 'status-stack' }, turnPill, timers?.element ?? null, players.strip)
+      : turnPill,
     overlay: [btnRoll],
     float: [banner?.element ?? null, arrival, handoff, resultBox, moveList],
     recenter: btnView,
     actions: [online ? btnResign : btnNew],
     sections: [
       players?.details ?? null,
+      alerts?.control ?? null,
       h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
       // Journal complet, replié par défaut (tous les joueurs, IA comprise ; gardé au rechargement).
       h(
@@ -1187,6 +1220,8 @@ function gameScreen(
       offSession?.();
       banner?.dispose();
       players?.dispose();
+      timers?.dispose();
+      alerts?.dispose();
       layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();

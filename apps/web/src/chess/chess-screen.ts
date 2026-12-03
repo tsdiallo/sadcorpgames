@@ -1,4 +1,4 @@
-import { TIMINGS } from '@jeux/protocol';
+import { TIMINGS, type ChessClockMode } from '@jeux/protocol';
 import {
   aiColor,
   createGame,
@@ -24,6 +24,8 @@ import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
+import { turnAlert } from '../net/turn-alert';
+import { chessClocks } from '../net/timers';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { createChessStore } from './chess-store';
@@ -68,7 +70,7 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   const startSetup = (): void =>
     show(() =>
       setupScreen(root, startGame, {
-        create: (hostColor, aiLevel) => void createRoom(hostColor, aiLevel),
+        create: (hostColor, aiLevel, clock) => void createRoom(hostColor, aiLevel, clock),
         join: (code) => ctx.navigate(`/chess/room/${code}`),
       }),
     );
@@ -112,6 +114,7 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   const createRoom = async (
     hostColor: 'w' | 'b' | 'random',
     aiLevel?: AiLevelId,
+    clock: ChessClockMode = 'none',
   ): Promise<void> => {
     show(() =>
       loadingScreen(root, aiLevel ? 'Préparation de la partie arbitrée…' : 'Création de la salle…'),
@@ -123,8 +126,8 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
           game: 'chess',
           // Lot 3 : contre un ami, le créateur lance la partie depuis la salle d'attente.
           options: aiLevel
-            ? { hostColor, ai: { level: aiLevel }, startMode: 'auto' }
-            : { hostColor, startMode: 'host' },
+            ? { hostColor, ai: { level: aiLevel }, startMode: 'auto', clock: 'none' }
+            : { hostColor, startMode: 'host', clock },
         }),
       );
     } catch (err) {
@@ -319,6 +322,8 @@ function gameScreen(
   if (mode === 'arbitrated') document.title = 'Échecs contre l’IA — Salle de jeux 3D';
   const banner = online ? onlineBanner(online.session) : null;
   const players = online ? playersPanel(online.session) : null;
+  const alerts = online ? turnAlert(online.session) : null;
+  const timers = online ? chessClocks(online.session) : null;
   const subtitle = heading.subtitle
     ? h('p', { class: 'muted', style: 'margin:0' }, heading.subtitle)
     : null;
@@ -341,15 +346,16 @@ function gameScreen(
     title,
     subtitle,
     stage,
-    status: players ? h('div', { class: 'status-stack' }, turnPill, players.strip) : turnPill,
+    status: players
+      ? h('div', { class: 'status-stack' }, turnPill, timers?.element ?? null, players.strip)
+      : turnPill,
     float: [banner?.element ?? null, resultBox],
     recenter: btnView,
     // « Annuler le coup » en local seulement (en ligne, le serveur fait foi).
     actions: [online ? null : btnUndo, btnReplay, btnDraw, btnResign, online ? null : btnNew],
     sections: [
       players?.details ?? null,
-      // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
-      h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
+      alerts?.control ?? null,
       h(
         'details',
         { open: true },
@@ -986,6 +992,8 @@ function gameScreen(
       offOffers?.();
       banner?.dispose();
       players?.dispose();
+      timers?.dispose();
+      alerts?.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       layout.dispose();
       view.dispose();

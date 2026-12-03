@@ -737,10 +737,6 @@ details > summary {
   font-weight: var(--weight-strong);
 }
 
-.clock-slot[hidden] {
-  display: none;
-}
-
 .stage.is-waiting canvas {
   opacity: 0.55;
   filter: grayscale(0.6);
@@ -2274,5 +2270,79 @@ dialog.end-screen {
   .p-chip .p-name,
   .p-chip .p-time {
     display: none;
+  }
+}
+
+/* Lot 3 : pendule d'échecs et minuteur de tour au Ludo (temps tenu par le serveur). */
+.clocks {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.clocks[hidden],
+.turn-timer[hidden] {
+  display: none;
+}
+
+.clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.85rem;
+}
+
+.clock-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.clock-side {
+  color: var(--text-muted);
+}
+
+.clock-running {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.clock-low .clock-time {
+  color: var(--danger);
+}
+
+.turn-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-timer-bar {
+  display: block;
+  width: 90px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.turn-timer-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+
+.turn-timer-low .turn-timer-fill {
+  background: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-timer-fill {
+    transition: none;
   }
 }

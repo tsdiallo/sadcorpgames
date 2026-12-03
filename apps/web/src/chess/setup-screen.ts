@@ -14,11 +14,20 @@ import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { AI_LEVELS, levelById } from './engine/levels';
 import { COLOR_NAME } from './notation';
+import type { ChessClockMode } from '@jeux/protocol';
+
+const CLOCK_KEY = 'jeux.chessClock';
+const CLOCK_CHOICES: readonly { value: ChessClockMode; label: string }[] = [
+  { value: 'none', label: 'Aucune' },
+  { value: '10+0', label: '10 min' },
+  { value: '3+2', label: '3 min + 2 s par coup' },
+  { value: 'corr-24h', label: 'Correspondance : 24 h par coup' },
+];
 
 /** Actions du mode en ligne, fournies par l'écran /chess. */
 export interface OnlineSetup {
   /** `aiLevel` (G6) : partie arbitrée par le serveur contre Stockfish. */
-  create(hostColor: 'w' | 'b' | 'random', aiLevel?: AiLevelId): void;
+  create(hostColor: 'w' | 'b' | 'random', aiLevel?: AiLevelId, clock?: ChessClockMode): void;
   join(code: string): void;
 }
 
@@ -89,6 +98,20 @@ export function setupScreen(
   codeInput.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') joinRoom();
   });
+  // Lot 3 : pendule tenue par le serveur (dernier choix gardé dans ce navigateur).
+  const clockSelect = h(
+    'select',
+    { class: 'select', 'aria-label': 'Pendule' },
+    ...CLOCK_CHOICES.map((c) => h('option', { value: c.value }, c.label)),
+  );
+  clockSelect.value = CLOCK_CHOICES.some((c) => c.value === localStorage.getItem(CLOCK_KEY))
+    ? (localStorage.getItem(CLOCK_KEY) ?? 'none')
+    : 'none';
+  const readClock = (): ChessClockMode => {
+    const v = CLOCK_CHOICES.find((c) => c.value === clockSelect.value)?.value ?? 'none';
+    localStorage.setItem(CLOCK_KEY, v);
+    return v;
+  };
   const onlineOptions = h(
     'div',
     {},
@@ -97,12 +120,13 @@ export function setupScreen(
       { class: 'muted', style: 'margin-top:0' },
       'Crée une salle et partage le lien de la partie, ou rejoins celle d’un ami.',
     ),
+    h('fieldset', {}, h('legend', {}, 'Pendule'), clockSelect),
     h(
       'button',
       {
         class: 'btn btn-primary',
         type: 'button',
-        onclick: () => online.create(read().humanColor),
+        onclick: () => online.create(read().humanColor, undefined, readClock()),
       },
       'Créer une salle',
     ),

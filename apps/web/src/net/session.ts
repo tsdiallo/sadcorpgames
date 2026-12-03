@@ -10,6 +10,9 @@ import { loadGuestName, loadShareLocalTime, localUtcOffset, saveShareLocalTime }
  * automatiquement avec le même `playerId` après une reconnexion réseau.
  */
 type RoomState = Extract<ServerMessage, { type: 'room_state' }>;
+/** Pendule ou minuteur reçu du serveur, avec l'heure locale de réception (pour décompter). */
+export type ClockState = Extract<ServerMessage, { type: 'clock' }> & { at: number };
+export type TurnTimerState = Extract<ServerMessage, { type: 'turn_timer' }> & { at: number };
 
 export type SessionEvent =
   | { kind: 'room'; room: RoomState }
@@ -52,6 +55,10 @@ export function newActionId(): string {
 export class OnlineSession {
   room: RoomState | null = null;
   state: unknown = null;
+  /** Dernière pendule d'échecs reçue (lot 3), null sans pendule. */
+  clock: ClockState | null = null;
+  /** Dernier minuteur de tour au Ludo (lot 3), null sans minuteur. */
+  turnTimer: TurnTimerState | null = null;
   private readonly listeners = new Set<(e: SessionEvent) => void>();
   private readonly offs: (() => void)[] = [];
   private disposed = false;
@@ -215,6 +222,10 @@ export class OnlineSession {
       this.state = m.state;
       this.emit({ kind: 'state', state: m.state });
       if (m.trace && m.trace.seat !== this.mySeat) this.measure(m.trace);
+    } else if (m.type === 'clock') {
+      this.clock = { ...m, at: performance.now() };
+    } else if (m.type === 'turn_timer') {
+      this.turnTimer = { ...m, at: performance.now() };
     } else if (m.type === 'error' && m.code === 'room-not-found') {
       clearIdentity(this.code);
       this.emit({ kind: 'lost' });
