@@ -9,6 +9,7 @@ import {
 import { clearChessGame, loadChessGame } from '../persist/chess-save';
 import { loadChessSettings, saveChessSettings } from '../persist/settings';
 import type { Screen } from '../router';
+import { accountApi } from '../account/api';
 import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { AI_LEVELS, levelById } from './engine/levels';
@@ -21,7 +22,11 @@ export interface OnlineSetup {
   join(code: string): void;
 }
 
-/** Configuration d'une partie : mode, couleur et niveau (contre l'IA), en ligne, affichage. */
+/**
+ * Configuration d'une partie, réduite à l'essentiel : mode, couleur, niveau (contre l'IA). Les
+ * derniers choix sont gardés (localStorage). L'écran n'apparaît qu'une fois la session connue,
+ * en une fois : rien ne bouge après l'affichage.
+ */
 export function setupScreen(
   root: HTMLElement,
   onStart: (game: ChessGameState) => void,
@@ -48,7 +53,14 @@ export function setupScreen(
   const colorInputs = (['w', 'b', 'random'] as const).map((c) =>
     radio('color', c, settings.humanColor === c),
   );
-  const levelInputs = AI_LEVELS.map((l) => radio('level', l.id, settings.aiLevel === l.id));
+  const levelSelect = h(
+    'select',
+    { class: 'select', 'aria-label': 'Niveau de l’ordinateur' },
+    ...AI_LEVELS.map((l) =>
+      h('option', { value: l.id, selected: settings.aiLevel === l.id }, l.label),
+    ),
+  );
+  const levelHint = h('p', { class: 'muted field-hint' });
   // G6 : partie arbitrée (le serveur valide chaque coup) : seule une telle partie rapporte des
   // Jetons et des succès. Le moteur reste dans ce navigateur.
   const ranked = h('input', { type: 'checkbox' });
@@ -83,7 +95,7 @@ export function setupScreen(
     h(
       'p',
       { class: 'muted', style: 'margin-top:0' },
-      'Pour jouer à deux sur le même réseau (Wi-Fi ou local) : le serveur de jeu doit être lancé (npm run server ou docker compose up).',
+      'Crée une salle et donne son code, ou rejoins celle d’un ami.',
     ),
     h(
       'button',
@@ -107,41 +119,23 @@ export function setupScreen(
     ),
   );
 
+  const rankedHint = h('p', { class: 'muted field-hint' });
   const aiOptions = h(
     'div',
     {},
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Niveau de l’ordinateur'),
+      h('legend', {}, 'Niveau'),
+      levelSelect,
+      levelHint,
       h(
         'label',
         { class: 'check' },
         ranked,
-        h(
-          'span',
-          {},
-          h('strong', {}, 'Partie arbitrée par le serveur'),
-          h(
-            'span',
-            { class: 'muted' },
-            ' — rapporte des Jetons et des succès (compte et serveur de jeu requis ; le gain ne dépend pas du niveau).',
-          ),
-        ),
+        h('span', {}, h('strong', {}, 'Partie arbitrée par le serveur')),
       ),
-      ...AI_LEVELS.map((l, i) =>
-        h(
-          'label',
-          { class: 'check level-option' },
-          levelInputs[i] ?? null,
-          h(
-            'span',
-            {},
-            h('strong', {}, l.label),
-            h('span', { class: 'muted' }, ` — ${l.description}`),
-          ),
-        ),
-      ),
+      rankedHint,
     ),
   );
   const rotateRow = h(
@@ -158,10 +152,7 @@ export function setupScreen(
         ? ('online' as const)
         : ('local-hotseat' as const),
     humanColor: (colorInputs.find((i) => i.checked)?.value ?? 'w') as 'w' | 'b' | 'random',
-    aiLevel: levelById(
-      (levelInputs.find((i) => i.checked)?.value ??
-        'very-easy') as (typeof AI_LEVELS)[number]['id'],
-    ).id,
+    aiLevel: levelById(levelSelect.value as (typeof AI_LEVELS)[number]['id']).id,
     rotateBoard: rotate.checked,
     showCoordinates: coords.checked,
   });
@@ -173,6 +164,7 @@ export function setupScreen(
     onlineOptions.hidden = s.mode !== 'online';
     startButton.hidden = s.mode === 'online';
     rotateRow.hidden = s.mode !== 'local-hotseat'; // contre l'IA ou en ligne : plateau de ton côté
+    levelHint.textContent = levelById(s.aiLevel).description;
     saveChessSettings(s);
   };
   for (const input of [
@@ -180,7 +172,7 @@ export function setupScreen(
     modeAi,
     modeOnline,
     ...colorInputs,
-    ...levelInputs,
+    levelSelect,
     rotate,
     coords,
   ]) {
@@ -233,61 +225,79 @@ export function setupScreen(
     );
   };
 
-  replace(
-    root,
-    h(
-      'div',
-      { class: 'page' },
+  const show = (signedIn: boolean): void => {
+    // Partie arbitrée : seulement avec un compte connecté (le serveur valide chaque coup).
+    ranked.disabled = !signedIn;
+    if (!signedIn) ranked.checked = false;
+    rankedHint.textContent = signedIn
+      ? 'Le serveur valide chaque coup : rapporte des Jetons et des succès.'
+      : 'Connecte-toi pour jouer une partie arbitrée (Jetons et succès).';
+    replace(
+      root,
       h(
         'div',
-        { class: 'page-header' },
-        h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
-        h('h1', {}, 'Échecs'),
-      ),
-      saved
-        ? h(
-            'div',
-            { class: 'resume', style: 'margin-bottom:16px' },
-            h(
+        { class: 'page' },
+        h(
+          'div',
+          { class: 'page-header' },
+          h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
+          h('h1', {}, 'Échecs'),
+        ),
+        saved
+          ? h(
               'div',
-              {},
-              h('strong', {}, 'Partie en cours'),
-              h('div', { class: 'muted' }, describeSaved(saved)),
-            ),
-            h(
-              'button',
-              { class: 'btn btn-primary', type: 'button', onclick: () => onStart(saved) },
-              'Reprendre',
-            ),
-          )
-        : null,
-      h(
-        'div',
-        { class: 'panel-box' },
+              { class: 'resume', style: 'margin-bottom:16px' },
+              h(
+                'div',
+                {},
+                h('strong', {}, 'Partie en cours'),
+                h('div', { class: 'muted' }, describeSaved(saved)),
+              ),
+              h(
+                'button',
+                { class: 'btn btn-primary', type: 'button', onclick: () => onStart(saved) },
+                'Reprendre',
+              ),
+            )
+          : null,
         h(
-          'fieldset',
-          {},
-          h('legend', {}, 'Mode de jeu'),
-          h('label', { class: 'check' }, modeAi, 'Contre l’ordinateur'),
-          h('label', { class: 'check' }, modeHotseat, 'Deux joueurs sur cet appareil'),
-          h('label', { class: 'check' }, modeOnline, 'En ligne (réseau local)'),
+          'div',
+          { class: 'panel-box' },
+          h(
+            'fieldset',
+            {},
+            h('legend', {}, 'Mode de jeu'),
+            h('label', { class: 'check' }, modeAi, 'Contre l’ordinateur'),
+            h('label', { class: 'check' }, modeHotseat, 'Deux joueurs sur cet appareil'),
+            h('label', { class: 'check' }, modeOnline, 'En ligne'),
+          ),
+          colorOptions,
+          aiOptions,
+          onlineOptions,
+          startButton,
+          h(
+            'details',
+            {},
+            h('summary', {}, 'Affichage'),
+            rotateRow,
+            h('label', { class: 'check' }, coords, 'Afficher les coordonnées (a–h, 1–8)'),
+          ),
         ),
-        colorOptions,
-        aiOptions,
-        onlineOptions,
-        h(
-          'fieldset',
-          {},
-          h('legend', {}, 'Affichage'),
-          rotateRow,
-          h('label', { class: 'check' }, coords, 'Afficher les coordonnées (a–h, 1–8)'),
-        ),
-        startButton,
       ),
-    ),
-  );
-  refresh();
-  return { unmount: () => replace(root) };
+    );
+    refresh();
+  };
+
+  let disposed = false;
+  void accountApi.me().then((user) => {
+    if (!disposed) show(user !== null);
+  });
+  return {
+    unmount: () => {
+      disposed = true;
+      replace(root);
+    },
+  };
 }
 
 function describeSaved(game: ChessGameState): string {
