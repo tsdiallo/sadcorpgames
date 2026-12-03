@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   CanvasTexture,
   CircleGeometry,
+  CylinderGeometry,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -15,6 +16,8 @@ import {
   Quaternion,
   RingGeometry,
   SRGBColorSpace,
+  Sprite,
+  SpriteMaterial,
   Vector2,
   Vector3,
   type BufferGeometry,
@@ -38,7 +41,9 @@ import {
   LUDO_COLORS,
   LUDO_COLORS_ACTIVE,
   drawDieFace,
+  drawImpactIcon,
   drawLudoBoard,
+  drawStackBadge,
   drawTokenLabel,
 } from './board-texture';
 import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
@@ -79,7 +84,39 @@ export interface LudoLook {
 interface TokenMesh {
   group: Group;
   body: Mesh;
+  /** Zone tactile agrandie (invisible) : viser au doigt sur la vue inclinée. */
+  hit: Mesh;
   ref: TokenRef;
+}
+
+/** Pion jouable : où il irait (cases traversées) et s'il prendrait un pion (aperçu du trajet). */
+export interface SelectableToken {
+  ref: TokenRef;
+  path: TokenPosition[];
+  captures: boolean;
+}
+
+/**
+ * Azimut de la caméra qui met l'écurie d'une couleur en bas à gauche, juste devant le joueur
+ * (0 : vue d'origine, Bleu devant). Rotation côté client seulement.
+ */
+export const FACING_THETA: Readonly<Record<LudoColor, number>> = {
+  blue: 0,
+  red: -Math.PI / 2,
+  green: Math.PI,
+  yellow: Math.PI / 2,
+};
+
+/** Générateur pseudo-aléatoire déterministe (mulberry32) : même graine, même lancer partout. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 const BOARD_EXTENT = GRID + 1.2;
@@ -122,6 +159,21 @@ export class LudoView {
   private active: LudoColor | null | undefined = undefined;
   private readonly markerGeo: BufferGeometry;
   private readonly markerMat: MeshBasicMaterial;
+  private readonly glowGeo: BufferGeometry;
+  private readonly glowMat: MeshBasicMaterial;
+  private selectable: SelectableToken[] = [];
+  private stopPulse: (() => void) | null = null;
+  /** Pions empilés : pastille « ×2 », « ×3 » au-dessus de la case. */
+  private readonly badges = new Group();
+  private readonly badgeMats = new Map<number, SpriteMaterial>();
+  /** Aperçu du trajet d'un pion jouable (survol, appui long, focus clavier). */
+  private readonly previewGroup = new Group();
+  private readonly dotGeo: BufferGeometry;
+  private readonly dotMat: MeshBasicMaterial;
+  private readonly impactMat: SpriteMaterial;
+  private previewed: string | null = null;
+  /** Azimut de la vue (plateau tourné vers un joueur). */
+  private theta = 0;
   private readonly halo = new Group();
   private readonly haloMats: MeshBasicMaterial[] = [];
   /** Durées des animations (normales, ou réduites par « Animations rapides »). */
@@ -206,7 +258,10 @@ export class LudoView {
       24,
     );
     const labelGeo = new CircleGeometry(0.19, 24).rotateX(-Math.PI / 2).translate(0, 0.562, 0);
-    this.owned.push(bodyGeo, labelGeo);
+    // Zone tactile : un cylindre invisible plus large et plus haut que le pion.
+    const hitGeo = new CylinderGeometry(0.46, 0.46, 1.1, 12).translate(0, 0.55, 0);
+    const hitMat = new MeshBasicMaterial({ visible: false });
+    this.owned.push(bodyGeo, labelGeo, hitGeo, hitMat);
     for (const color of options.present) {
       const st = this.look.tokens?.[color];
       const bodyMat = new MeshStandardMaterial({
@@ -216,26 +271,55 @@ export class LudoView {
       });
       this.restEmissive(bodyMat, color);
       this.tokenMaterials.set(color, bodyMat);
-      const labelCanvas = document.createElement('canvas');
-      drawTokenLabel(labelCanvas, color);
-      const labelMat = new MeshBasicMaterial({ map: this.texture(labelCanvas) });
-      this.owned.push(bodyMat, labelMat);
+      this.owned.push(bodyMat);
       for (let token = 0; token < 4; token++) {
+        // Lettre et numéro sur le dessus (R1…R4), comme dans la liste des pions jouables.
+        const labelCanvas = document.createElement('canvas');
+        drawTokenLabel(labelCanvas, color, token);
+        const labelMat = new MeshBasicMaterial({ map: this.texture(labelCanvas) });
+        this.owned.push(labelMat);
         const group = new Group();
         const body = new Mesh(bodyGeo, bodyMat);
         body.userData = { color, token };
         body.castShadow = this.stage.shadows;
-        group.add(body, new Mesh(labelGeo, labelMat));
+        const hit = new Mesh(hitGeo, hitMat);
+        hit.userData = { color, token };
+        group.add(body, new Mesh(labelGeo, labelMat), hit);
         this.stage.scene.add(group);
-        this.tokens.set(`${color}:${token}`, { group, body, ref: { color, token } });
+        this.tokens.set(`${color}:${token}`, { group, body, hit, ref: { color, token } });
       }
     }
 
-    // Marqueurs des pions jouables : anneau (forme), pas seulement une couleur.
-    this.markerGeo = new RingGeometry(0.34, 0.44, 32).rotateX(-Math.PI / 2);
+    // Marqueurs des pions jouables : anneau blanc (forme, pas seulement une couleur) sur un halo
+    // lumineux de la couleur du joueur, qui pulse doucement.
+    this.markerGeo = new RingGeometry(0.36, 0.47, 32).rotateX(-Math.PI / 2);
     this.markerMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
-    this.owned.push(this.markerGeo, this.markerMat);
+    this.glowGeo = new CircleGeometry(0.62, 32).rotateX(-Math.PI / 2);
+    this.glowMat = new MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.55,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    this.owned.push(this.markerGeo, this.markerMat, this.glowGeo, this.glowMat);
     this.stage.scene.add(this.markers);
+
+    // Aperçu du trajet : points lumineux sur les cases traversées, anneau à l'arrivée.
+    this.dotGeo = new CircleGeometry(0.16, 20).rotateX(-Math.PI / 2);
+    this.dotMat = new MeshBasicMaterial({
+      color: 0xfff3b0,
+      transparent: true,
+      opacity: 0.9,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const impactCanvas = document.createElement('canvas');
+    drawImpactIcon(impactCanvas);
+    this.impactMat = new SpriteMaterial({ map: this.texture(impactCanvas), depthTest: false });
+    this.owned.push(this.dotGeo, this.dotMat, this.impactMat);
+    this.stage.scene.add(this.previewGroup, this.badges);
+    this.stage.onPreview = (x, y) => this.onPointerPreview(x, y);
+    this.stage.onPreviewEnd = () => this.preview(null);
 
     // Halo de l'écurie du joueur actif : un anneau lumineux carré, dans sa couleur.
     for (const f of HALO_FRAMES) {
@@ -340,18 +424,94 @@ export class LudoView {
       });
   }
 
-  /** Met en évidence les pions jouables (anneau blanc sous le pion). */
-  setSelectable(refs: TokenRef[]): void {
+  /**
+   * Met en évidence les pions jouables : halo de la couleur du joueur, anneau blanc, léger rebond
+   * (immobiles si « Réduire les mouvements »). Chaque pion porte son trajet pour l'aperçu.
+   */
+  setSelectable(items: SelectableToken[]): void {
+    this.stopPulse?.();
+    this.stopPulse = null;
+    for (const t of this.tokens.values()) t.group.position.y = 0;
+    this.selectable = items;
+    this.preview(null);
     this.markers.clear();
-    for (const ref of refs) {
+    const color = items[0]?.ref.color;
+    if (color) this.glowMat.color.set(LUDO_COLORS_ACTIVE[color]);
+    const moving: TokenMesh[] = [];
+    for (const { ref } of items) {
       const t = this.tokens.get(`${ref.color}:${ref.token}`);
       if (!t) continue;
+      moving.push(t);
+      const glow = new Mesh(this.glowGeo, this.glowMat);
       const ring = new Mesh(this.markerGeo, this.markerMat);
-      ring.position.set(t.group.position.x, 0.012, t.group.position.z);
-      ring.renderOrder = 1;
-      this.markers.add(ring);
+      for (const m of [glow, ring]) {
+        m.position.set(t.group.position.x, 0.012, t.group.position.z);
+        m.renderOrder = 1;
+        this.markers.add(m);
+      }
+    }
+    if (moving.length > 0 && !this.stage.reducedMotion) {
+      const t0 = performance.now();
+      this.stopPulse = this.stage.addTicker((now) => {
+        const k = (now - t0) / 1000;
+        // Rebond léger (un saut par seconde environ), décalé d'un pion à l'autre.
+        moving.forEach((t, i) => {
+          t.group.position.y = 0.14 * Math.abs(Math.sin(k * Math.PI * 1.1 + i * 0.7));
+        });
+        this.glowMat.opacity = 0.4 + 0.25 * Math.sin(k * Math.PI * 2);
+      });
+    } else {
+      this.glowMat.opacity = 0.55;
     }
     this.stage.markDirty();
+  }
+
+  /**
+   * Aperçu du trajet d'un pion jouable (null : rien) : points sur les cases traversées, anneau à
+   * l'arrivée, et icône d'impact si le coup prend un pion.
+   */
+  preview(ref: TokenRef | null): void {
+    const key = ref ? `${ref.color}:${ref.token}` : null;
+    if (key === this.previewed) return;
+    this.previewed = key;
+    this.previewGroup.clear();
+    const item = ref
+      ? this.selectable.find((s) => s.ref.color === ref.color && s.ref.token === ref.token)
+      : undefined;
+    if (item) {
+      const { color, token } = item.ref;
+      item.path.forEach((pos, i) => {
+        const at = toWorld(gridPointOf(color, token, pos));
+        const last = i === item.path.length - 1;
+        const m = new Mesh(
+          last ? this.markerGeo : this.dotGeo,
+          last ? this.markerMat : this.dotMat,
+        );
+        m.position.set(at.x, 0.016, at.z);
+        m.renderOrder = 2;
+        this.previewGroup.add(m);
+        if (last && item.captures) {
+          const icon = new Sprite(this.impactMat);
+          icon.position.set(at.x, 1.15, at.z);
+          icon.scale.setScalar(0.7);
+          icon.renderOrder = 3;
+          this.previewGroup.add(icon);
+        }
+      });
+    }
+    this.stage.markDirty();
+  }
+
+  /** Oriente le plateau : l'écurie de `color` en bas, devant le joueur (null : vue d'origine). */
+  setOrientation(color: LudoColor | null, animate: boolean): Promise<void> {
+    const theta = color ? FACING_THETA[color] : 0;
+    if (theta === this.theta) return Promise.resolve();
+    this.theta = theta;
+    // Les lettres (écuries, dessus des pions) restent droites pour ce joueur.
+    for (const t of this.tokens.values()) t.group.rotation.y = theta;
+    drawLudoBoard(this.boardCanvas, this.present, this.active ?? null, this.paper, theta);
+    this.boardTexture.needsUpdate = true;
+    return this.stage.setTheta(theta, animate ? 700 : 0);
   }
 
   /**
@@ -362,7 +522,7 @@ export class LudoView {
   setActivePlayer(color: LudoColor | null): void {
     if (color === this.active) return;
     this.active = color;
-    drawLudoBoard(this.boardCanvas, this.present, color, this.paper);
+    drawLudoBoard(this.boardCanvas, this.present, color, this.paper, this.theta);
     this.boardTexture.needsUpdate = true;
     this.halo.visible = color !== null && this.present.includes(color);
     if (color) {
@@ -406,14 +566,21 @@ export class LudoView {
 
   /**
    * Point juste au-delà du bord du plateau, en face de l'écurie d'une couleur, en pixels sur le
-   * plateau : là où flotte le bouton du dé, sans cacher les pions. `outward` choisit le bord :
-   * haut ou bas (`z`, portrait), gauche ou droite (`x`, paysage).
+   * plateau : là où flotte le bouton du dé, sans cacher les pions. `outward` choisit le bord à
+   * l'écran : haut ou bas (`z`, portrait), gauche ou droite (`x`, paysage) — le plateau peut être
+   * tourné, on choisit donc le côté du plateau qui part dans cette direction à l'écran.
    */
   yardScreenPoint(color: LudoColor, outward: 'x' | 'z'): { x: number; y: number } | null {
     const c = yardCenter(color);
-    const x = outward === 'x' ? c.x + Math.sign(c.x) * DIE_ANCHOR_OFFSET : c.x;
-    const z = outward === 'z' ? c.z + Math.sign(c.z) * DIE_ANCHOR_OFFSET : c.z;
-    return this.stage.project(x, 0, z);
+    const center = this.stage.project(c.x, 0, c.z);
+    const alongX = this.stage.project(c.x + Math.sign(c.x) * DIE_ANCHOR_OFFSET, 0, c.z);
+    const alongZ = this.stage.project(c.x, 0, c.z + Math.sign(c.z) * DIE_ANCHOR_OFFSET);
+    if (!center || !alongX || !alongZ) return alongX ?? alongZ;
+    const lean = (p: { x: number; y: number }): number =>
+      outward === 'z'
+        ? Math.abs(p.y - center.y) - Math.abs(p.x - center.x)
+        : Math.abs(p.x - center.x) - Math.abs(p.y - center.y);
+    return lean(alongX) >= lean(alongZ) ? alongX : alongZ;
   }
 
   set onCameraChange(fn: () => void) {
@@ -453,6 +620,7 @@ export class LudoView {
     if (this.benchTimer !== undefined) window.clearInterval(this.benchTimer);
     if (this.disposed) return;
     this.disposed = true;
+    this.stopPulse?.();
     this.stage.dispose();
     for (const m of this.fadeMaterials) m.dispose();
     for (const o of this.owned) o.dispose();
@@ -465,7 +633,7 @@ export class LudoView {
   private async animate(event: LudoEvent, state: LudoGameState): Promise<void> {
     switch (event.type) {
       case 'roll':
-        await this.rollDie(event.color, event.value);
+        await this.rollDie(event.color, event.value, event.seed);
         return;
       case 'enter': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
@@ -492,12 +660,12 @@ export class LudoView {
           if (at) this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
         }
         play('capture');
+        // Le pion pris rentre à son écurie par un grand saut (on voit où il retourne).
         await Promise.all(
           event.captured.map(async (c) => {
             const t = this.tokens.get(`${c.color}:${c.token}`);
             if (!t) return;
-            await this.vanish(t);
-            await this.appear(t, this.targetOf(state, c.color, c.token));
+            await this.sendHome(t, this.targetOf(state, c.color, c.token));
           }),
         );
         return;
@@ -527,10 +695,13 @@ export class LudoView {
    * La valeur a été tirée AVANT par ludo-core : l'orientation finale est calculée pour la montrer,
    * jamais l'inverse.
    */
-  private async rollDie(color: LudoColor, value: number): Promise<void> {
+  private async rollDie(color: LudoColor, value: number, seed?: number): Promise<void> {
+    // Dé partagé : la graine tirée avec la valeur fixe toute la trajectoire. Tous les appareils
+    // voient donc le même lancer, guidé vers la face déjà tirée (pas de simulation physique).
+    const random = seed === undefined ? Math.random : seededRandom(seed);
     const up = new Vector3(0, 1, 0);
-    // Arrivée aléatoire au centre, sans recouvrir les pions arrivés sur les triangles.
-    const end = new Vector3((Math.random() - 0.5) * 0.7, 0, (Math.random() - 0.5) * 0.7);
+    // Arrivée au centre, sans recouvrir les pions arrivés sur les triangles.
+    const end = new Vector3((random() - 0.5) * 0.7, 0, (random() - 0.5) * 0.7);
     // Départ : au-dessus du plateau, entre l'écurie du joueur et le centre.
     const [ox, oy] = YARD_ORIGIN[color];
     const yard = toWorld({ x: ox + 3, y: oy + 3 });
@@ -538,14 +709,10 @@ export class LudoView {
     const dir = new Vector3(end.x - start.x, 0, end.z - start.z).normalize();
     // Rouler « vers l'avant » : rotation autour de l'axe horizontal perpendiculaire au trajet.
     const rollAxis = new Vector3().crossVectors(up, dir).normalize();
-    const wobbleAxis = new Vector3(
-      Math.random() - 0.5,
-      Math.random() - 0.5,
-      Math.random() - 0.5,
-    ).normalize();
-    const rollAngle = Math.PI * 2 * (2 + Math.random() * 1.5);
-    const wobbleAngle = (Math.random() - 0.5) * Math.PI * 2;
-    const target = dieQuaternion(value, Math.random() * Math.PI * 2);
+    const wobbleAxis = new Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize();
+    const rollAngle = Math.PI * 2 * (2 + random() * 1.5);
+    const wobbleAngle = (random() - 0.5) * Math.PI * 2;
+    const target = dieQuaternion(value, random() * Math.PI * 2);
     const qRoll = new Quaternion();
     const qWobble = new Quaternion();
     if (!this.stage.reducedMotion) play('dice');
@@ -634,32 +801,23 @@ export class LudoView {
     return this.stage.tweens.run(ms, (k) => t.group.scale.setScalar(from + (to - from) * k));
   }
 
-  /** Retour d'un pion pris dans son écurie : il réapparaît en grandissant à sa place. */
-  private async appear(t: TokenMesh, at: { x: number; z: number; scale: number }): Promise<void> {
-    t.group.position.set(at.x, 0, at.z);
-    t.group.scale.setScalar(0.05);
-    await this.stage.tweens.run(
-      this.stage.reducedMotion ? 0 : this.t.appearMs,
-      (k) => t.group.scale.setScalar(0.05 + (at.scale - 0.05) * k),
-      easeOutCubic,
-    );
-  }
-
-  /** Pion pris : il s'élève et s'efface, puis le recalage le replace dans son écurie. */
-  private async vanish(t: TokenMesh): Promise<void> {
-    const original = t.body.material as MeshStandardMaterial;
-    const fading = original.clone();
-    fading.transparent = true;
-    this.fadeMaterials.add(fading);
-    t.body.material = fading;
-    const y0 = t.group.position.y;
-    await this.stage.tweens.run(this.stage.reducedMotion ? 0 : this.t.vanishMs, (k) => {
-      fading.opacity = 1 - k;
-      t.group.position.y = y0 + k * 0.6;
-    });
-    t.body.material = original;
-    this.fadeMaterials.delete(fading);
-    fading.dispose();
+  /**
+   * Pion pris : il s'élève, file vers son écurie en un grand arc et s'y pose. Avec « réduire les
+   * animations » : il s'efface et réapparaît chez lui.
+   */
+  private async sendHome(
+    t: TokenMesh,
+    home: { x: number; z: number; scale: number },
+  ): Promise<void> {
+    const ms = this.t.vanishMs + this.t.appearMs;
+    if (this.stage.reducedMotion) {
+      await this.pop(t, t.group.scale.x, 0.05, 80);
+      t.group.position.set(home.x, 0, home.z);
+      await this.pop(t, 0.05, home.scale, 80);
+      return;
+    }
+    await this.hop(t, home, ms, 1.8);
+    play('place');
   }
 
   // -------------------------------------------------------------------------
@@ -717,6 +875,7 @@ export class LudoView {
       t.group.scale.setScalar(target.scale);
       t.group.visible = true;
     }
+    this.placeBadges(state);
     // Le dé affiché est toujours la valeur appliquée par ludo-core.
     if (state.dice.value !== null && state.dice.value !== this.dieValue) {
       this.die.quaternion.copy(dieQuaternion(state.dice.value, 0.4));
@@ -726,6 +885,45 @@ export class LudoView {
     this.die.position.y = restHeight(this.die.quaternion);
     this.placeShadow(0);
     this.stage.markDirty();
+  }
+
+  /** Pastille « ×N » au-dessus de chaque case du parcours qui porte plusieurs pions. */
+  private placeBadges(state: LudoGameState): void {
+    this.badges.clear();
+    const cells = new Map<
+      string,
+      { pos: TokenPosition; color: LudoColor; token: number; n: number }
+    >();
+    for (const color of COLORS) {
+      (state.tokens[color] ?? []).forEach((pos, token) => {
+        if (pos === 'yard' || pos === 'finished') return;
+        const k = cellKey(color, token, pos);
+        const cell = cells.get(k);
+        if (cell) cell.n++;
+        else cells.set(k, { pos, color, token, n: 1 });
+      });
+    }
+    for (const cell of cells.values()) {
+      if (cell.n < 2) continue;
+      const at = toWorld(gridPointOf(cell.color, cell.token, cell.pos));
+      const badge = new Sprite(this.badgeMat(cell.n));
+      badge.position.set(at.x, 0.95, at.z);
+      badge.scale.set(0.62, 0.39, 1);
+      badge.renderOrder = 3;
+      this.badges.add(badge);
+    }
+  }
+
+  private badgeMat(n: number): SpriteMaterial {
+    let mat = this.badgeMats.get(n);
+    if (!mat) {
+      const canvas = document.createElement('canvas');
+      drawStackBadge(canvas, n);
+      mat = new SpriteMaterial({ map: this.texture(canvas), depthTest: false });
+      this.badgeMats.set(n, mat);
+      this.owned.push(mat);
+    }
+    return mat;
   }
 
   // -------------------------------------------------------------------------
@@ -742,11 +940,44 @@ export class LudoView {
   // Entrées : le stage détecte les taps (un glissement est ignoré) ; dé ou pion touché.
 
   private onTap(clientX: number, clientY: number): void {
-    const bodies = [...this.tokens.values()].map((t) => t.body);
-    const hit = this.stage.raycast(clientX, clientY, [this.die, ...bodies]);
-    if (!hit) return;
-    if (hit.object === this.die) this.onDieClick();
-    else this.onTokenClick(hit.object.userData as TokenRef);
+    const hits = this.stage.raycastAll(clientX, clientY, [this.die, ...this.hitTargets()]);
+    if (hits.length === 0) return;
+    if (hits[0]?.object === this.die) {
+      this.onDieClick();
+      return;
+    }
+    const ref = this.pickToken(hits.map((h) => h.object.userData as TokenRef | undefined));
+    if (ref) this.onTokenClick(ref);
+  }
+
+  /** Survol ou appui long : aperçu du trajet du pion jouable visé. */
+  private onPointerPreview(clientX: number, clientY: number): void {
+    if (this.selectable.length === 0) {
+      this.preview(null);
+      return;
+    }
+    const hits = this.stage.raycastAll(clientX, clientY, this.hitTargets());
+    const ref = this.pickToken(
+      hits.map((h) => h.object.userData as TokenRef | undefined),
+      true,
+    );
+    this.preview(ref);
+  }
+
+  private hitTargets(): Mesh[] {
+    return [...this.tokens.values()].map((t) => t.hit);
+  }
+
+  /**
+   * Pion visé parmi les zones touchées (de la plus proche à la plus lointaine) : un pion jouable
+   * passe avant les autres (piles, zones agrandies qui se chevauchent).
+   */
+  private pickToken(refs: (TokenRef | undefined)[], selectableOnly = false): TokenRef | null {
+    const playable = refs.find(
+      (r) => r && this.selectable.some((s) => s.ref.color === r.color && s.ref.token === r.token),
+    );
+    if (playable) return playable;
+    return selectableOnly ? null : (refs.find((r) => r !== undefined) ?? null);
   }
 }
 

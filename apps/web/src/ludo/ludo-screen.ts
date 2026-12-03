@@ -7,6 +7,7 @@ import {
   createLudoGame,
   finishedCount,
   legalMoves,
+  pathOf,
   playerOf,
   restoreLudoGame,
   type LudoColor,
@@ -14,7 +15,6 @@ import {
   type LudoMove,
   type SeatConfig,
   type TokenPosition,
-  type TokenRef,
 } from '@jeux/ludo-core';
 import { playerCountHelp, presentColors } from './help';
 import { announce, prefersReducedMotion } from '../a11y/live';
@@ -34,8 +34,18 @@ import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
 import { describeEvent } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
-import { dieButtonColor, loadFastAnimations, ludoTimings, saveFastAnimations } from './timing';
-import { LudoView } from './view3d';
+import { appendEvents, loadLog, saveLog, type LogEntry } from './move-log';
+import {
+  dieButtonColor,
+  loadAutoMove,
+  loadFastAnimations,
+  loadRotateBoard,
+  ludoTimings,
+  saveAutoMove,
+  saveFastAnimations,
+  saveRotateBoard,
+} from './timing';
+import { LudoView, type SelectableToken } from './view3d';
 
 /** Écran /ludo : configuration puis partie locale (humains sur cet appareil + IA). */
 export const ludoScreen: ScreenFactory = (root, ctx) => {
@@ -567,8 +577,21 @@ function gameScreen(
   ) as HTMLButtonElement;
   const moveList = h('div', { class: 'move-list', role: 'group', 'aria-label': 'Pions jouables' });
   const fast = h('input', { type: 'checkbox', checked: loadFastAnimations() });
+  // Partie sur cet appareil : plateau tourné vers le joueur actif (en ligne : toujours vers soi).
+  const rotateInput = online ? null : h('input', { type: 'checkbox', checked: loadRotateBoard() });
+  const autoMove = h('input', { type: 'checkbox', checked: loadAutoMove() });
   const scores = h('ul', { class: 'scores', 'aria-label': 'Pions arrivés' });
-  const history = h('ol', { class: 'event-log', 'aria-label': 'Derniers événements' });
+  const history = h('ol', { class: 'event-log', 'aria-label': 'Journal des coups' });
+  const historyCount = h('span', { class: 'muted' });
+  // En ligne : « Tu joues Vert », en grand quelques secondes à l'arrivée.
+  const arrival = online
+    ? h(
+        'div',
+        { class: 'result arrival', style: `--player:${LUDO_COLORS_ACTIVE[online.color]}` },
+        h('span', { class: 'chip', 'aria-hidden': 'true' }),
+        h('strong', {}, `Tu joues ${COLOR_NAMES_FR[online.color]}`),
+      )
+    : null;
   // Recentrer la caméra : utile seulement après un geste (deux doigts, molette, clic droit).
   const btnView = h(
     'button',
@@ -621,17 +644,54 @@ function gameScreen(
     stage,
     status: turnPill,
     overlay: [btnRoll],
-    float: [banner?.element ?? null, handoff, resultBox, moveList],
+    float: [banner?.element ?? null, arrival, handoff, resultBox, moveList],
     recenter: btnView,
     actions: [online ? btnResign : btnNew],
     sections: [
       h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
-      h('details', { open: true }, h('summary', {}, 'Journal'), history),
+      // Journal complet, replié par défaut (tous les joueurs, IA comprise ; gardé au rechargement).
+      h(
+        'details',
+        { class: 'log-panel' },
+        h('summary', {}, 'Journal des coups ', historyCount),
+        h('div', { class: 'event-log-scroll' }, history),
+      ),
+      h(
+        'details',
+        {},
+        h('summary', {}, 'Repères'),
+        h(
+          'ul',
+          { class: 'legend' },
+          h(
+            'li',
+            {},
+            h('span', { class: 'legend-icon', 'aria-hidden': 'true' }, '★'),
+            'Case sûre (étoile ou case de départ) : aucun pion n’y est pris.',
+          ),
+          h(
+            'li',
+            {},
+            h('span', { class: 'legend-icon', 'aria-hidden': 'true' }, '×2'),
+            'Plusieurs pions sur la même case.',
+          ),
+          h(
+            'li',
+            {},
+            h('span', { class: 'legend-icon legend-halo', 'aria-hidden': 'true' }),
+            'Pion jouable. Survole-le, ou garde le doigt dessus, pour voir où il arrivera.',
+          ),
+        ),
+      ),
       h(
         'details',
         {},
         h('summary', {}, 'Options'),
         h('label', { class: 'check' }, fast, 'Animations rapides'),
+        h('label', { class: 'check' }, autoMove, 'Un seul coup possible : le pion part tout seul'),
+        rotateInput
+          ? h('label', { class: 'check' }, rotateInput, 'Tourner le plateau vers le joueur actif')
+          : null,
       ),
     ],
     home: btnHome,
@@ -654,7 +714,7 @@ function gameScreen(
       look: ludoLook(humans, present, others),
     });
     if (benchActive()) view.startFxBench();
-    view.setTimings(ludoTimings(fast.checked));
+    view.setTimings(ludoTimings(fast.checked, online !== undefined));
   } catch (err) {
     if (!(err instanceof RendererUnavailableError)) console.error(err);
     return errorScreen(
@@ -671,13 +731,22 @@ function gameScreen(
   /** Hotseat à plusieurs humains : couleur qui doit confirmer avoir pris l'appareil. */
   let handoffPending: LudoColor | null = null;
   let lastHuman: LudoColor | null = null;
-  const log: string[] = [];
+  /** Journal des coups, gardé sur l'appareil (rechargement compris). */
+  let log: LogEntry[] = appendEvents(loadLog(!!online, initial.id), initial.events, describeEvent);
   /** État affiché dans le panneau (rattrape l'état réel à la fin de chaque animation). */
   let shown = initial;
   /** Un lancer est en cours d'animation : le résultat est masqué. */
   let rolling = false;
   /** Durées en cours : normales, ou réduites par « Animations rapides ». */
-  const timings = (): ReturnType<typeof ludoTimings> => ludoTimings(fast.checked);
+  const timings = (): ReturnType<typeof ludoTimings> =>
+    ludoTimings(fast.checked, online !== undefined);
+  /** Coup unique joué automatiquement : une seule fois par état (numéro du prochain événement). */
+  let autoKey = -1;
+  let autoTimer: number | undefined;
+  /** Couleur vers laquelle le plateau est tourné. */
+  let facing: LudoColor | null | undefined = undefined;
+  /** Dernier humain de cet appareil qui a eu la main (le plateau reste vers lui pendant l'IA). */
+  let lastFacedHuman: LudoColor | null = humans[0] ?? null;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const onMotionChange = (): void => view.setReducedMotion(prefersReducedMotion());
@@ -726,10 +795,26 @@ function gameScreen(
   };
   view.onCameraChange = placeDie;
 
+  /** Plateau tourné vers soi (en ligne), vers le joueur actif humain (option locale), ou d'origine. */
+  const orient = (animate: boolean): void => {
+    const g = shown;
+    let target: LudoColor | null;
+    if (online) target = online.color;
+    else if (!rotateInput?.checked) target = null;
+    else {
+      if (humans.includes(g.currentPlayer)) lastFacedHuman = g.currentPlayer;
+      target = lastFacedHuman;
+    }
+    if (target === facing) return;
+    facing = target;
+    void view.setOrientation(target, animate && !prefersReducedMotion()).then(placeDie);
+  };
+
   // --- Rendu du panneau
   const render = (): void => {
     const g = shown; // état affiché : le dernier dont les animations sont terminées
     const current = g.currentPlayer;
+    orient(true);
     const player = playerOf(g, current);
     const over = g.phase === 'game-over';
     // Le joueur qui a la main (ou le gagnant) ressort : couleurs intenses, les autres atténuées.
@@ -798,19 +883,50 @@ function gameScreen(
     btnRoll.hidden = dieColor === null;
     placeDie();
 
-    // Pions jouables : boutons (clavier, lecteur d'écran) + anneaux sur le plateau.
+    // Pions jouables : boutons courts (clavier, lecteur d'écran) + halo et aperçu sur le plateau.
     const moves = canAct && g.phase === 'choosing-token' ? legalMoves(g) : [];
     replace(
       moveList,
-      ...moves.map((m) =>
-        h(
+      ...moves.map((m) => {
+        const ref = { color: current, token: m.token };
+        const button = h(
           'button',
-          { class: 'btn', type: 'button', onclick: () => choose(m.token) },
-          describeMove(current, m),
-        ),
-      ),
+          {
+            class: 'btn',
+            type: 'button',
+            'aria-label': describeMove(current, m),
+            onclick: () => choose(m.token),
+          },
+          shortMove(current, m),
+        );
+        // Le focus clavier ou le survol du bouton montre aussi le trajet sur le plateau.
+        for (const on of ['focus', 'mouseenter'])
+          button.addEventListener(on, () => view.preview(ref));
+        for (const off of ['blur', 'mouseleave'])
+          button.addEventListener(off, () => view.preview(null));
+        return button;
+      }),
     );
-    view.setSelectable(moves.map((m): TokenRef => ({ color: current, token: m.token })));
+    view.setSelectable(
+      moves.map((m): SelectableToken => ({
+        ref: { color: current, token: m.token },
+        path: pathOf(current, m),
+        captures: m.captures.length > 0,
+      })),
+    );
+    // Un seul coup possible : le pion part tout seul, après un court instant (option).
+    const only = moves.length === 1 ? moves[0] : undefined;
+    if (only && autoMove.checked && autoKey !== g.nextSeq) {
+      autoKey = g.nextSeq;
+      const key = g.nextSeq;
+      window.clearTimeout(autoTimer);
+      autoTimer = window.setTimeout(
+        () => {
+          if (game().nextSeq === key && autoMove.checked) choose(only.token);
+        },
+        fast.checked ? 250 : 600,
+      );
+    }
 
     replace(
       scores,
@@ -835,7 +951,13 @@ function gameScreen(
         ),
       ),
     );
-    replace(history, ...log.slice(-8).map((line) => h('li', {}, line)));
+  };
+
+  /** Journal des coups : affiché en entier (replié par défaut), gardé sur l'appareil. */
+  const renderLog = (): void => {
+    replace(history, ...log.map((e) => h('li', {}, e.text)));
+    historyCount.textContent = `(${log.length})`;
+    history.parentElement?.scrollTo({ top: history.scrollHeight });
   };
 
   // --- Actions
@@ -910,6 +1032,7 @@ function gameScreen(
     const fresh = g.events.filter((e) => e.seq > lastAnnounced);
     lastAnnounced = g.nextSeq - 1;
     const lines = fresh.map(describeEvent).filter((l): l is string => l !== null);
+    const captures = fresh.filter((e) => e.type === 'capture').map(describeEvent);
     rolling = fresh.some((e) => e.type === 'roll');
     render(); // boutons grisés pendant l'animation, résultat masqué pendant le lancer
     void view.idle().then(() => {
@@ -917,8 +1040,11 @@ function gameScreen(
       // Historique, annonce et panneau suivent le plateau : rien n'est révélé avant le dé.
       rolling = false;
       shown = game();
-      log.push(...lines);
-      if (log.length > 50) log.splice(0, log.length - 50);
+      log = appendEvents(log, fresh, describeEvent);
+      saveLog(!!online, g.id, log);
+      renderLog();
+      // Prise : message bref à l'écran (le son et l'animation du retour à l'écurie sont joués).
+      for (const c of captures) if (c) toast(c, 2500);
       if (lines.length) announce(lines.join(' '));
       step();
     });
@@ -933,6 +1059,15 @@ function gameScreen(
   fast.addEventListener('change', () => {
     saveFastAnimations(fast.checked);
     view.setTimings(timings());
+  });
+  autoMove.addEventListener('change', () => {
+    saveAutoMove(autoMove.checked);
+    autoKey = -1;
+    render();
+  });
+  rotateInput?.addEventListener('change', () => {
+    saveRotateBoard(rotateInput.checked);
+    render();
   });
   btnView.addEventListener('click', () => {
     view.recenter();
@@ -960,12 +1095,16 @@ function gameScreen(
   });
   btnHome.addEventListener('click', () => ctx.navigate('/'));
 
-  log.push(
+  saveLog(!!online, initial.id, log);
+  renderLog();
+  const welcome =
     initial.nextSeq <= 3
       ? 'La partie commence. Rouge joue en premier.'
-      : `Partie reprise. Au tour de ${COLOR_NAMES_FR[initial.currentPlayer]}.`,
-  );
-  announce(log[0] ?? '');
+      : `Partie reprise. Au tour de ${COLOR_NAMES_FR[initial.currentPlayer]}.`;
+  // En ligne : la couleur du joueur d'abord (« Tu joues Vert »), affichée puis effacée.
+  announce(online ? `Tu joues ${COLOR_NAMES_FR[online.color]}. ${welcome}` : welcome);
+  if (arrival) window.setTimeout(() => arrival.classList.add('is-leaving'), 3200);
+  if (arrival) window.setTimeout(() => (arrival.hidden = true), 3700);
   if (!online) saveLudoGame(initial);
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
@@ -989,6 +1128,7 @@ function gameScreen(
     });
   });
 
+  orient(false);
   step();
 
   // Transition d'entrée : le plateau arrive en travelling avec un fondu.
@@ -1027,6 +1167,7 @@ function gameScreen(
     unmount() {
       disposed = true;
       window.clearTimeout(aiTimer);
+      window.clearTimeout(autoTimer);
       unsubscribe();
       offSession?.();
       banner?.dispose();
@@ -1045,7 +1186,15 @@ function place(color: LudoColor, pos: TokenPosition): string {
   return `couloir ${pos.homeColumn + 1}`;
 }
 
-function describeMove(color: LudoColor, m: LudoMove): string {
+/** Libellé court d'un bouton de pion jouable (« R1 → case 6 », « R2 sort », « R3 → case 16 · prise »). */
+export function shortMove(color: LudoColor, m: LudoMove): string {
+  const label = `${COLOR_LETTERS[color]}${m.token + 1}`;
+  const capture = m.captures.length > 0 ? ' · prise' : '';
+  if (m.enters) return `${label} sort${capture}`;
+  return `${label} → ${place(color, m.to)}${capture}`;
+}
+
+export function describeMove(color: LudoColor, m: LudoMove): string {
   const label = `Pion ${COLOR_LETTERS[color]}${m.token + 1}`;
   const capture = m.captures.length > 0 ? ' — prise !' : '';
   return `${label} : ${place(color, m.from)} → ${place(color, m.to)}${capture}`;
