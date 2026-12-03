@@ -195,17 +195,64 @@ a {
 .hub {
   max-width: 960px;
   margin: 0 auto;
-  padding: 40px var(--gap) 32px;
+  padding: 28px var(--gap) 32px;
 }
 
-.hub-header p {
-  color: var(--text-muted);
-  margin-top: 0;
+.hub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.hub > .resume-list,
+.hub > .invite-box {
+  margin-bottom: 16px;
 }
 
 .hub-title {
-  font-size: clamp(1.9rem, 6vw, 2.8rem);
+  font-size: clamp(1.7rem, 6vw, 2.6rem);
   letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.hub-menu-wrap {
+  position: relative;
+}
+
+.hub-menu-button {
+  font-size: 1.3rem;
+  padding: 0;
+  width: var(--touch);
+}
+
+.hub-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  max-width: calc(100vw - 2 * var(--gap));
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 30%);
+}
+
+.hub-menu .btn {
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+}
+
+.hub-menu .btn:hover,
+.hub-menu .btn:focus-visible {
+  background: var(--surface-2);
 }
 
 .hub-cards {
@@ -213,6 +260,11 @@ a {
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--gap);
   margin: 28px 0;
+}
+
+.hub-cards .card {
+  min-height: 160px;
+  justify-content: flex-end;
 }
 
 .card {
@@ -873,20 +925,6 @@ dialog .btn-row {
   pointer-events: none;
 }
 
-.hub-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hub-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 /* ---------- Barre d'actions (3 au maximum) ---------- */
 
 .action-bar {
@@ -1493,4 +1531,10 @@ progress.achievement-progress {
 .admin-row {
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Aide courte sous un champ de réglage. */
+.field-hint {
+  margin: 4px 0 10px;
+  font-size: 0.9rem;
 }

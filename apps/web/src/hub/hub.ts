@@ -6,7 +6,11 @@ import { presence } from '../net/presence';
 import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
 import { getTheme, toggleTheme } from '../ui/theme';
 
-/** Écran d'accueil : choix du jeu, reprise de partie, mentions de licence. */
+/**
+ * Écran d'accueil, minimaliste : le titre, deux grandes cartes (Échecs, Ludo) et une icône de menu
+ * (Compte, Amis, Mes parties, Succès, Boutique, Son, Thème ; Admin pour les administrateurs, le
+ * serveur gardant ses propres contrôles). Reprises de partie et invitations s'affichent au besoin.
+ */
 export const hubScreen: ScreenFactory = (root) => {
   // Bascule de thème clair / sombre (sombre par défaut, choix mémorisé).
   const themeButton = h('button', { class: 'btn', type: 'button' });
@@ -84,7 +88,8 @@ export const hubScreen: ScreenFactory = (root) => {
       .then((data) => {
         if (!data) return;
         walletLink.hidden = false;
-        walletLink.textContent = `🏆 ${data.balance.jetons} Jetons · ${data.balance.eclats} Éclats`;
+        const n = (v: number): string => v.toLocaleString('fr-FR');
+        walletLink.textContent = `🏆 Succès · ${n(data.balance.jetons)} Jetons · ${n(data.balance.eclats)} Éclats`;
         walletLink.setAttribute(
           'aria-label',
           `Succès et soldes : ${data.balance.jetons} Jetons, ${data.balance.eclats} Éclats`,
@@ -215,6 +220,48 @@ export const hubScreen: ScreenFactory = (root) => {
     hasLudoSave() ? resumeBox('Une partie de Ludo est en cours.', '/ludo?resume=1') : null,
   );
 
+  // Menu de l'accueil : liste verticale sous l'icône, fermée par Échap ou un clic à côté.
+  const menuPanel = h(
+    'nav',
+    { class: 'hub-menu', id: 'hub-menu', 'aria-label': 'Menu', hidden: true },
+    accountLink,
+    friendsLink,
+    gamesLink,
+    walletLink,
+    shopLink,
+    adminLink,
+    soundButton,
+    themeButton,
+  );
+  const menuButton = h(
+    'button',
+    {
+      class: 'btn btn-icon hub-menu-button',
+      type: 'button',
+      'aria-label': 'Menu',
+      'aria-expanded': 'false',
+      'aria-controls': 'hub-menu',
+    },
+    h('span', { 'aria-hidden': 'true' }, '☰'),
+  );
+  const setMenu = (open: boolean): void => {
+    menuPanel.hidden = !open;
+    menuButton.setAttribute('aria-expanded', String(open));
+  };
+  menuButton.addEventListener('click', () => setMenu(Boolean(menuPanel.hidden)));
+  const onDocClick = (ev: MouseEvent): void => {
+    const t = ev.target as Node;
+    if (!menuPanel.hidden && !menuPanel.contains(t) && !menuButton.contains(t)) setMenu(false);
+  };
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape' && !menuPanel.hidden) {
+      setMenu(false);
+      menuButton.focus();
+    }
+  };
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', onKey);
+
   replace(
     root,
     h(
@@ -223,28 +270,8 @@ export const hubScreen: ScreenFactory = (root) => {
       h(
         'header',
         { class: 'hub-header' },
-        h(
-          'div',
-          {},
-          h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
-          h(
-            'p',
-            {},
-            'Choisis ton jeu. Tout se passe dans ton navigateur ; le compte est facultatif.',
-          ),
-        ),
-        h(
-          'div',
-          { class: 'hub-actions' },
-          accountLink,
-          friendsLink,
-          gamesLink,
-          walletLink,
-          shopLink,
-          adminLink,
-          soundButton,
-          themeButton,
-        ),
+        h('h1', { class: 'hub-title' }, 'Salle de jeux 3D'),
+        h('div', { class: 'hub-menu-wrap' }, menuButton, menuPanel),
       ),
       inviteBox,
       onlineResume,
@@ -257,14 +284,14 @@ export const hubScreen: ScreenFactory = (root) => {
           { class: 'card', href: '/chess', 'data-link': true },
           h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '♞'),
           h('h2', {}, 'Échecs'),
-          h('p', {}, 'Contre l’ordinateur (5 niveaux) ou à deux sur le même appareil, en 3D.'),
+          h('p', {}, 'Contre l’ordinateur, à deux ou en ligne.'),
         ),
         h(
           'a',
           { class: 'card', href: '/ludo', 'data-link': true },
           h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '🎲'),
           h('h2', {}, 'Ludo'),
-          h('p', {}, 'De 2 à 4 joueurs, avec l’ordinateur sur les places libres.'),
+          h('p', {}, 'De 2 à 4 joueurs.'),
         ),
       ),
       h(
@@ -290,6 +317,8 @@ export const hubScreen: ScreenFactory = (root) => {
   return {
     unmount: () => {
       offPresence();
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKey);
       replace(root);
     },
   };
