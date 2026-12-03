@@ -90,3 +90,34 @@ describe('messages serveur', () => {
     ).toBe(true);
   });
 });
+
+describe('bilan de fin de partie (lot 5a)', () => {
+  const summary = {
+    type: 'game_summary',
+    gameId: '00000000-0000-4000-8000-000000000001',
+    game: 'chess',
+    outcome: 'win',
+    xp: {
+      gained: 60,
+      total: 160,
+      before: { level: 2, into: 0, span: 183 },
+      after: { level: 2, into: 60, span: 183 },
+    },
+    jetons: 40,
+    eclats: 0,
+    quests: [],
+    achievements: [{ id: 'chess-first-win', title: 'Première victoire' }],
+    note: null,
+  };
+
+  it('accepte un bilan complet', () => {
+    expect(parseServerMessage(JSON.stringify(summary)).ok).toBe(true);
+  });
+
+  it('refuse une XP négative ou un niveau 0', () => {
+    const bad = (xp: object) =>
+      parseServerMessage(JSON.stringify({ ...summary, xp: { ...summary.xp, ...xp } })).ok;
+    expect(bad({ gained: -1 })).toBe(false);
+    expect(bad({ after: { level: 0, into: 0, span: 100 } })).toBe(false);
+  });
+});

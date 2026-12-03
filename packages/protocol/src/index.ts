@@ -156,6 +156,14 @@ export const errorCodeSchema = z.enum([
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
+/** Niveau et progression dans le niveau (XP acquise / XP du niveau au suivant). */
+export const levelInfoSchema = z.object({
+  level: z.number().int().min(1),
+  into: z.number().int().min(0),
+  span: z.number().int().min(1),
+});
+export type LevelInfo = z.infer<typeof levelInfoSchema>;
+
 export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room_created'), code: roomCodeSchema, playerId: playerIdSchema }),
   z.object({
@@ -231,6 +239,38 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     eclats: z.number().int().min(0),
     achievements: z.array(z.object({ id: z.string().max(60), title: z.string().max(80) })).max(40),
     /** Pourquoi il n'y a pas (ou moins) de gain : partie trop courte, plafond du jour… */
+    note: z.enum(['too-short', 'aborted', 'daily-cap', 'reduced']).nullable(),
+  }),
+  /**
+   * Refonte (lot 5a) : bilan d'une partie arbitrée terminée, pour l'écran de fin — résultat, XP
+   * (niveau avant et après, pour animer la barre), quêtes (lot 5b, vide d'ici là), succès.
+   * Envoyé une seule fois par partie et par compte, juste avant le message `rewards`.
+   */
+  z.object({
+    type: z.literal('game_summary'),
+    gameId: z.string().uuid(),
+    game: z.enum(['chess', 'ludo']),
+    outcome: z.enum(['win', 'loss', 'draw']),
+    xp: z.object({
+      gained: z.number().int().min(0),
+      total: z.number().int().min(0),
+      before: levelInfoSchema,
+      after: levelInfoSchema,
+    }),
+    jetons: z.number().int().min(0),
+    eclats: z.number().int().min(0),
+    quests: z
+      .array(
+        z.object({
+          id: z.string().max(60),
+          title: z.string().max(80),
+          progress: z.number().int().min(0),
+          target: z.number().int().min(1),
+          done: z.boolean(),
+        }),
+      )
+      .max(10),
+    achievements: z.array(z.object({ id: z.string().max(60), title: z.string().max(80) })).max(40),
     note: z.enum(['too-short', 'aborted', 'daily-cap', 'reduced']).nullable(),
   }),
   /** Phase 3 (G4) : mes invitations reçues ont changé (expirée, annulée…). */
