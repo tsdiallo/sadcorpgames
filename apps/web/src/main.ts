@@ -4,9 +4,12 @@ import { notFoundScreen } from './hub/not-found';
 import { Router } from './router';
 import { cosmeticsReady } from './cosmetics/store';
 import { initDebugOverlay } from './scene/debug';
+import { initMusic } from './ui/music';
+import { audioContext, onFirstGesture } from './ui/sound';
 import { initTheme } from './ui/theme';
 
 initTheme();
+initMusic({ onFirstGesture, audioContext });
 void initDebugOverlay();
 
 const root = document.getElementById('main');
