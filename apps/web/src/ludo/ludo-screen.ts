@@ -870,7 +870,10 @@ function gameScreen(
       replace(
         resultBox,
         h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
-        'Ses 4 pions sont arrivés.',
+        // Victoire après un abandon : ses pions ne sont pas forcément tous arrivés.
+        finishedCount(g, g.winner) === 4
+          ? 'Ses 4 pions sont arrivés.'
+          : 'Par abandon de l’adversaire.',
         resultActions,
       );
       resultBox.hidden = false;
@@ -1103,6 +1106,8 @@ function gameScreen(
       : `Partie reprise. Au tour de ${COLOR_NAMES_FR[initial.currentPlayer]}.`;
   // En ligne : la couleur du joueur d'abord (« Tu joues Vert »), affichée puis effacée.
   announce(online ? `Tu joues ${COLOR_NAMES_FR[online.color]}. ${welcome}` : welcome);
+  // Partie déjà finie (retour sur la salle) : pas d'annonce d'arrivée par-dessus le résultat.
+  if (arrival && initial.phase === 'game-over') arrival.hidden = true;
   if (arrival) window.setTimeout(() => arrival.classList.add('is-leaving'), 3200);
   if (arrival) window.setTimeout(() => (arrival.hidden = true), 3700);
   if (!online) saveLudoGame(initial);
