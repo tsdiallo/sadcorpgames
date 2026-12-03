@@ -293,7 +293,7 @@ describe('salle de Ludo', () => {
     const { host, guests } = startedLudo(2, 2);
     host.send({ type: 'ludo_roll' });
     const rollOf = (s: ReturnType<typeof ludoState>) =>
-      s?.events.findLast((e) => e.type === 'roll');
+      [...(s?.events ?? [])].reverse().find((e) => e.type === 'roll');
     const seen = rollOf(ludoState(host.socket));
     expect(seen).toMatchObject({ type: 'roll', color: 'red' });
     expect(seen && 'seed' in seen ? seen.seed : undefined).toEqual(expect.any(Number));
