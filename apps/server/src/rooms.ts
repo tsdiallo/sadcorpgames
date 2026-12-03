@@ -1,3 +1,5 @@
+import { RoomChat, type ChatMessage } from './chat/room-chat.js';
+import type { ChatReportStore } from './chat/reports.js';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   ROOM_CODE_ALPHABET,
@@ -107,6 +109,15 @@ export abstract class Room {
   private readonly bannedPlayers = new Set<string>();
   private readonly bannedUsers = new Set<string>();
   /** Lot 3, présence vivante : joueurs qui l'acceptent, et horaires de leurs derniers signaux. */
+  /** Lot 4 : chat de la salle (en mémoire seulement). */
+  readonly chat = new RoomChat({
+    where: () => ({ code: this.code, game: this.game }),
+    members: () => this.members,
+    humanSeats: () => this.capacity(),
+    send: (m, message) => (m as Member).conn?.send(message),
+    reject: (m, message) => this.reject(m as Member, 'not-allowed', message),
+    changed: () => this.broadcastRoomState(),
+  });
   private readonly liveVotes = new Set<Member>();
   private readonly liveSent = new WeakMap<Member, number[]>();
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
@@ -465,6 +476,7 @@ export abstract class Room {
       this.broadcast({ type: 'opponent_reconnected', seat: member.seat }, member);
     if (this.started && !this.isOver()) this.onMemberBack(member);
     this.broadcastRoomState();
+    this.chat.sendHistory(member);
     if (this.started) {
       this.sendState(member);
       this.armTurnTimer(); // le délai d'inactivité reprend quand le joueur au trait revient
@@ -718,6 +730,11 @@ export abstract class Room {
   // Présence vivante (lot 3) : coupée par défaut, active si tous les humains l'acceptent
 
   /** Faux quand la partie ne s'y prête pas (pendule rapide aux échecs). */
+  private chatState(m: Member): { chat?: NonNullable<ReturnType<RoomChat['info']>> } {
+    const chat = this.chat.info(m);
+    return chat ? { chat } : {};
+  }
+
   protected livePresenceAllowed(): boolean {
     return true;
   }
@@ -959,6 +976,7 @@ export abstract class Room {
         ...(mode === 'host' ? { startMode: mode } : {}),
         ...(this.locked ? { locked: true } : {}),
         ...(live ? { livePresence: live } : {}),
+        ...this.chatState(m),
         ...(free.length ? { freeSeats: free } : {}),
         ...this.roomExtras(),
         ...(series ? { series } : {}),
@@ -1000,6 +1018,7 @@ export abstract class Room {
     if (message.type === 'lock_room' || message.type === 'kick') {
       return this.hostAction(member, message);
     }
+    if (message.type.startsWith('chat_')) return this.chat.handle(member, message as ChatMessage);
     if (message.type === 'live_presence') return this.livePresenceVote(member, message.on);
     if (message.type === 'live_signal') return this.liveSignal(member, message);
     const id = 'actionId' in message ? message.actionId : undefined;
@@ -1073,6 +1092,7 @@ export abstract class Room {
 
   dispose(): void {
     this.disposed = true;
+    this.chat.clear();
     for (const t of this.reservations.values()) clearTimeout(t);
     this.reservations.clear();
     if (this.turnTimer) clearTimeout(this.turnTimer);
@@ -1095,6 +1115,9 @@ export class RoomRegistry {
     private readonly waiting: WaitingStore | null = null,
   ) {}
 
+  /** Lot 4 : journal des signalements du chat (absent dans les tests sans base). */
+  chatReports: ChatReportStore | null = null;
+
   /** Jeu d'une partie commencée et non terminée où ce compte a un siège, sinon null. */
   activeGameOf(userId: string): 'chess' | 'ludo' | null {
     return this.activeRoomOf(userId)?.game ?? null;
@@ -1113,6 +1136,7 @@ export class RoomRegistry {
     while (this.rooms.has(code)) code = generateCode();
     const room = this.factory(code, game, options);
     room.store = this.store;
+    room.chat.reports = this.chatReports;
     room.waiting = this.waiting;
     room.onPresence = this.onPresence;
     this.rooms.set(code, room);
@@ -1129,6 +1153,7 @@ export class RoomRegistry {
       return null;
     }
     room.store = this.store;
+    room.chat.reports = this.chatReports;
     room.waiting = this.waiting;
     room.onPresence = this.onPresence;
     if (!room.restoreWaiting(record)) {
@@ -1153,6 +1178,7 @@ export class RoomRegistry {
       return null;
     }
     room.store = this.store;
+    room.chat.reports = this.chatReports;
     room.waiting = this.waiting;
     room.onPresence = this.onPresence;
     if (!room.restore(snapshot, info)) return null;

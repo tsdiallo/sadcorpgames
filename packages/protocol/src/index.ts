@@ -105,6 +105,26 @@ export const ludoRoomOptionsSchema = z
  */
 export const guestNameSchema = z.string().max(80);
 
+/**
+ * Lot 4, chat : longueur maximale d'un message libre (en caractères, après nettoyage par le
+ * serveur), phrases rapides et réactions. Phrases et réactions ne permettent aucun texte libre :
+ * elles restent disponibles pour tous, invités compris, même quand le chat libre est coupé.
+ */
+export const CHAT_MAX = 200;
+export const QUICK_PHRASES = {
+  bravo: 'Bien joué !',
+  aie: 'Aïe…',
+  revanche: 'Revanche ?',
+  la: 'Tu es là ?',
+  merci: 'Merci !',
+  bonne: 'Bonne partie !',
+} as const;
+export type QuickPhrase = keyof typeof QUICK_PHRASES;
+const quickPhraseSchema = z.enum(Object.keys(QUICK_PHRASES) as [QuickPhrase, ...QuickPhrase[]]);
+export const REACTIONS = ['👍', '😂', '😮', 'GG'] as const;
+const reactionSchema = z.enum(REACTIONS);
+export const REPORT_REASONS = ['insulte', 'spam', 'autre'] as const;
+
 /** Décalage de l'heure locale sur UTC, en minutes (heure locale = UTC + décalage). */
 export const utcOffsetSchema = z.number().int().min(-840).max(840);
 
@@ -170,6 +190,23 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('live_signal'),
     kind: z.enum(['look', 'touch', 'shake']),
     square: square.nullable().optional(),
+  }),
+  /** Lot 4 : message libre (refusé tant que le chat libre n'est pas actif pour tous). */
+  z.object({ type: z.literal('chat_text'), text: z.string().min(1).max(1000) }),
+  z.object({ type: z.literal('chat_quick'), phrase: quickPhraseSchema }),
+  z.object({ type: z.literal('chat_react'), reaction: reactionSchema }),
+  /** Accord de ce joueur pour le chat libre (compte : oui par défaut ; invité : non). */
+  z.object({ type: z.literal('chat_free'), on: z.boolean() }),
+  /** Ne plus recevoir les messages et réactions d'un joueur (pour soi seulement). */
+  z.object({
+    type: z.literal('chat_mute'),
+    seat: z.union([chessColor, ludoColor]),
+    muted: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('chat_report'),
+    seat: z.union([chessColor, ludoColor]),
+    reason: z.enum(REPORT_REASONS),
   }),
   /** Salle d'attente, invité seulement : changer le nom affiché aux autres. */
   z.object({ type: z.literal('set_name'), name: guestNameSchema }),
@@ -287,6 +324,16 @@ export const levelInfoSchema = z.object({
 });
 export type LevelInfo = z.infer<typeof levelInfoSchema>;
 
+const chatEntrySchema = z.object({
+  id: z.number().int().positive(),
+  seat: seatSchema,
+  name: z.string().max(40),
+  at: z.number().int().nonnegative(),
+  text: z.string().max(CHAT_MAX).optional(),
+  phrase: quickPhraseSchema.optional(),
+});
+export type ChatEntry = z.infer<typeof chatEntrySchema>;
+
 export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room_created'), code: roomCodeSchema, playerId: playerIdSchema }),
   z.object({
@@ -303,6 +350,13 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     startMode: z.enum(['auto', 'host']).optional(),
     /** Lot 3 : salle verrouillée par le créateur (plus de nouveaux joueurs). */
     locked: z.boolean().optional(),
+    /**
+     * Lot 4, chat (salles à plusieurs humains) : `free` vrai quand chaque joueur a activé le chat
+     * libre ; `on` : sièges qui l'ont activé ; `muted` : joueurs que TU as coupés.
+     */
+    chat: z
+      .object({ free: z.boolean(), on: z.array(seatSchema), muted: z.array(seatSchema) })
+      .optional(),
     /**
      * Lot 3, présence vivante (salles à plusieurs humains) : `allowed` faux avec une pendule
      * rapide ; `votes` : sièges qui l'acceptent ; `active` : tous l'acceptent.
@@ -409,6 +463,13 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     secondsLeft: z.number().int().min(0),
   }),
   z.object({ type: z.literal('error'), code: errorCodeSchema, message: z.string() }),
+  /** Lot 4 : message du chat (texte libre nettoyé, ou phrase rapide). `at` : heure serveur (ms). */
+  z.object({ type: z.literal('chat'), entry: chatEntrySchema }),
+  /** Messages récents de la salle, à l'arrivée ou au retour (jamais gardés après la salle). */
+  z.object({ type: z.literal('chat_history'), entries: z.array(chatEntrySchema).max(100) }),
+  z.object({ type: z.literal('chat_reaction'), seat: seatSchema, reaction: reactionSchema }),
+  /** Signalement bien reçu. */
+  z.object({ type: z.literal('chat_reported'), seat: seatSchema }),
   /** Lot 3 : signal de présence vivante d'un autre joueur (jamais envoyé à son auteur). */
   z.object({
     type: z.literal('live_signal'),
