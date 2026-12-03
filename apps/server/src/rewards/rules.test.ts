@@ -5,10 +5,16 @@ import {
   ANTI_FARM,
   ELIGIBILITY,
   GAME_GAINS,
+  LEVEL_CURVE,
+  XP_GAINS,
   applyDailyLimits,
+  applyDailyXp,
   baseGain,
+  baseXp,
   eligibility,
+  levelFor,
   participations,
+  xpToReach,
 } from './rules.js';
 
 const base = (over: Partial<GameRecord> = {}): GameRecord => ({
@@ -135,6 +141,61 @@ describe('catalogue des succès', () => {
     // Les succès contre Stockfish ne versent rien : pas de gain lié au niveau.
     for (const id of ['chess-student', 'chess-mentor']) {
       expect(ACHIEVEMENTS.find((a) => a.id === id)?.reward).toEqual({ jetons: 0, eclats: 0 });
+    }
+  });
+});
+
+describe('expérience et niveaux (lot 5a)', () => {
+  const p = (over: Partial<Parameters<typeof baseXp>[1]> = {}) => ({
+    userId: 'u1',
+    seat: 'w',
+    outcome: 'win' as const,
+    vsAi: false,
+    playerCount: 2,
+    ...over,
+  });
+
+  it('contre l’ordinateur, toujours moins d’XP que contre un humain', () => {
+    for (const kind of ['chess', 'ludo'] as const) {
+      for (const outcome of ['win', 'loss'] as const) {
+        expect(baseXp(kind, p({ outcome, vsAi: true }))).toBeLessThan(
+          baseXp(kind, p({ outcome, vsAi: false })),
+        );
+      }
+    }
+    expect(baseXp('chess', p())).toBe(XP_GAINS.chess.human.win);
+    expect(baseXp('chess', p({ outcome: 'draw' }))).toBe(XP_GAINS.chess.human.other);
+    expect([2, 3, 4].map((n) => baseXp('ludo', p({ playerCount: n })))).toEqual([60, 70, 80]);
+  });
+
+  it('même anti-farm que les Jetons : dégressivité après 15 parties, plafond quotidien d’XP', () => {
+    expect(applyDailyXp(60, 0, 0)).toBe(60);
+    expect(applyDailyXp(60, ANTI_FARM.fullRateGamesPerDay, 0)).toBe(30);
+    expect(applyDailyXp(60, 2, ANTI_FARM.dailyGameXp - 15)).toBe(15);
+    expect(applyDailyXp(60, 2, ANTI_FARM.dailyGameXp)).toBe(0);
+  });
+
+  it('courbe douce : 100 × (n − 1)^1,5', () => {
+    expect([1, 2, 3, 4, 5, 10].map(xpToReach)).toEqual([0, 100, 283, 520, 800, 2700]);
+    for (let n = 2; n < 50; n++) {
+      // Chaque niveau coûte un peu plus que le précédent, sans explosion.
+      const span = xpToReach(n + 1) - xpToReach(n);
+      expect(span).toBeGreaterThan(xpToReach(n) - xpToReach(n - 1));
+      expect(span).toBeLessThan(LEVEL_CURVE.base * 15);
+    }
+  });
+
+  it('levelFor : niveau, progression dans le niveau, bornes', () => {
+    expect(levelFor(0)).toEqual({ level: 1, into: 0, span: 100 });
+    expect(levelFor(99)).toEqual({ level: 1, into: 99, span: 100 });
+    expect(levelFor(100)).toEqual({ level: 2, into: 0, span: 183 });
+    expect(levelFor(300)).toEqual({ level: 3, into: 17, span: 237 });
+    expect(levelFor(-5)).toEqual(levelFor(0));
+    expect(levelFor(10 ** 9)).toEqual({ level: LEVEL_CURVE.maxLevel, into: 1, span: 1 });
+    for (let xp = 0; xp < 5000; xp += 37) {
+      const l = levelFor(xp);
+      expect(xpToReach(l.level) + l.into).toBe(xp);
+      expect(l.into).toBeLessThan(l.span);
     }
   });
 });
