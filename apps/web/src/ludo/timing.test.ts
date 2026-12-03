@@ -1,6 +1,6 @@
 import type { LudoEvent, TokenPosition } from '@jeux/ludo-core';
 import { describe, expect, it } from 'vitest';
-import { aiTurnBudget, dieButtonColor, FAST_TIMINGS, NORMAL_TIMINGS } from './timing';
+import { aiTurnBudget, dieButtonColor, FAST_TIMINGS, NORMAL_TIMINGS, ludoTimings } from './timing';
 
 const path = (n: number, from = 0): TokenPosition[] =>
   Array.from({ length: n }, (_, i) => ({ track: from + i + 1 }));
@@ -60,5 +60,15 @@ describe('rythme du Ludo', () => {
     expect(dieButtonColor({ phase: 'rolling', currentPlayer: 'yellow' }, false)).toBeNull();
     expect(dieButtonColor({ phase: 'choosing-token', currentPlayer: 'yellow' }, true)).toBeNull();
     expect(dieButtonColor({ phase: 'game-over', currentPlayer: 'red' }, true)).toBeNull();
+  });
+});
+
+describe('ludoTimings', () => {
+  it('en ligne, le dé partagé garde sa durée normale même en « Animations rapides »', () => {
+    const t = ludoTimings(true, true);
+    expect(t.dieRollMs).toBe(NORMAL_TIMINGS.dieRollMs);
+    expect(t.stepMs).toBe(FAST_TIMINGS.stepMs);
+    expect(ludoTimings(true)).toBe(FAST_TIMINGS);
+    expect(ludoTimings(false, true)).toBe(NORMAL_TIMINGS);
   });
 });

@@ -40,8 +40,16 @@ export const FAST_TIMINGS: Readonly<LudoTimings> = {
   aiChooseDelay: 60,
 };
 
-export const ludoTimings = (fast: boolean): Readonly<LudoTimings> =>
-  fast ? FAST_TIMINGS : NORMAL_TIMINGS;
+/**
+ * Durées en cours. `sharedDie` (en ligne) : le dé partagé roule à la même vitesse sur tous les
+ * appareils, même si ce joueur a choisi « Animations rapides » ; le reste est raccourci.
+ */
+export const ludoTimings = (fast: boolean, sharedDie = false): Readonly<LudoTimings> =>
+  fast
+    ? sharedDie
+      ? { ...FAST_TIMINGS, dieRollMs: NORMAL_TIMINGS.dieRollMs }
+      : FAST_TIMINGS
+    : NORMAL_TIMINGS;
 
 /**
  * Durée d'un tour de l'ordinateur, en millisecondes, pour une suite d'événements : pause puis dé
@@ -84,6 +92,26 @@ export function dieButtonColor(
 }
 
 const FAST_KEY = 'settings:ludoFast';
+const ROTATE_KEY = 'settings:ludoRotate';
+const AUTO_KEY = 'settings:ludoAutoMove';
+
+/** Partie sur cet appareil : tourner le plateau vers le joueur actif (oui par défaut). */
+export function loadRotateBoard(): boolean {
+  return readJson(ROTATE_KEY) !== false;
+}
+
+export function saveRotateBoard(on: boolean): void {
+  writeJson(ROTATE_KEY, on);
+}
+
+/** Un seul coup possible : le pion part tout seul (oui par défaut). */
+export function loadAutoMove(): boolean {
+  return readJson(AUTO_KEY) !== false;
+}
+
+export function saveAutoMove(on: boolean): void {
+  writeJson(AUTO_KEY, on);
+}
 
 export function loadFastAnimations(): boolean {
   return readJson(FAST_KEY) === true;

@@ -43,6 +43,11 @@ export function drawLudoBoard(
   active: LudoColor | null = null,
   /** G7 : couleur du papier du plateau équipé (cosmétique). */
   paper: string = PAPER,
+  /**
+   * Azimut de la caméra (radians, 0 = vue d'origine) : les lettres des écuries tournent avec la
+   * vue pour rester droites quand le plateau est tourné vers un joueur.
+   */
+  facing = 0,
 ): void {
   const size = 1024;
   canvas.width = size;
@@ -83,13 +88,20 @@ export function drawLudoBoard(
     }
     // Une couleur absente n'a pas de lettre : seules celles en jeu sont nommées sur le plateau.
     if (!present.includes(c)) continue;
-    ctx.fillStyle = colorOf(c);
-    ctx.font = `700 ${Math.round(u * 1.1)}px system-ui, sans-serif`;
+    // Lettre pleine, cernée de sombre : lisible sur la cour claire, même atténuée ou en biais.
+    ctx.save();
+    ctx.translate((ox + 3) * u, (oy + 3) * u);
+    ctx.rotate(-facing);
+    ctx.font = `800 ${Math.round(u * 1.5)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.globalAlpha = 0.5;
-    ctx.fillText(COLOR_LETTERS[c], (ox + 3) * u, (oy + 3) * u);
-    ctx.globalAlpha = 1;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = u * 0.16;
+    ctx.strokeStyle = 'rgba(20, 18, 15, 0.55)';
+    ctx.strokeText(COLOR_LETTERS[c], 0, u * 0.06);
+    ctx.fillStyle = colorOf(c);
+    ctx.fillText(COLOR_LETTERS[c], 0, u * 0.06);
+    ctx.restore();
   }
 
   // Contour lumineux autour de l'écurie du joueur qui a la main.
@@ -253,8 +265,12 @@ export function drawDieFace(
   }
 }
 
-/** Texture du disque supérieur d'un pion : la lettre de sa couleur. */
-export function drawTokenLabel(canvas: HTMLCanvasElement, color: LudoColor): void {
+/**
+ * Texture du disque supérieur d'un pion : la lettre de sa couleur et son numéro (R1…R4), les
+ * mêmes que dans la liste des pions jouables. Texte clair cerné de sombre (ou l'inverse sur le
+ * jaune) : lisible sur chaque couleur.
+ */
+export function drawTokenLabel(canvas: HTMLCanvasElement, color: LudoColor, token = 0): void {
   const size = 128;
   canvas.width = size;
   canvas.height = size;
@@ -262,9 +278,64 @@ export function drawTokenLabel(canvas: HTMLCanvasElement, color: LudoColor): voi
   if (!ctx) return;
   ctx.fillStyle = LUDO_COLORS[color];
   ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = color === 'yellow' ? '#1d1b18' : '#ffffff';
-  ctx.font = `800 ${size * 0.62}px system-ui, sans-serif`;
+  const dark = color === 'yellow';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(COLOR_LETTERS[color], size / 2, size / 2 + size * 0.04);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = size * 0.07;
+  ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.6)' : 'rgba(0, 0, 0, 0.45)';
+  ctx.fillStyle = dark ? '#1d1b18' : '#ffffff';
+  ctx.font = `800 ${size * 0.5}px system-ui, sans-serif`;
+  const label = `${COLOR_LETTERS[color]}${token + 1}`;
+  ctx.strokeText(label, size / 2, size / 2 + size * 0.04);
+  ctx.fillText(label, size / 2, size / 2 + size * 0.04);
+}
+
+/** Pastille « ×2 », « ×3 »… posée au-dessus d'une pile de pions. */
+export function drawStackBadge(canvas: HTMLCanvasElement, count: number): void {
+  const w = 128;
+  const hgt = 80;
+  canvas.width = w;
+  canvas.height = hgt;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = 'rgba(18, 20, 26, 0.88)';
+  roundRect(ctx, 4, 4, w - 8, hgt - 8, (hgt - 8) / 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `800 ${hgt * 0.55}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`×${count}`, w / 2, hgt / 2 + 2);
+}
+
+/** Icône d'impact (aperçu d'un coup qui prend) : éclat rouge et blanc. */
+export function drawImpactIcon(canvas: HTMLCanvasElement): void {
+  const size = 128;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const c = size / 2;
+  const burst = (outer: number, inner: number, fill: string): void => {
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 === 0 ? outer : inner;
+      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
+      ctx.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  burst(size * 0.48, size * 0.3, '#ffffff');
+  burst(size * 0.4, size * 0.24, '#e5484d');
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `900 ${size * 0.34}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', c, c + 2);
 }
