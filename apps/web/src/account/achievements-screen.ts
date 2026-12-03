@@ -10,6 +10,8 @@ import { accountApi } from './api';
  */
 interface Overview {
   balance: { jetons: number; eclats: number };
+  /** Lot 5a : XP totale et niveau (absent d'un serveur plus ancien). */
+  progress?: { xp: number; level: number; into: number; span: number };
   achievements: {
     id: string;
     game: 'chess' | 'ludo';
@@ -101,6 +103,29 @@ export const achievementsScreen: ScreenFactory = (root) => {
         'div',
         { class: 'page account' },
         header,
+        data.progress
+          ? h(
+              'section',
+              { class: 'panel-box level-card', 'aria-label': 'Niveau' },
+              h(
+                'div',
+                { class: 'xp-head' },
+                h('strong', { class: 'xp-level' }, `Niveau ${data.progress.level}`),
+                h('span', { class: 'muted' }, `${data.progress.xp} XP au total`),
+              ),
+              h('progress', {
+                class: 'achievement-progress',
+                max: data.progress.span,
+                value: data.progress.into,
+                'aria-label': `${data.progress.into} sur ${data.progress.span} XP vers le niveau ${data.progress.level + 1}`,
+              }),
+              h(
+                'p',
+                { class: 'muted xp-count' },
+                `${data.progress.into} / ${data.progress.span} XP vers le niveau ${data.progress.level + 1}. L’XP se gagne avec les mêmes parties que les Jetons et ne sert qu’à afficher ton niveau.`,
+              ),
+            )
+          : null,
         h(
           'div',
           { class: 'balances', 'aria-label': 'Soldes' },
