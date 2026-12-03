@@ -2,6 +2,7 @@ import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
 import { play, setSoundPack, unlock } from '../ui/sound';
 import { toast } from '../ui/toast';
+import { packsSection } from '../payments/packs';
 import { applyMySounds } from './looks';
 import {
   RARITY_LABEL,
@@ -48,6 +49,8 @@ export const shopScreen: ScreenFactory = (root) => {
   let slot: Slot = 'chess-board';
   let season = 'all';
   let busy = false;
+  // Lots d'Éclats (G8) : construits une fois, gardés d'un rendu à l'autre.
+  let packs: HTMLElement | null = null;
 
   const header = h(
     'header',
@@ -217,6 +220,7 @@ export const shopScreen: ScreenFactory = (root) => {
           { class: 'muted' },
           'Purement cosmétique : rien ici ne change les règles, les dés ou l’ordinateur. Pas de tirage au sort : chaque objet a un prix affiché. Jetons et Éclats ne se convertissent pas.',
         ),
+        state.signedIn ? (packs ??= packsSection()) : null,
         tabs,
         h('label', { class: 'check' }, 'Saison : ', seasonSelect),
         items.length

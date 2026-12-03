@@ -112,13 +112,15 @@ export function createAccountRoutes({
     const gamesPath = path === '/api/games' || path.startsWith('/api/games/');
     const rewardsPath = path === '/api/rewards' || path.startsWith('/api/rewards/');
     const cosmeticsPath = path === '/api/cosmetics' || path.startsWith('/api/cosmetics/');
+    const paymentsPath = path === '/api/payments' || path.startsWith('/api/payments/');
     if (
       !path.startsWith('/api/account/') &&
       !friendsPath &&
       !invitesPath &&
       !gamesPath &&
       !rewardsPath &&
-      !cosmeticsPath
+      !cosmeticsPath &&
+      !paymentsPath
     ) {
       return false;
     }
@@ -130,7 +132,7 @@ export function createAccountRoutes({
     }
     const userId = session.user.id;
 
-    if (friendsPath || invitesPath || gamesPath || rewardsPath || cosmeticsPath) {
+    if (friendsPath || invitesPath || gamesPath || rewardsPath || cosmeticsPath || paymentsPath) {
       if (
         req.method !== 'GET' &&
         !isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)
@@ -146,7 +148,9 @@ export function createAccountRoutes({
             ? hooks.games
             : rewardsPath
               ? hooks.rewards
-              : hooks.cosmetics;
+              : cosmeticsPath
+                ? hooks.cosmetics
+                : hooks.payments;
       if (handler && (await handler(req, res, url, userId, () => readJson(req), sendJson)))
         return true;
       return (notFound(res), true);
@@ -285,8 +289,9 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
   ).rows;
   const purchases = (
     await pool.query(
-      `SELECT sku, provider, amount_cents, currency, state, created_at FROM purchases
-        WHERE user_id = $1 ORDER BY created_at`,
+      `SELECT sku, provider, eclats, amount_cents, currency, state, receipt_number, created_at,
+              fulfilled_at, refund_requested_at, refunded_cents, eclats_withdrawn, dispute_status
+         FROM purchases WHERE user_id = $1 ORDER BY created_at`,
       [userId],
     )
   ).rows;
@@ -301,6 +306,21 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
     })),
     securityEvents: await listSecurityEvents(pool, userId, 1000),
     purchases,
+    // G8 : consentements journalisés et tentatives de paiement refusées (aucune donnée carte).
+    paymentConsents: (
+      await pool.query(
+        `SELECT sku, text_version AS "textVersion", accepted_at AS "acceptedAt"
+           FROM payment_consents WHERE user_id = $1 ORDER BY accepted_at`,
+        [userId],
+      )
+    ).rows,
+    paymentAttemptsBlocked: (
+      await pool.query(
+        `SELECT sku, reason, created_at AS "at" FROM payment_attempts_blocked
+          WHERE user_id = $1 ORDER BY created_at`,
+        [userId],
+      )
+    ).rows,
     friends: (
       await pool.query(
         `SELECT u."displayUsername" AS pseudo, f.state, f.created_at AS "requestedAt",

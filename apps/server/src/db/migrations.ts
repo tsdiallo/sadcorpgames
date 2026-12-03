@@ -330,4 +330,64 @@ alter table ledger add column item_id text;
 create unique index ledger_item_once on ledger (user_id, item_id, reason) where item_id is not null;
 `,
   },
+  {
+    id: '009_payments',
+    sql: `
+-- Paiements réels (G8). Aucune donnée de carte : elles restent chez le prestataire.
+-- Consentement distinct (exécution immédiate + perte du droit de rétractation), journalisé :
+-- qui, quand, quel lot, quel texte (version). Conservé comme les achats.
+create table payment_consents (
+  id bigserial primary key,
+  user_id text not null references "user" ("id") on delete restrict,
+  sku text not null,
+  text_version text not null,
+  accepted_at timestamptz not null default now()
+);
+create index payment_consents_user_idx on payment_consents (user_id, accepted_at desc);
+
+-- Tentatives refusées avant tout paiement (âge, e-mail, consentement, débit…), sans donnée carte.
+create table payment_attempts_blocked (
+  id bigserial primary key,
+  user_id text not null references "user" ("id") on delete cascade,
+  sku text,
+  reason text not null,
+  created_at timestamptz not null default now()
+);
+create index payment_attempts_blocked_user_idx on payment_attempts_blocked (user_id, created_at desc);
+
+-- Achat : un lot d'Éclats. État : pending -> fulfilled (ou expired) ; remboursement et litige
+-- suivis à part. Un seul achat « pending » par compte.
+alter table purchases add column eclats integer not null default 0 check (eclats >= 0);
+alter table purchases add column consent_id bigint references payment_consents (id) on delete restrict;
+alter table purchases add column catalog_version integer;
+alter table purchases add column payment_intent_id text;
+alter table purchases add column receipt_number text unique;
+alter table purchases add column fulfilled_at timestamptz;
+alter table purchases add column expires_at timestamptz;
+alter table purchases add column refund_requested_at timestamptz;
+alter table purchases add column refunded_cents integer not null default 0;
+alter table purchases add column eclats_withdrawn integer not null default 0;
+alter table purchases add column eclats_unrecovered integer not null default 0;
+alter table purchases add column dispute_status text;
+create unique index purchases_external_once on purchases (provider, external_id)
+  where external_id is not null;
+create unique index purchases_intent_once on purchases (payment_intent_id)
+  where payment_intent_id is not null;
+create unique index purchases_one_pending on purchases (user_id) where state = 'pending';
+
+-- Un achat ne crédite qu'une fois (index unique), quel que soit le chemin (webhook, retour).
+create unique index ledger_purchase_once on ledger (purchase_id)
+  where purchase_id is not null and reason = 'purchase';
+
+-- Événements du prestataire déjà traités (remboursements, litiges) : rejouer ne change rien.
+create table payment_events (
+  event_id text primary key,
+  type text not null,
+  received_at timestamptz not null default now()
+);
+
+-- Litige ouvert : les Éclats du compte sont gelés (aucune dépense) jusqu'à sa clôture.
+alter table balances add column eclats_frozen boolean not null default false;
+`,
+  },
 ];

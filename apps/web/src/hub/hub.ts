@@ -261,6 +261,15 @@ export const hubScreen: ScreenFactory = (root) => {
           {},
           'Logiciel libre sous licence GNU GPL-3.0. Règles d’échecs : chess.js (licence BSD-2-Clause). Rendu 3D : Three.js (licence MIT). Le détail figure dans le fichier README du code source.',
         ),
+        h(
+          'p',
+          {},
+          h('a', { href: '/mentions-legales', 'data-link': true }, 'Mentions légales'),
+          ' · ',
+          h('a', { href: '/cgv', 'data-link': true }, 'CGV / CGU'),
+          ' · ',
+          h('a', { href: '/confidentialite', 'data-link': true }, 'Confidentialité'),
+        ),
       ),
     ),
   );

@@ -45,6 +45,41 @@ const router = new Router(
       load: () => import('./cosmetics/shop-screen').then((m) => m.shopScreen),
     },
     {
+      path: '/achats',
+      title: 'Mes achats — Salle de jeux 3D',
+      load: () => import('./payments/screens').then((m) => m.purchasesScreen),
+    },
+    {
+      path: '/achats/retour',
+      title: 'Paiement — Salle de jeux 3D',
+      load: () => import('./payments/screens').then((m) => m.returnScreen),
+    },
+    {
+      path: '/achats/:id',
+      title: 'Reçu — Salle de jeux 3D',
+      load: () => import('./payments/screens').then((m) => m.receiptScreen),
+    },
+    {
+      path: '/dev/paiement/:id',
+      title: 'Paiement simulé (développement) — Salle de jeux 3D',
+      load: () => import('./payments/screens').then((m) => m.simulatorScreen),
+    },
+    {
+      path: '/mentions-legales',
+      title: 'Mentions légales — Salle de jeux 3D',
+      load: () => import('./payments/legal-screen').then((m) => m.legalScreen('mentions')),
+    },
+    {
+      path: '/cgv',
+      title: 'CGV / CGU — Salle de jeux 3D',
+      load: () => import('./payments/legal-screen').then((m) => m.legalScreen('cgv')),
+    },
+    {
+      path: '/confidentialite',
+      title: 'Confidentialité — Salle de jeux 3D',
+      load: () => import('./payments/legal-screen').then((m) => m.legalScreen('confidentialite')),
+    },
+    {
       path: '/compte',
       title: 'Mon compte — Salle de jeux 3D',
       load: () => import('./account/account-screen').then((m) => m.accountScreen),

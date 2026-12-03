@@ -39,6 +39,15 @@ services:
       NODE_ENV: '${NODE_ENV:-development}'
       # Origines supplémentaires (la même origine est toujours acceptée). Jamais « * ».
       ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:-}'
+      # Paiements (G8) : « none » par défaut ; « stripe » avec des clés de TEST (voir .env.example).
+      PAYMENTS_PROVIDER: '${PAYMENTS_PROVIDER:-none}'
+      STRIPE_SECRET_KEY: '${STRIPE_SECRET_KEY:-}'
+      STRIPE_WEBHOOK_SECRET: '${STRIPE_WEBHOOK_SECRET:-}'
+      PAYMENT_PACK_PRICES_CENTS: '${PAYMENT_PACK_PRICES_CENTS:-}'
+      LEGAL_PUBLISHER: '${LEGAL_PUBLISHER:-}'
+      LEGAL_ADDRESS: '${LEGAL_ADDRESS:-}'
+      LEGAL_CONTACT_EMAIL: '${LEGAL_CONTACT_EMAIL:-}'
+      LEGAL_HOST: '${LEGAL_HOST:-}'
     restart: unless-stopped
 
 volumes:

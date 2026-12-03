@@ -1383,3 +1383,65 @@ progress.achievement-progress {
 .avatar {
   border-radius: 50%;
 }
+
+/* Paiements (G8) : lots d'Éclats, reçu, pages légales. */
+.notice {
+  border-left: 4px solid var(--accent);
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.packs h2 {
+  margin-top: 0;
+}
+.pack-amount {
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-align: center;
+  padding: 0.75rem 0;
+}
+.check.consent {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 1rem 0;
+  line-height: 1.4;
+}
+.check.consent input {
+  margin-top: 0.2rem;
+  flex: none;
+}
+.receipt-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+.receipt-grid dt {
+  color: var(--text-muted);
+}
+.receipt-grid dd {
+  margin: 0;
+}
+.withdrawal-form {
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.5;
+  margin: 0;
+}
+.legal article h2 {
+  font-size: 1.1rem;
+  margin-top: 1.25rem;
+}
+.legal blockquote {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--border);
+}
+@media print {
+  .page-header .btn,
+  .btn-row {
+    display: none;
+  }
+}

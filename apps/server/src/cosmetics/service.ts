@@ -29,7 +29,8 @@ export type ShopErrorCode =
   | 'currency-not-accepted'
   | 'insufficient'
   | 'not-owned'
-  | 'wrong-slot';
+  | 'wrong-slot'
+  | 'frozen';
 
 const MESSAGES: Record<ShopErrorCode, string> = {
   'not-found': 'Objet introuvable.',
@@ -40,6 +41,7 @@ const MESSAGES: Record<ShopErrorCode, string> = {
   insufficient: 'Solde insuffisant.',
   'not-owned': 'Tu ne possèdes pas cet objet.',
   'wrong-slot': 'Cet objet ne va pas à cet emplacement.',
+  frozen: 'Tes Éclats sont gelés le temps de traiter un litige de paiement.',
 };
 
 export class ShopError extends Error {
@@ -132,6 +134,14 @@ export class CosmeticsService {
       );
       if (owned.rowCount) fail('already-owned');
       const column = currency === 'jetons' ? 'jetons' : 'eclats';
+      if (column === 'eclats') {
+        // G8 : un litige de paiement ouvert gèle les Éclats du compte.
+        const frozen = await client.query<{ eclats_frozen: boolean }>(
+          'SELECT eclats_frozen FROM balances WHERE user_id = $1',
+          [userId],
+        );
+        if (frozen.rows[0]?.eclats_frozen) fail('frozen');
+      }
       const debit = await client.query<{ jetons: number; eclats: number }>(
         `UPDATE balances SET ${column} = ${column} - $2, version = version + 1, updated_at = now()
           WHERE user_id = $1 AND ${column} >= $2 RETURNING jetons, eclats`,

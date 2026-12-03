@@ -13,6 +13,12 @@ import { createRewardsRoutes } from './rewards/routes.js';
 import { createCosmeticsRoutes } from './cosmetics/routes.js';
 import { CosmeticsService } from './cosmetics/service.js';
 import { RewardsService } from './rewards/service.js';
+import { buildPacks } from './payments/catalog.js';
+import { loadPaymentsConfig } from './payments/config.js';
+import { loadLegalIdentity } from './payments/legal.js';
+import { SimulatorProvider, StripeProvider, type PaymentProvider } from './payments/provider.js';
+import { createPaymentsRoutes, handleWebhookRequest } from './payments/routes.js';
+import { PaymentsService } from './payments/service.js';
 import { PresenceHub } from './friends/presence.js';
 import { createFriendsRoutes } from './friends/routes.js';
 import { FriendsService } from './friends/service.js';
@@ -46,6 +52,16 @@ try {
   throw err;
 }
 const hooks: AccountHooks = {};
+let paymentsConfig;
+try {
+  paymentsConfig = loadPaymentsConfig(process.env, authConfig.baseUrl);
+} catch (err) {
+  if (err instanceof ConfigError) {
+    console.error(`[config] ${err.message}`);
+    process.exit(1);
+  }
+  throw err;
+}
 const accounts = await startAccounts(
   authConfig,
   config.allowedOrigins,
@@ -82,6 +98,29 @@ hooks.rewards = createRewardsRoutes(rewards);
 const cosmetics = new CosmeticsService(accounts.pool);
 hooks.cosmetics = createCosmeticsRoutes(cosmetics, (userId) => rewards.balance(userId));
 hooks.publicCatalog = () => cosmetics.catalog(null);
+// Paiements réels (G8) : Stripe Checkout, ou le simulateur en développement.
+const simulator =
+  paymentsConfig.provider === 'simulator' ? new SimulatorProvider(paymentsConfig.publicUrl) : null;
+const provider: PaymentProvider | null =
+  paymentsConfig.provider === 'stripe' && paymentsConfig.stripe
+    ? new StripeProvider(
+        paymentsConfig.stripe.secretKey,
+        paymentsConfig.stripe.webhookSecret,
+        paymentsConfig.stripe.apiBase,
+      )
+    : simulator;
+const payments = new PaymentsService(
+  accounts.pool,
+  provider,
+  buildPacks(paymentsConfig.pricesCents),
+  paymentsConfig.publicUrl,
+  loadLegalIdentity(),
+  accounts.mailer,
+);
+// Le simulateur livre ses webhooks signés au même point d'entrée que Stripe.
+if (simulator) simulator.deliver = (raw, sig) => payments.handleWebhook(raw, sig);
+hooks.payments = createPaymentsRoutes(payments, simulator);
+console.log(`[paiements] prestataire : ${provider?.name ?? 'aucun (désactivé)'}`);
 // Reprise (G5) : les parties en cours persistées sont recréées ; leurs joueurs y reviennent.
 const restored = await restoreActiveGames(accounts.pool, registry);
 if (restored.restored || restored.closed) {
@@ -104,6 +143,17 @@ const server = createServer((req, res) => {
 });
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // Webhook du prestataire : avant toute authentification par cookie (corps brut, signature).
+  if (req.url === '/api/payments/webhook') {
+    await handleWebhookRequest(payments, req, res, SECURITY_HEADERS);
+    return;
+  }
+  // Identité de l'éditeur pour les pages légales (publique, sans compte).
+  if (req.url === '/api/legal' && req.method === 'GET') {
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(payments.legalInfo()));
+    return;
+  }
   if (req.url?.startsWith('/api/')) {
     if (await accounts.handle(req, res)) return;
     res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'application/json' });

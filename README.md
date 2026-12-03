@@ -898,9 +898,8 @@ côté serveur** à partir de la partie arbitrée et de l'historique éligible d
 ## Phase 3 — G7 : cosmétiques et boutique
 
 Purement cosmétique : aucun objet ne change une règle, un dé, l'ordinateur ou une chance. Pas de
-tirage au sort (pas de « loot box ») : chaque objet a un prix affiché. Pas d'argent réel à ce
-stade : la boutique accepte les Jetons gagnés en jouant et les Éclats gagnés par les succès (les
-paiements arrivent en G8).
+tirage au sort (pas de « loot box ») : chaque objet a un prix affiché. La boutique accepte les
+Jetons gagnés en jouant et les Éclats (gagnés par les succès, ou achetés par lots depuis G8).
 
 ### Catalogue
 
@@ -972,6 +971,89 @@ demandent des Éclats.
   2 effets, environ 40 effets ignorés en 10 s ; en émulation mobile, 14 particules par effet
   au lieu de 36, géométries stables (aucune fuite). Sur un mobile d'entrée de gamme, viser
   ≥ 30 FPS avec ce même banc.
+
+## Phase 3 — G8 : paiements réels
+
+On n'achète que des **Éclats**, par lots au contenu et au prix affichés (100, 400, 1 000). Pas de
+tirage au sort, pas de Jetons à vendre, pas de conversion entre Jetons et Éclats, aucun avantage
+de jeu. Le code des paiements est dans `apps/server/src/payments/`.
+
+### Prestataire et choix techniques
+
+- **Stripe Checkout** (page de paiement hébergée par Stripe) : aucune donnée de carte ne passe par
+  le serveur ni par le navigateur de l'application. Appels REST directs (`fetch`, sans SDK) :
+  création de session avec une clé d'idempotence (`Idempotency-Key`), relecture de session.
+- **Prestataire isolé derrière une interface** (`PaymentProvider`) : Stripe ; un **simulateur**
+  pour le développement (`PAYMENTS_PROVIDER=simulator`, interdit en production) qui émet des
+  webhooks **signés au format Stripe**, traités par exactement le même code.
+- **Un seul événement de fulfilment** : `checkout.session.completed` (carte uniquement, donc pas
+  de paiement à notification différée). `checkout.session.expired` clôt un achat abandonné.
+- **Retour de page = même chemin que le webhook** : `/achats/retour?session_id=…` demande au
+  serveur de relire la session chez le prestataire, puis appelle la même fonction `fulfil`.
+  Crédit **une seule fois** : transition d'état conditionnelle (`pending` → `fulfilled`) dans une
+  transaction, plus un index unique sur le grand livre (`ledger_purchase_once`). Rejouer le
+  webhook, recharger la page de retour ou les deux en même temps ne crédite qu'une fois.
+- **Webhook** `POST /api/payments/webhook` : traité **avant** toute authentification par cookie ;
+  signature HMAC-SHA256 vérifiée sur le **corps brut** (en-tête `Stripe-Signature`, tolérance
+  5 minutes, comparaison en temps constant) avant toute analyse JSON. Non signé, mal signé ou
+  modifié : 400, rien n'est crédité. Chaque événement n'est traité qu'une fois (`payment_events`).
+
+### Avant de payer (refusé côté serveur, chaque refus journalisé)
+
+| Règle                                          | Refus                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------------ |
+| Âge déclaré : 18 ans au moins (compte dès 15)  | 403 `too-young`, message clair ; rappel que les Jetons restent possibles |
+| Adresse e-mail vérifiée                        | 403 `email-unverified`                                                   |
+| Case de consentement distincte, non pré-cochée | 409 `no-consent` ; texte versionné, enregistré (qui, quand, quel lot)    |
+| Un seul paiement en attente par compte         | 409 `pending-exists` (index unique), expiré après 30 minutes             |
+| 5 créations de paiement par 10 minutes         | 429 `rate-limited`                                                       |
+
+Les tentatives refusées vont dans `payment_attempts_blocked` (compte, lot, motif, date ; aucune
+donnée de carte). L'âge est vérifié sur l'année de naissance déclarée, au plus prudent (âge
+minimal possible).
+
+### Reçu, rétractation, remboursements, litiges
+
+- **Reçu** (`/achats/:id`, et par e-mail) : numéro `R<année>-<n>`, contenu, montant TTC, vendeur,
+  texte du consentement accepté (version et date) et **modèle de formulaire de rétractation**.
+  Les champs de facture (numéro, HT, taux de TVA) sont des emplacements vides : aucun taux n'est
+  inventé, à compléter avec un conseil.
+- **Demande de remboursement** depuis « Mes achats » : état `refund_requested`, à traiter dans le
+  tableau de bord Stripe.
+- **`charge.refunded`** : retrait des Éclats du lot au prorata du montant remboursé (cumulatif,
+  rejouable sans effet), plafonné au solde disponible ; la part déjà dépensée est notée
+  `eclats_unrecovered` (les objets restent).
+- **`charge.dispute.created`** : les Éclats du compte sont **gelés** (refus `frozen` à l'achat).
+  **`charge.dispute.closed`** : gagné ou alerte close → dégel ; perdu → retrait comme un
+  remboursement total, puis dégel. Rien n'est automatisé au-delà : la réponse au litige se fait
+  dans le tableau de bord Stripe.
+
+### Prix
+
+Les paliers 100 / 400 / 1 000 Éclats sont une structure de travail. Les **prix en euros sont un
+point ouvert** : les valeurs par défaut (1,99 €, 6,99 €, 14,99 €) sont des **prix de test**,
+remplaçables par `PAYMENT_PACK_PRICES_CENTS`.
+
+### Pages légales (brouillons)
+
+`/mentions-legales`, `/cgv` (CGV / CGU) et `/confidentialite`, liées depuis le pied de page de
+l'accueil. Ce sont des **brouillons à faire relire par un conseil**. L'identité de l'éditeur vient
+de `LEGAL_PUBLISHER`, `LEGAL_ADDRESS`, `LEGAL_CONTACT_EMAIL` et `LEGAL_HOST` ; sans ces variables,
+des emplacements entre crochets sont affichés.
+
+### Tester
+
+- **Sans compte Stripe** : `PAYMENTS_PROVIDER=simulator` dans `.env`. « Payer » mène à une page de
+  paiement simulée (`/dev/paiement/…`) ; le reçu propose « Rembourser » et les trois issues de
+  contestation, envoyées comme des webhooks signés.
+- **Avec Stripe en mode test** (compte et clés à créer par vous ; jamais de clé `sk_live_` hors
+  production, le serveur la refuse) : `PAYMENTS_PROVIDER=stripe`, `STRIPE_SECRET_KEY=sk_test_…`,
+  puis `stripe listen --forward-to localhost:8080/api/payments/webhook` (Stripe CLI) et copier le
+  `whsec_…` affiché dans `STRIPE_WEBHOOK_SECRET`. Carte de test : celles de la documentation Stripe.
+  Remboursement et litige : depuis le tableau de bord (mode test) ou
+  `stripe trigger charge.refunded` / `stripe trigger charge.dispute.created`.
+- En production, créer l'endpoint dans le tableau de bord (`<adresse publique>/api/payments/webhook`)
+  avec les cinq événements listés dans `.env.example`.
 
 ## Script de test manuel (≈ 15 minutes)
 
@@ -1123,6 +1205,19 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 106. **Ce que voient les autres** : A équipe un set ; B rejoint une partie d'échecs en ligne de A : B voit les pièces de A avec ce set, mais aucune aura ni traînée quand A joue.
 107. **Banc d'essai** : `/chess?fxbench=legendary&debug=1`, partie à deux : effets en boucle ; l'overlay indique au plus « effets 2/2 » et des effets ignorés ; même chose sur `/ludo?fxbench=legendary&debug=1`. En émulation mobile, moins de particules par effet.
 108. **Réduire les animations** : activer l'option (compte ou système) puis relancer le banc : aucun effet, les skins restent.
+
+**Phase 3 — G8 (paiements, `PAYMENTS_PROVIDER=simulator`) : compte majeur M avec e-mail vérifié, compte mineur J (année de naissance = année en cours − 16) :**
+
+109. **Mineur** : avec J, « 🛍 Boutique » : un avis rappelle la règle des 18 ans ; « Acheter » sur un lot, cocher la case, « Payer » : refus « réservés aux 18 ans et plus » dans la fenêtre ; aucun achat créé.
+110. **Consentement** : avec M, « Acheter » sur 100 Éclats : la case est décochée et « Payer » grisé ; cocher la case active le bouton.
+111. **Paiement** : « Payer » mène à la page simulée ; le solde d'Éclats est inchangé ; « Payer (simulé) » : retour, puis reçu `R2026-…` ; solde +100 ; un e-mail de reçu arrive dans `/dev/mailbox`.
+112. **Reçu** : il contient le texte du consentement et sa date, le formulaire de rétractation et les champs de facture « à compléter ».
+113. **Rejeu** : recharger plusieurs fois `/achats/retour?session_id=<même session>` : solde inchangé. Dans la console : `fetch('/api/payments/webhook', {method:'POST', body:'{}'})` : 400.
+114. **Un seul en attente** : lancer un achat, revenir à la boutique sans payer, en lancer un second : « Un paiement est déjà en cours ». « Annuler » sur la page simulée libère.
+115. **Contestation** : sur le reçu, « Ouvrir une contestation » : acheter un objet en Éclats est refusé (« gelés ») ; « Contestation gagnée » : l'achat redevient possible.
+116. **Remboursement** : « Mes achats » → « Demander un remboursement » : état « Remboursement demandé ». Sur le reçu, « Rembourser » : état « Remboursé », Éclats du lot retirés (dans la limite du solde).
+117. **Payant uniquement** : un objet « Éclats uniquement » n'a pas de bouton Jetons ; via la console, `fetch('/api/cosmetics/buy', …{itemId:'board-maitre', currency:'jetons'})` : 409.
+118. **Pages légales** : pied de page de l'accueil → mentions légales, CGV / CGU, confidentialité : emplacements entre crochets si `LEGAL_*` n'est pas renseigné.
 
 ## Critères de l'étape A
 
@@ -1289,6 +1384,20 @@ le signalent.
 | Choix de ce que voient les adversaires documenté           | section « Ce que voient les autres » ; seuls set et pions transmis dans l'état de la salle                                                                  |
 | Pas d'argent réel, pas de tirage, pas d'avantage           | Jetons et Éclats gagnés uniquement ; prix affichés ; aucune route de conversion                                                                             |
 | Tests                                                      | 258 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 108 serveur (dont 55 sur PostgreSQL réel), 38 web                                                |
+
+## Critères de G8 (phase 3)
+
+| Critère                                                         | Vérification                                                                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 15–17 ans : paiement refusé côté serveur, message, journalisé   | test « 15–17 ans : refus côté serveur… » (PostgreSQL) ; vérifié dans le navigateur (403, message dans la fenêtre) ; étape 109  |
+| Pas de paiement sans case cochée journalisée ; formulaire joint | tests « e-mail non vérifié, ou case… », « consentement journalisé… », reçu avec formulaire ; étapes 110, 112                   |
+| Crédit seulement après confirmation ; webhook non signé rejeté  | test « crédit seulement après confirmation ; webhook non signé ou faux… » ; route HTTP : 400 sans signature ; étapes 111, 113  |
+| Rejeu du webhook et du retour : un seul crédit                  | test « rejouer le webhook et le retour de page… » (dont retour et webhook simultanés) ; vérifié dans le navigateur ; étape 113 |
+| Payant uniquement : Jetons refusés ; standard en Jetons         | test « objet payant uniquement… » ; étape 117                                                                                  |
+| Aucun avantage de jeu, aucune boîte à probabilité               | lots = Éclats seulement, contenu et prix affichés ; test « lots : Éclats seulement… »                                          |
+| Webhook sans cookie, signature sur le corps brut                | traité avant l'authentification (`index.ts`) ; test « route HTTP du webhook… » (corps ré-encodé = 400) ; tests de signature    |
+| Remboursement suivi ; litige branché et documenté               | tests remboursement (demande, total, partiel cumulatif, Éclats déjà dépensés) et litige (gel, gagné, perdu) ; étapes 115, 116  |
+| Tests                                                           | 281 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 131 serveur (dont 68 sur PostgreSQL réel), 38 web                   |
 
 ## Licence
 
