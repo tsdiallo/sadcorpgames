@@ -284,6 +284,28 @@ function setupScreen(
       aiLevel: aiLevelSelect.value === 'easy' ? 'easy' : 'normal',
     };
   };
+  // Partie locale sauvegardée : proposée seulement pour jouer sur cet appareil (pas en ligne).
+  const resumeBox = saved
+    ? h(
+        'div',
+        { class: 'resume', style: 'margin-bottom:16px' },
+        h(
+          'div',
+          {},
+          h('strong', {}, 'Partie en cours sur cet appareil'),
+          h(
+            'div',
+            { class: 'muted' },
+            `${saved.playerCount} joueurs — au tour de ${COLOR_NAMES_FR[saved.currentPlayer]}.`,
+          ),
+        ),
+        h(
+          'button',
+          { class: 'btn btn-primary', type: 'button', onclick: () => onStart(saved) },
+          'Reprendre',
+        ),
+      )
+    : null;
   const localBox = h('div', {});
   const onlineBox = h('div', {});
   const refresh = (): void => {
@@ -304,6 +326,7 @@ function setupScreen(
     );
     humansSelect.value = String(wanted);
     localBox.hidden = s.online;
+    if (resumeBox) resumeBox.hidden = s.online;
     onlineBox.hidden = !s.online;
     fullRankingNote.textContent = s.fullRanking
       ? 'La partie continue jusqu’à ce qu’il ne reste qu’un joueur.'
@@ -376,7 +399,7 @@ function setupScreen(
     h(
       'p',
       { class: 'muted', style: 'margin-top:0' },
-      'Partage le lien de la partie : chaque joueur humain la rejoint depuis son appareil. Les places restantes sont tenues par l’ordinateur du serveur.',
+      'Crée la salle, puis envoie le lien à tes amis : chacun l’ouvre sur son téléphone ou son ordinateur et prend une place. Les places sans joueur sont tenues par l’ordinateur.',
     ),
     h(
       'label',
@@ -434,27 +457,7 @@ function setupScreen(
         h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
         h('h1', {}, 'Ludo'),
       ),
-      saved
-        ? h(
-            'div',
-            { class: 'resume', style: 'margin-bottom:16px' },
-            h(
-              'div',
-              {},
-              h('strong', {}, 'Partie en cours'),
-              h(
-                'div',
-                { class: 'muted' },
-                `${saved.playerCount} joueurs — au tour de ${COLOR_NAMES_FR[saved.currentPlayer]}.`,
-              ),
-            ),
-            h(
-              'button',
-              { class: 'btn btn-primary', type: 'button', onclick: () => onStart(saved) },
-              'Reprendre',
-            ),
-          )
-        : null,
+      resumeBox,
       h(
         'div',
         { class: 'panel-box' },
@@ -516,9 +519,7 @@ function gameScreen(
   const humans = online
     ? [online.color]
     : initial.players.filter((p) => p.type === 'human').map((p) => p.color);
-  const banner = online
-    ? onlineBanner(online.session, (seat) => COLOR_NAMES_FR[seat as LudoColor])
-    : null;
+  const banner = online ? onlineBanner(online.session) : null;
 
   // --- Structure
   const stage = h('div', { class: 'stage' });

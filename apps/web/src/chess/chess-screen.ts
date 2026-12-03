@@ -312,7 +312,7 @@ function gameScreen(
   const title = heading.title;
   // L'adresse /chess/room/… donne « Échecs en ligne » : une partie arbitrée est « contre l'IA ».
   if (mode === 'arbitrated') document.title = 'Échecs contre l’IA — Salle de jeux 3D';
-  const banner = online ? onlineBanner(online.session, (seat) => COLOR_NAME[seat as Color]) : null;
+  const banner = online ? onlineBanner(online.session) : null;
   const subtitle = heading.subtitle
     ? h('p', { class: 'muted', style: 'margin:0' }, heading.subtitle)
     : null;

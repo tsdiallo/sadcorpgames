@@ -5,6 +5,9 @@ import { isSignedIn } from '../account/api';
 import { friendsApi } from '../account/friends-api';
 import { statusText } from './presence';
 import { INVITE_STATE_TEXT, invitesApi, type RoomInvite } from './invitations';
+import type { Color } from '@jeux/chess-core';
+import { COLOR_NAMES_FR, type LudoColor } from '@jeux/ludo-core';
+import { COLOR_NAME } from '../chess/notation';
 import type { OnlineSession } from './session';
 
 /**
@@ -287,16 +290,46 @@ export function lobbyScreen(
 }
 
 /**
- * Bandeau d'état réseau pour les parties en ligne : connexion perdue / rétablie, adversaire
- * déconnecté, avertissement d'inactivité, salle disparue.
+ * Comment nommer un joueur dans une phrase : son pseudo s'il a un compte, sinon sa couleur
+ * (« Les Noirs », au pluriel aux échecs ; « Rouge » au Ludo). `of` sert après « la place … ».
  */
-export function onlineBanner(
-  session: OnlineSession,
-  seatName: (seat: string) => string,
-): {
+export interface SeatSubject {
+  name: string;
+  of: string;
+  plural: boolean;
+}
+
+const CHESS_GROUP: Record<string, { name: string; of: string }> = {
+  w: { name: 'Les Blancs', of: 'des Blancs' },
+  b: { name: 'Les Noirs', of: 'des Noirs' },
+};
+
+export function seatSubject(session: OnlineSession, seat: string): SeatSubject {
+  const displayName = session.seats.find((s) => s.seat === seat)?.displayName ?? '';
+  const colorName =
+    session.game === 'chess'
+      ? COLOR_NAME[seat as Color]
+      : (COLOR_NAMES_FR[seat as LudoColor] ?? seat);
+  if (displayName && displayName !== colorName && displayName !== 'Ordinateur') {
+    return { name: displayName, of: `de ${displayName}`, plural: false };
+  }
+  const group = session.game === 'chess' ? CHESS_GROUP[seat] : undefined;
+  if (group) return { ...group, plural: true };
+  return { name: colorName, of: `de ${colorName}`, plural: false };
+}
+
+/** Accord du verbe : `agree(s, 'est', 'sont')`. */
+export const agree = (s: SeatSubject, one: string, many: string): string => (s.plural ? many : one);
+
+/**
+ * Bandeau d'état réseau pour les parties en ligne : connexion perdue / rétablie, adversaire
+ * déconnecté, avertissement d'inactivité, salle disparue. Ton : court, chaleureux, jamais technique.
+ */
+export function onlineBanner(session: OnlineSession): {
   element: HTMLElement;
   dispose: () => void;
 } {
+  const who = (seat: string): SeatSubject => seatSubject(session, seat);
   const element = h('div', { class: 'result net-banner', role: 'status', hidden: true });
   let opponentAway: string | null = null;
   const show = (text: string | null): void => {
@@ -305,9 +338,9 @@ export function onlineBanner(
   };
   const off = session.on((e) => {
     if (e.kind === 'status') {
-      if (e.status === 'reconnecting') show('Connexion perdue — reconnexion en cours…');
+      if (e.status === 'reconnecting') show('Connexion perdue, on se reconnecte…');
       else if (e.status === 'failed')
-        show('Impossible de joindre le serveur. Reviens à l’accueil et réessaie.');
+        show('Le serveur ne répond pas. Vérifie ta connexion, puis recharge la page.');
       else if (e.status === 'open') show(opponentAway);
     } else if (e.kind === 'moved') {
       show(
@@ -321,24 +354,28 @@ export function onlineBanner(
       const m = e.message;
       if (m.type === 'opponent_disconnected') {
         // G5 : un compte garde sa place 24 h (il reprendra la partie), un invité 3 minutes.
-        opponentAway =
+        const p = who(m.seat);
+        const kept =
           (m.graceSeconds ?? 180) >= 3600
-            ? `${seatName(m.seat)} s’est déconnecté. Sa place est gardée ${Math.round((m.graceSeconds ?? 0) / 3600)} h : il pourra reprendre la partie plus tard.`
-            : `${seatName(m.seat)} s’est déconnecté. Sa place est gardée 3 minutes.`;
+            ? `${Math.round((m.graceSeconds ?? 0) / 3600)} h`
+            : `${Math.round((m.graceSeconds ?? 180) / 60)} min`;
+        opponentAway = `${p.name} ${agree(p, 'a', 'ont')} perdu la connexion, on ${agree(p, 'l’', 'les ')}attend… ${agree(p, 'Sa', 'Leur')} place est gardée ${kept}.`;
         show(opponentAway);
       } else if (m.type === 'opponent_reconnected') {
         opponentAway = null;
         show(null);
-        toast(`${seatName(m.seat)} est de retour.`);
+        const p = who(m.seat);
+        toast(`${p.name} ${agree(p, 'est', 'sont')} de retour.`);
       } else if (m.type === 'seat_replaced_by_ai') {
         opponentAway = null;
         show(null);
-        toast(`${seatName(m.seat)} est remplacé par l’ordinateur.`);
+        toast(`L’ordinateur prend la place ${who(m.seat).of}.`);
       } else if (m.type === 'inactivity_warning') {
+        const p = who(m.seat);
         toast(
           m.seat === session.mySeat
             ? `À toi de jouer : sans action dans ${m.secondsLeft} s, tu perds ta place.`
-            : `${seatName(m.seat)} doit jouer dans ${m.secondsLeft} s.`,
+            : `${p.name} ${agree(p, 'doit', 'doivent')} jouer dans ${m.secondsLeft} s.`,
           5000,
         );
       } else if (m.type === 'invalid_action' || m.type === 'error') {
