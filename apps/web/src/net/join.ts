@@ -7,6 +7,17 @@ import { OnlineError, OnlineSession, describeOnlineError, type SeatChoice } from
  * déjà ouverte dans un autre onglet du navigateur (onglet dupliqué) : prendre une autre place
  * libre, ou jouer ici (l'autre onglet est alors déconnecté, avec un message).
  */
+/**
+ * Robots d'aperçu et d'indexation (messageries, moteurs de recherche) : certains exécutent le
+ * JavaScript de la page. Ils ne rejoignent jamais la salle (lot 3) : aucune place, aucun jeton.
+ */
+const PREVIEW_BOT =
+  /bot|crawler|spider|preview|facebookexternalhit|whatsapp|telegrambot|slackbot|discordbot|twitterbot|linkedinbot|skypeuripreview|embedly|bingpreview|googlebot|applebot|headless/i;
+
+export function isPreviewBot(userAgent: string): boolean {
+  return PREVIEW_BOT.test(userAgent);
+}
+
 export function joinRoomFlow(options: {
   root: HTMLElement;
   game: 'chess' | 'ludo';
@@ -30,6 +41,12 @@ export function joinRoomFlow(options: {
       show(() => joinErrorScreen(root, message));
     });
   };
+  if (typeof navigator !== 'undefined' && isPreviewBot(navigator.userAgent)) {
+    show(() =>
+      joinErrorScreen(root, 'Ouvre ce lien dans ton navigateur pour rejoindre la partie.'),
+    );
+    return;
+  }
   attempt('auto');
 }
 

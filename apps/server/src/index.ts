@@ -33,6 +33,7 @@ import { LudoRoom } from './ludo-room.js';
 import { createGameLimiter, createRoomLimiter } from './rate-limit.js';
 import { RoomRegistry } from './rooms.js';
 import { SECURITY_HEADERS, createStaticHandler } from './static.js';
+import { roomPreviewHtml } from './preview.js';
 
 /**
  * Serveur de jeu en LAN (étape E) : un seul processus Node sert
@@ -145,7 +146,18 @@ if (restored.restored || restored.closed) {
 const waitingRestored = await restoreWaitingRooms(accounts.pool, registry);
 if (waitingRestored) console.log(`[salles] ${waitingRestored} salle(s) d'attente reprise(s).`);
 const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
-const serveStatic = config.webDist ? createStaticHandler(config.webDist) : null;
+// Lot 3 : aperçu des liens d'invitation (Open Graph), sans jamais rejoindre la salle.
+const previewLookup = {
+  inviterName: (game: 'chess' | 'ludo', code: string) => {
+    const room = registry.get(code);
+    return room && room.game === game ? room.inviterName() : null;
+  },
+};
+const serveStatic = config.webDist
+  ? createStaticHandler(config.webDist, (html, pathname, req) =>
+      roomPreviewHtml(html, pathname, req, previewLookup),
+    )
+  : null;
 const startedAt = Date.now();
 
 const server = createServer((req, res) => {

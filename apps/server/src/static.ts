@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
@@ -18,6 +18,7 @@ const MIME: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
@@ -31,7 +32,13 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Referrer-Policy': 'no-referrer',
 };
 
-export function createStaticHandler(root: string) {
+/**
+ * `page` (lot 3) : HTML propre à certaines routes SPA (aperçu des liens d'invitation), construit
+ * à partir d'index.html ; null pour servir index.html tel quel.
+ */
+export type PageTransform = (html: string, pathname: string, req: IncomingMessage) => string | null;
+
+export function createStaticHandler(root: string, page?: PageTransform) {
   const base = resolve(root);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://local');
@@ -48,7 +55,20 @@ export function createStaticHandler(root: string) {
     if (file) return serve(res, file, req.method === 'HEAD');
     if (extname(pathname)) return send(res, 404, 'Introuvable');
     const index = await fileOrNull(join(base, 'index.html'));
-    return index ? serve(res, index, req.method === 'HEAD') : send(res, 404, 'Build absent');
+    if (!index) return send(res, 404, 'Build absent');
+    if (page) {
+      const html = page(await readFile(index, 'utf8'), pathname, req);
+      if (html !== null) {
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': MIME['.html'] ?? 'text/html',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(req.method === 'HEAD' ? undefined : html);
+        return;
+      }
+    }
+    return serve(res, index, req.method === 'HEAD');
   };
 }
 

@@ -351,6 +351,17 @@ export abstract class Room {
   }
 
   /** Créateur de la salle : le premier membre (s'il part avant le lancement, le suivant). */
+  /**
+   * Aperçu du lien (lot 3) : nom de qui invite (le créateur), déjà nettoyé à l'entrée. Un invité
+   * qui n'a pas choisi de nom (nom de sa place, « Blancs », « Rouge »…) : null, texte générique.
+   */
+  inviterName(): string | null {
+    const m = this.members[0];
+    if (!m) return null;
+    if (!m.userId && m.displayName === this.seatName(m.seat)) return null;
+    return m.displayName;
+  }
+
   isHost(member: Member): boolean {
     return this.members[0] === member;
   }
