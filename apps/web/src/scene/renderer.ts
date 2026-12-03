@@ -26,9 +26,10 @@ export function getRenderer(): WebGLRenderer {
   } catch {
     throw new RendererUnavailableError();
   }
-  // Densité de pixels : min(devicePixelRatio, 2). Sur mobile, elle est plafonnée à 1,5 si les
-  // FPS chutent sous 30 pendant une animation (voir reportAnimatedFrame), sans remonter ensuite.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Densité de pixels : plafonnée à 1,5 sur mobile dès le départ, à 2 sur bureau.
+  renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio, isMobileDevice() ? MOBILE_PIXEL_RATIO_CAP : 2),
+  );
   // Ombres portées (bonus) : sur bureau uniquement ; coupées sur mobile (section 4.5).
   renderer.shadowMap.enabled = !isMobileDevice();
   renderer.shadowMap.type = PCFShadowMap;
@@ -68,8 +69,9 @@ let lastFrameAt = 0;
 let degraded = false;
 
 /**
- * Appelé à chaque image dessinée pendant une animation. Si, sur mobile, la moyenne des
- * 30 dernières images descend sous 30 FPS, la densité est plafonnée à 1,5 pour la session.
+ * Appelé à chaque image dessinée pendant une animation : mesure des FPS (overlay ?debug=1). Filet
+ * de sécurité : si la densité dépasse encore 1,5 sur mobile et que la moyenne des 30 dernières
+ * images descend sous 30 FPS, elle est plafonnée à 1,5 pour la session.
  */
 export function reportAnimatedFrame(now: number): void {
   const dt = lastFrameAt ? now - lastFrameAt : 0;

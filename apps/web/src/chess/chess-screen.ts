@@ -274,10 +274,11 @@ function gameScreen(
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
   const historyList = h('ol', { class: 'history', 'aria-label': 'Coups joués' });
 
+  // Recentrer la caméra : utile seulement après un geste (deux doigts, molette, clic droit).
   const btnView = h(
     'button',
-    { class: 'btn', type: 'button', 'aria-pressed': 'false' },
-    'Bouger la vue',
+    { class: 'btn btn-icon stage-recenter', type: 'button', hidden: true },
+    'Recentrer la caméra',
   );
   const btnReplay = h('button', { class: 'btn', type: 'button' }, 'Revoir le dernier coup');
   const btnUndo = h('button', { class: 'btn', type: 'button' }, 'Annuler le coup');
@@ -376,7 +377,6 @@ function gameScreen(
   // --- État d'UI éphémère
   let selected: Square | null = null;
   let targets: { square: Square; capture: boolean }[] = [];
-  let freeView = false;
   let busy = false; // un dialogue est ouvert : on ignore les clics sur le plateau
   let disposed = false;
 
@@ -645,7 +645,7 @@ function gameScreen(
   // --- Entrées plateau
   // Glisser-déposer (bonus) : mêmes règles que le tap — pièce du camp au trait, coups légaux.
   view.canDrag = (square) => {
-    if (busy || freeView) return false;
+    if (busy) return false;
     const game = store.getState().game;
     if (!humanCanPlay(game)) return false;
     const outcome = handleSquareClick(game, null, square);
@@ -672,7 +672,7 @@ function gameScreen(
   };
 
   view.onSquareClick = (square) => {
-    if (busy || freeView) return;
+    if (busy) return;
     const game = store.getState().game;
     if (!humanCanPlay(game)) {
       if (selected) {
@@ -743,20 +743,12 @@ function gameScreen(
   };
 
   btnView.addEventListener('click', () => {
-    freeView = !freeView;
-    view.setFreeCamera(freeView);
-    btnView.setAttribute('aria-pressed', String(freeView));
-    btnView.textContent = freeView ? 'Recadrer' : 'Bouger la vue';
-    if (freeView) {
-      clearSelection();
-      renderHighlights();
-      announce(
-        'Vue libre : fais glisser pour tourner, pince pour zoomer. Appuie sur Recadrer pour rejouer.',
-      );
-    } else {
-      announce('Vue recadrée.');
-    }
+    view.recenter();
+    announce('Caméra recentrée.');
   });
+  view.onViewChange = (moved) => {
+    btnView.hidden = !moved;
+  };
 
   btnReplay.addEventListener('click', () => view.replayLastMove());
 

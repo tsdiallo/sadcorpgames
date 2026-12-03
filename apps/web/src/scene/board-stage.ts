@@ -10,17 +10,29 @@ import {
   type Intersection,
   type Object3D,
 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { onThemeChange, sceneBackground } from '../ui/theme';
 import { attachRenderer, getRenderer, reportAnimatedFrame } from './renderer';
 import { TweenRunner, easeInOutCubic, easeOutCubic } from './tween';
+import {
+  rotateBy,
+  twoFingerStep,
+  zoomBy,
+  type CameraBounds,
+  type CameraPose,
+  type Point,
+} from './camera-gestures';
 
 /**
  * Socle commun des vues 3D (échecs, Ludo) : scène, caméra cadrée sur le plateau, boucle de rendu
- * à la demande, vue libre (« Bouger la vue »), détection des taps, transitions d'entrée et de
- * sortie de phase, mesure des FPS. Les vues n'y ajoutent que leur contenu et leurs animations.
+ * à la demande, gestes de caméra, détection des taps, transitions d'entrée et de sortie de phase,
+ * mesure des FPS. Les vues n'y ajoutent que leur contenu et leurs animations.
  *
- * Caméra verrouillée par défaut : un tap sélectionne, il ne fait jamais tourner la vue.
+ * Entrées :
+ * - tactile : un doigt = tap (sélectionner, jouer), rien d'autre ; deux doigts = pincer pour
+ *   zoomer, glisser pour tourner ;
+ * - souris : clic ou glisser-déposer des pièces, molette pour zoomer, clic droit glissé pour
+ *   tourner.
+ * Un tap ne compte que si le pointeur a bougé de moins de 10 px. `recenter()` rend la vue de jeu.
  */
 
 export interface StageOptions {
@@ -50,6 +62,8 @@ export class BoardStage {
   onDragMove: (clientX: number, clientY: number) => void = () => {};
   onDragEnd: (clientX: number, clientY: number) => void = () => {};
   onDragCancel: () => void = () => {};
+  /** La vue a été déplacée par le joueur (true) ou recentrée (false). */
+  onViewChange: (moved: boolean) => void = () => {};
   /** Ombres portées actives (bureau) ; coupées sur mobile. */
   readonly shadows: boolean;
   reducedMotion: boolean;
@@ -59,7 +73,12 @@ export class BoardStage {
   private readonly detach: () => void;
   private readonly offTheme: () => void;
   private readonly options: StageOptions;
-  private controls: OrbitControls | null = null;
+  /** Vue déplacée par un geste : le recadrage automatique est suspendu jusqu'à recenter(). */
+  private userView = false;
+  /** Pointeurs actifs sur le canvas (tactile : un ou deux doigts). */
+  private readonly touches = new Map<number, Point>();
+  private gesture: [Point, Point] | null = null;
+  private rotating: Point | null = null;
   private radius = 20;
   private phi: number;
   private theta: number;
@@ -89,6 +108,8 @@ export class BoardStage {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerCancel);
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.canvas.addEventListener('contextmenu', this.onContextMenu);
     renderer.setAnimationLoop(() => this.frame());
   }
 
@@ -96,8 +117,9 @@ export class BoardStage {
     this.dirty = true;
   };
 
-  get freeCamera(): boolean {
-    return this.controls !== null;
+  /** La vue a été déplacée par le joueur (bouton « Recentrer » utile). */
+  get viewMoved(): boolean {
+    return this.userView;
   }
 
   /** Premier objet touché sous un point de l'écran. */
@@ -116,10 +138,10 @@ export class BoardStage {
     return this.raycaster.intersectObjects(objects, false);
   }
 
-  /** Tourne la caméra autour du plateau (orientation de jeu). Ignoré en vue libre, mémorisé. */
+  /** Tourne la caméra autour du plateau (orientation de jeu). Mémorisé si la vue a été déplacée. */
   setTheta(theta: number, durationMs: number): Promise<void> {
     this.homeTheta = theta;
-    if (this.controls) return Promise.resolve();
+    if (this.userView) return Promise.resolve();
     const from = this.theta;
     let to = theta;
     while (to - from > Math.PI) to -= Math.PI * 2;
@@ -130,28 +152,13 @@ export class BoardStage {
     });
   }
 
-  /**
-   * Vue libre (« Bouger la vue ») : orbite bornée (jamais sous le plateau, zoom limité), un doigt
-   * pour tourner, deux pour zoomer. `false` recadre la vue par défaut et rend le tap au jeu.
-   */
-  setFreeCamera(enabled: boolean): void {
-    if (enabled === (this.controls !== null)) return;
-    if (enabled) {
-      const c = new OrbitControls(this.camera, this.canvas);
-      c.target.copy(this.options.target);
-      c.enablePan = false;
-      c.minDistance = this.radius * 0.5;
-      c.maxDistance = this.radius * 1.5;
-      c.minPolarAngle = 0.05;
-      c.maxPolarAngle = 1.2;
-      c.addEventListener('change', this.markDirty);
-      this.controls = c;
-      return;
-    }
-    if (!this.dropControls()) return;
-    const s = new Spherical().setFromVector3(this.camera.position.clone().sub(this.options.target));
+  /** Ramène la caméra à la vue de jeu (bouton « Recentrer la caméra »). */
+  recenter(): void {
+    if (!this.userView) return;
+    this.userView = false;
+    this.onViewChange(false);
     void this.flyTo(
-      { radius: s.radius, phi: s.phi, theta: s.theta },
+      { radius: this.radius, phi: this.phi, theta: this.theta },
       { radius: this.fitRadius(), phi: this.options.phi, theta: this.homeTheta },
       this.reducedMotion ? 0 : 450,
       easeInOutCubic,
@@ -177,7 +184,7 @@ export class BoardStage {
   outro(): Promise<void> {
     // Une entrée encore en cours est terminée d'un coup : la sortie part de la vue de jeu.
     this.tweens.finishAll();
-    this.dropControls(); // pas de recadrage : la sortie part de la vue courante
+    this.endGestures(); // pas de recadrage : la sortie part de la vue courante
     if (this.reducedMotion) return this.fade(1, 0, 150);
     const s = new Spherical().setFromVector3(this.camera.position.clone().sub(this.options.target));
     const start = { radius: s.radius, phi: s.phi, theta: s.theta };
@@ -202,8 +209,9 @@ export class BoardStage {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
-    this.controls?.dispose();
-    this.controls = null;
+    this.canvas.removeEventListener('wheel', this.onWheel);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
+    this.endGestures();
     this.offTheme();
     this.detach();
     this.scene.clear();
@@ -211,14 +219,26 @@ export class BoardStage {
 
   // -------------------------------------------------------------------------
 
-  /** Retire les contrôles de vue libre. Retourne false s'il n'y en avait pas. */
-  private dropControls(): boolean {
-    const c = this.controls;
-    if (!c) return false;
-    c.removeEventListener('change', this.markDirty);
-    c.dispose();
-    this.controls = null;
-    return true;
+  private endGestures(): void {
+    this.touches.clear();
+    this.gesture = null;
+    this.rotating = null;
+  }
+
+  private bounds(): CameraBounds {
+    const fit = this.fitRadius();
+    return { minRadius: fit * 0.5, maxRadius: fit * 1.5, minPhi: 0.05, maxPhi: 1.2 };
+  }
+
+  /** Applique un geste de caméra (ignoré pendant une transition). */
+  private moveView(next: (pose: CameraPose, b: CameraBounds) => CameraPose): void {
+    if (this.tweens.active) return;
+    const pose = next({ radius: this.radius, phi: this.phi, theta: this.theta }, this.bounds());
+    if (!this.userView) {
+      this.userView = true;
+      this.onViewChange(true);
+    }
+    this.setPose(pose);
   }
 
   private fade(from: number, to: number, ms: number): Promise<void> {
@@ -272,8 +292,11 @@ export class BoardStage {
   private resize(width: number, height: number): void {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    if (!this.controls && !this.tweens.active) {
-      this.radius = this.fitRadius();
+    if (!this.tweens.active) {
+      const b = this.bounds();
+      this.radius = this.userView
+        ? Math.min(b.maxRadius, Math.max(b.minRadius, this.radius))
+        : this.fitRadius();
       this.placeCamera();
     }
     this.dirty = true;
@@ -295,17 +318,68 @@ export class BoardStage {
   }
 
   // -------------------------------------------------------------------------
-  // Entrées : tap (sélection) ou glisser-déposer. Un glissement ne commence qu'au-delà du seuil
-  // CLICK_SLOP_PX (tolérance tactile) et seulement si la vue accepte de le prendre en charge.
+  // Entrées. Souris : tap ou glisser-déposer (si la vue le prend en charge) ; un glissement ne
+  // commence qu'au-delà du seuil CLICK_SLOP_PX. Tactile : un doigt ne fait que des taps, deux
+  // doigts déplacent la caméra (et annulent le tap en cours).
+
+  private readonly onContextMenu = (ev: Event): void => ev.preventDefault();
+
+  private readonly onWheel = (ev: WheelEvent): void => {
+    ev.preventDefault();
+    this.moveView((p, b) => zoomBy(p, Math.exp(ev.deltaY * 0.0015), b));
+  };
 
   private readonly onPointerDown = (ev: PointerEvent): void => {
-    if (ev.isPrimary) this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-    this.dragging = false;
+    if (ev.pointerType === 'mouse') {
+      if (ev.button === 2) {
+        this.rotating = { x: ev.clientX, y: ev.clientY };
+        this.capture(ev.pointerId);
+        return;
+      }
+      if (ev.button !== 0) return;
+      this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+      this.dragging = false;
+      return;
+    }
+    this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    this.capture(ev.pointerId);
+    if (this.touches.size === 1) {
+      this.pointerStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+      this.dragging = false;
+    } else {
+      // Deuxième doigt : geste de caméra, plus de tap.
+      this.pointerStart = null;
+      this.gesture = this.touchPair();
+    }
   };
 
   private readonly onPointerMove = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'mouse' && this.rotating) {
+      const from = this.rotating;
+      this.rotating = { x: ev.clientX, y: ev.clientY };
+      this.moveView((p, b) => rotateBy(p, ev.clientX - from.x, ev.clientY - from.y, b));
+      return;
+    }
+    if (ev.pointerType !== 'mouse') {
+      if (!this.touches.has(ev.pointerId)) return;
+      this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (this.gesture) {
+        const now = this.touchPair();
+        if (!now) return;
+        const before = this.gesture;
+        this.gesture = now;
+        this.moveView((p, b) => twoFingerStep(p, before, now, b));
+        return;
+      }
+      // Un seul doigt : au-delà du seuil, ce n'est plus un tap (et rien d'autre).
+      const start = this.pointerStart;
+      if (start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) {
+        this.pointerStart = null;
+      }
+      return;
+    }
     const start = this.pointerStart;
-    if (!start || start.id !== ev.pointerId || this.controls) return;
+    if (!start || start.id !== ev.pointerId) return;
     if (!this.dragging) {
       if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) <= CLICK_SLOP_PX) return;
       if (!this.onDragStart(start.x, start.y)) {
@@ -313,25 +387,36 @@ export class BoardStage {
         return;
       }
       this.dragging = true;
-      try {
-        this.canvas.setPointerCapture(ev.pointerId);
-      } catch {
-        // capture indisponible : le glisser fonctionne tant que le pointeur reste sur le canvas
-      }
+      this.capture(ev.pointerId);
     }
     this.onDragMove(ev.clientX, ev.clientY);
   };
 
-  private readonly onPointerCancel = (): void => {
+  private readonly onPointerCancel = (ev: PointerEvent): void => {
     if (this.dragging) this.onDragCancel();
     this.dragging = false;
     this.pointerStart = null;
+    this.rotating = null;
+    this.touches.delete(ev.pointerId);
+    if (this.touches.size < 2) this.gesture = null;
   };
 
   private readonly onPointerUp = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'mouse' && ev.button === 2) {
+      this.rotating = null;
+      return;
+    }
     const start = this.pointerStart;
     this.pointerStart = null;
-    if (!start || start.id !== ev.pointerId || this.controls) return;
+    if (ev.pointerType !== 'mouse') {
+      this.touches.delete(ev.pointerId);
+      if (this.gesture) {
+        // Fin du geste : le doigt restant ne produit pas de tap.
+        if (this.touches.size < 2) this.gesture = null;
+        return;
+      }
+    }
+    if (!start || start.id !== ev.pointerId) return;
     if (this.dragging) {
       this.dragging = false;
       this.onDragEnd(ev.clientX, ev.clientY);
@@ -340,6 +425,19 @@ export class BoardStage {
     if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > CLICK_SLOP_PX) return;
     this.onTap(ev.clientX, ev.clientY);
   };
+
+  private touchPair(): [Point, Point] | null {
+    const [a, b] = [...this.touches.values()];
+    return a && b ? [{ ...a }, { ...b }] : null;
+  }
+
+  private capture(pointerId: number): void {
+    try {
+      this.canvas.setPointerCapture(pointerId);
+    } catch {
+      // capture indisponible : le geste fonctionne tant que le pointeur reste sur le canvas
+    }
+  }
 
   /** Point du plan horizontal y = 0 sous un point de l'écran (null si hors du plan). */
   pointOnBoard(clientX: number, clientY: number): Vector3 | null {

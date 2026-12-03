@@ -356,9 +356,13 @@ export class LudoView {
     this.stage.reducedMotion = reduced;
   }
 
-  /** Vue libre (« Bouger la vue ») : orbite bornée ; false recadre et rend le tap au jeu. */
-  setFreeCamera(enabled: boolean): void {
-    this.stage.setFreeCamera(enabled);
+  /** Ramène la caméra à la vue de jeu ; `onViewChange` signale une vue déplacée ou recentrée. */
+  recenter(): void {
+    this.stage.recenter();
+  }
+
+  set onViewChange(fn: (moved: boolean) => void) {
+    this.stage.onViewChange = fn;
   }
 
   /** Banc d'essai (`?fxbench=legendary`) : effets en boucle sur les pions, voir ChessView. */

@@ -304,12 +304,13 @@ export class ChessView {
     this.redrawBoard();
   }
 
-  /**
-   * Vue libre (« Bouger la vue ») : active une orbite bornée. Tant qu'elle est active,
-   * un tap ne sélectionne rien. `false` recadre la vue par défaut et rend le tap à la sélection.
-   */
-  setFreeCamera(enabled: boolean): void {
-    this.stage.setFreeCamera(enabled);
+  /** Ramène la caméra à la vue de jeu ; `onViewChange` signale une vue déplacée ou recentrée. */
+  recenter(): void {
+    this.stage.recenter();
+  }
+
+  set onViewChange(fn: (moved: boolean) => void) {
+    this.stage.onViewChange = fn;
   }
 
   setReducedMotion(reduced: boolean): void {

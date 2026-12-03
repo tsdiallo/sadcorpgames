@@ -530,10 +530,11 @@ function gameScreen(
   const moveList = h('div', { class: 'move-list', role: 'group', 'aria-label': 'Pions jouables' });
   const scores = h('ul', { class: 'scores', 'aria-label': 'Pions arrivés' });
   const history = h('ol', { class: 'event-log', 'aria-label': 'Derniers événements' });
+  // Recentrer la caméra : utile seulement après un geste (deux doigts, molette, clic droit).
   const btnView = h(
     'button',
-    { class: 'btn', type: 'button', 'aria-pressed': 'false' },
-    'Bouger la vue',
+    { class: 'btn btn-icon stage-recenter', type: 'button', hidden: true },
+    'Recentrer la caméra',
   );
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
   const btnHome = h('button', { class: 'btn', type: 'button' }, 'Accueil');
@@ -605,7 +606,6 @@ function gameScreen(
 
   // --- État d'UI
   let disposed = false;
-  let freeView = false;
   let busy = false; // dialogue ouvert
   let aiTimer: number | undefined;
   /** Hotseat à plusieurs humains : couleur qui doit confirmer avoir pris l'appareil. */
@@ -846,15 +846,12 @@ function gameScreen(
 
   btnRoll.addEventListener('click', roll);
   btnView.addEventListener('click', () => {
-    freeView = !freeView;
-    view.setFreeCamera(freeView);
-    btnView.setAttribute('aria-pressed', String(freeView));
-    btnView.textContent = freeView ? 'Recadrer' : 'Bouger la vue';
-    announce(
-      freeView ? 'Vue libre : fais glisser pour tourner, pince pour zoomer.' : 'Vue recadrée.',
-    );
-    render();
+    view.recenter();
+    announce('Caméra recentrée.');
   });
+  view.onViewChange = (moved) => {
+    btnView.hidden = !moved;
+  };
   btnNew.addEventListener('click', () => {
     void (async () => {
       busy = true;
