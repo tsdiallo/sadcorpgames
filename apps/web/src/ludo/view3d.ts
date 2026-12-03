@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   BoxGeometry,
   CanvasTexture,
   CircleGeometry,
@@ -41,6 +42,7 @@ import {
   drawTokenLabel,
 } from './board-texture';
 import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
+import { NORMAL_TIMINGS, type LudoTimings } from './timing';
 
 /**
  * Vue 3D du Ludo. Elle n'applique aucune règle : elle consomme la file `events` d'un état déjà
@@ -83,11 +85,14 @@ interface TokenMesh {
 const BOARD_EXTENT = GRID + 1.2;
 const DEFAULT_PHI = 0.62;
 const DIE_SIZE = 0.8;
-/** Durée d'un lancer (vol, trois rebonds, arrêt). Animation fonctionnelle : elle révèle le résultat. */
-const DIE_ROLL_MS = 1050;
-/** Durée d'un pas d'une case (section 3.2.3 : 150 à 250 ms par case). */
-const STEP_MS = 190;
 const STEP_LIFT = 0.35;
+/** Du centre d'une écurie (à 4,5 du centre) jusqu'au-delà du cadre du plateau (bord à 8,1). */
+const DIE_ANCHOR_OFFSET = 4.6;
+/** Halo de l'écurie active : cadre carré net, et un cadre plus large et plus pâle (lueur). */
+const HALO_FRAMES: readonly { inner: number; outer: number; opacity: number }[] = [
+  { inner: 2.62, outer: 2.92, opacity: 0.95 },
+  { inner: 2.3, outer: 2.62, opacity: 0.35 },
+];
 
 /** Faces du dé dans l'ordre des matériaux de BoxGeometry : +x, -x, +y, -y, +z, -z. */
 const DIE_FACES: readonly { value: number; normal: Vector3 }[] = [
@@ -117,6 +122,10 @@ export class LudoView {
   private active: LudoColor | null | undefined = undefined;
   private readonly markerGeo: BufferGeometry;
   private readonly markerMat: MeshBasicMaterial;
+  private readonly halo = new Group();
+  private readonly haloMats: MeshBasicMaterial[] = [];
+  /** Durées des animations (normales, ou réduites par « Animations rapides »). */
+  private t: Readonly<LudoTimings> = NORMAL_TIMINGS;
   private readonly fadeMaterials = new Set<Material>();
 
   private queue: Promise<void> = Promise.resolve();
@@ -228,6 +237,32 @@ export class LudoView {
     this.owned.push(this.markerGeo, this.markerMat);
     this.stage.scene.add(this.markers);
 
+    // Halo de l'écurie du joueur actif : un anneau lumineux carré, dans sa couleur.
+    for (const f of HALO_FRAMES) {
+      // Un anneau à 4 segments tourné de 45° est un cadre carré ; rayon = demi-côté × √2.
+      const geo = new RingGeometry(
+        f.inner * Math.SQRT2,
+        f.outer * Math.SQRT2,
+        4,
+        1,
+        Math.PI / 4,
+      ).rotateX(-Math.PI / 2);
+      const mat = new MeshBasicMaterial({
+        transparent: true,
+        opacity: f.opacity,
+        blending: AdditiveBlending,
+        depthWrite: false,
+      });
+      const frame = new Mesh(geo, mat);
+      frame.renderOrder = 1;
+      this.halo.add(frame);
+      this.haloMats.push(mat);
+      this.owned.push(geo, mat);
+    }
+    this.halo.position.y = 0.014;
+    this.halo.visible = false;
+    this.stage.scene.add(this.halo);
+
     // Dé au centre du plateau.
     const dieGeo = new BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
     const dieMats = DIE_FACES.map((f) => {
@@ -329,6 +364,13 @@ export class LudoView {
     this.active = color;
     drawLudoBoard(this.boardCanvas, this.present, color, this.paper);
     this.boardTexture.needsUpdate = true;
+    this.halo.visible = color !== null && this.present.includes(color);
+    if (color) {
+      const center = yardCenter(color);
+      this.halo.position.x = center.x;
+      this.halo.position.z = center.z;
+      for (const m of this.haloMats) m.color.set(LUDO_COLORS_ACTIVE[color]);
+    }
     for (const [c, mat] of this.tokenMaterials) {
       const on = c === color;
       mat.color.set(on ? LUDO_COLORS_ACTIVE[c] : LUDO_COLORS[c]);
@@ -355,6 +397,27 @@ export class LudoView {
 
   setReducedMotion(reduced: boolean): void {
     this.stage.reducedMotion = reduced;
+  }
+
+  /** Rythme des animations (option « Animations rapides ») : vaut pour les prochains événements. */
+  setTimings(timings: Readonly<LudoTimings>): void {
+    this.t = timings;
+  }
+
+  /**
+   * Point juste au-delà du bord du plateau, en face de l'écurie d'une couleur, en pixels sur le
+   * plateau : là où flotte le bouton du dé, sans cacher les pions. `outward` choisit le bord :
+   * haut ou bas (`z`, portrait), gauche ou droite (`x`, paysage).
+   */
+  yardScreenPoint(color: LudoColor, outward: 'x' | 'z'): { x: number; y: number } | null {
+    const c = yardCenter(color);
+    const x = outward === 'x' ? c.x + Math.sign(c.x) * DIE_ANCHOR_OFFSET : c.x;
+    const z = outward === 'z' ? c.z + Math.sign(c.z) * DIE_ANCHOR_OFFSET : c.z;
+    return this.stage.project(x, 0, z);
+  }
+
+  set onCameraChange(fn: () => void) {
+    this.stage.onCameraChange = fn;
   }
 
   /** Ramène la caméra à la vue de jeu ; `onViewChange` signale une vue déplacée ou recentrée. */
@@ -407,7 +470,7 @@ export class LudoView {
       case 'enter': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
-        await this.hop(t, this.targetOf(state, event.color, event.token), 320, 0.8);
+        await this.hop(t, this.targetOf(state, event.color, event.token), this.t.enterMs, 0.8);
         play('place');
         return;
       }
@@ -416,7 +479,7 @@ export class LudoView {
         if (!t) return;
         if (this.mine(event.color)) {
           // Traînée (cosmétique) derrière MES pions.
-          const ms = event.path.length * STEP_MS;
+          const ms = event.path.length * this.t.stepMs;
           this.fx.trail(() => t.group.position.clone(), this.look.trail ?? null, ms);
         }
         await this.walk(t, event.color, event.token, event.path, state);
@@ -488,7 +551,7 @@ export class LudoView {
     if (!this.stage.reducedMotion) play('dice');
 
     await this.stage.tweens.run(
-      this.stage.reducedMotion ? 0 : DIE_ROLL_MS,
+      this.stage.reducedMotion ? 0 : this.t.dieRollMs,
       (t) => {
         // Rotation de plus en plus lente, nulle à l'arrêt (le dé montre alors `value`).
         const remaining = (1 - t) ** 3;
@@ -561,7 +624,7 @@ export class LudoView {
       const pos = path[i] as TokenPosition;
       const last = i === path.length - 1;
       const step = last ? final : { ...toWorld(gridPointOf(color, token, pos)), scale: 1 };
-      await this.hop(t, step, STEP_MS, STEP_LIFT);
+      await this.hop(t, step, this.t.stepMs, STEP_LIFT);
       play('step');
     }
   }
@@ -576,7 +639,7 @@ export class LudoView {
     t.group.position.set(at.x, 0, at.z);
     t.group.scale.setScalar(0.05);
     await this.stage.tweens.run(
-      this.stage.reducedMotion ? 0 : 260,
+      this.stage.reducedMotion ? 0 : this.t.appearMs,
       (k) => t.group.scale.setScalar(0.05 + (at.scale - 0.05) * k),
       easeOutCubic,
     );
@@ -590,7 +653,7 @@ export class LudoView {
     this.fadeMaterials.add(fading);
     t.body.material = fading;
     const y0 = t.group.position.y;
-    await this.stage.tweens.run(this.stage.reducedMotion ? 0 : 320, (k) => {
+    await this.stage.tweens.run(this.stage.reducedMotion ? 0 : this.t.vanishMs, (k) => {
       fading.opacity = 1 - k;
       t.group.position.y = y0 + k * 0.6;
     });
@@ -705,6 +768,12 @@ function bounceHeight(t: number): number {
     }
   }
   return 0;
+}
+
+/** Centre (monde) du quartier 6 × 6 d'une écurie. */
+function yardCenter(color: LudoColor): { x: number; z: number } {
+  const [ox, oy] = YARD_ORIGIN[color];
+  return toWorld({ x: ox + 3, y: oy + 3 });
 }
 
 const rotation = new Matrix4();
