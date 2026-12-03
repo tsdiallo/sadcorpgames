@@ -36,7 +36,7 @@ describe('messages client', () => {
     expect(ludo.ok && ludo.message).toEqual({
       type: 'create_room',
       game: 'ludo',
-      options: { playerCount: 4, humans: 2, aiLevel: 'normal', fullRanking: false },
+      options: { playerCount: 4, humans: 2, aiLevel: 'normal', fullRanking: false, aiTakeover: 60 },
     });
   });
 
