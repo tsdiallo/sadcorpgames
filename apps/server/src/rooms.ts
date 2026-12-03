@@ -531,7 +531,17 @@ export abstract class Room {
   }
 
   private graceFor(member: Member): number {
-    return member.userId ? TIMINGS.accountResume : TIMINGS.seatGrace;
+    return member.userId || this.longGame() ? TIMINGS.accountResume : TIMINGS.seatGrace;
+  }
+
+  /** Partie longue (échecs par correspondance) : places et salle gardées comme pour un compte. */
+  protected longGame(): boolean {
+    return false;
+  }
+
+  /** La salle attend ses joueurs jusqu'à 24 h (partie en cours avec un compte, ou longue). */
+  keepsAlive(): boolean {
+    return this.isActive() && (this.userIds().length > 0 || this.longGame());
   }
 
   private startGrace(member: Member, broadcast = true): void {
@@ -973,7 +983,7 @@ export class RoomRegistry {
       // Inactive (aucun message, aucun coup) depuis 15 min — ce qui couvre une salle restée vide —,
       // ou plus aucun membre du tout (tous partis avant le début).
       // Une partie en cours avec au moins un compte attend jusqu'à 24 h (reprise par compte).
-      const resumable = room.isActive() && room.userIds().length > 0;
+      const resumable = room.keepsAlive();
       const limit = resumable ? TIMINGS.accountResume : TIMINGS.roomExpiry;
       const idle = now - room.lastActivity >= limit;
       if (idle || room.members.length === 0) {

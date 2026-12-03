@@ -3,6 +3,7 @@ import {
   applyMove,
   createGame,
   declineDraw,
+  flagFall,
   offerDraw,
   resign,
   restoreGame,
@@ -11,7 +12,8 @@ import {
   type Color,
   type Square,
 } from '@jeux/chess-core';
-import { TIMINGS, chessRoomOptionsSchema, type Seat } from '@jeux/protocol';
+import { TIMINGS, chessRoomOptionsSchema, type ChessClockMode, type Seat } from '@jeux/protocol';
+import { ChessClock, type ClockSnapshot } from './clock.js';
 import type { RoomSnapshot } from './games/record.js';
 import { Room, type GameMessage, type Member } from './rooms.js';
 
@@ -38,6 +40,10 @@ export class ChessRoom extends Room {
   private readonly lastOfferPly: Partial<Record<Color, number>> = {};
   /** Victoire réclamée contre un adversaire absent (fin de partie expliquée autrement). */
   private claimedBy: Color | null = null;
+  /** Lot 3 : pendule choisie à la création (aucune contre l'ordinateur). */
+  private readonly clockMode: ChessClockMode;
+  private clock: ChessClock | null = null;
+  private flagTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'chess');
@@ -47,6 +53,7 @@ export class ChessRoom extends Room {
     this.seats = [host, host === 'w' ? 'b' : 'w'];
     this.ai = options.ai ? { color: this.seats[1], level: options.ai.level } : null;
     this.mode = options.startMode;
+    this.clockMode = options.ai ? 'none' : options.clock;
   }
 
   protected humanSeats(): Seat[] {
@@ -67,6 +74,16 @@ export class ChessRoom extends Room {
     if (free) this.ai = { color: free, level: LAUNCH_AI_LEVEL };
   }
 
+  /** Avec pendule, pas de délai d'inactivité : le temps du joueur au trait s'écoule. */
+  private get timed(): boolean {
+    return this.clockMode !== 'none' && this.ai === null;
+  }
+
+  /** Correspondance : la partie peut durer des jours (place et salle gardées 24 h par coup). */
+  protected override longGame(): boolean {
+    return this.clockMode === 'corr-24h' && this.ai === null;
+  }
+
   protected override aiSeats(): Seat[] {
     return this.ai ? [this.ai.color] : [];
   }
@@ -83,7 +100,9 @@ export class ChessRoom extends Room {
 
   /** Sans pendule : l'adversaire peut réclamer la victoire après 60 s d'absence. */
   protected override awayInfo(): { claimAfterSeconds?: number } {
-    return this.ai ? {} : { claimAfterSeconds: Math.round(TIMINGS.claimVictoryAfter / 1000) };
+    return this.ai || this.timed
+      ? {}
+      : { claimAfterSeconds: Math.round(TIMINGS.claimVictoryAfter / 1000) };
   }
 
   protected seatName(seat: Seat): string {
@@ -101,6 +120,53 @@ export class ChessRoom extends Room {
         { color: 'b', type: 'remote', displayName: name('b') },
       ],
     });
+    if (this.timed && this.clockMode !== 'none') {
+      this.clock = new ChessClock(this.clockMode);
+      this.clock.start('w', Date.now());
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Pendule
+
+  /** La pendule accompagne chaque état diffusé. */
+  protected override broadcastState(): void {
+    super.broadcastState();
+    const msg = this.clockMessage();
+    if (msg) this.broadcast(msg);
+  }
+
+  protected override sendState(member: Member): void {
+    super.sendState(member);
+    const msg = this.clockMessage();
+    if (msg) member.conn?.send(msg);
+  }
+
+  private clockMessage() {
+    if (!this.clock) return null;
+    return { type: 'clock' as const, mode: this.clock.mode, ...this.clock.view(Date.now()) };
+  }
+
+  /** Avec pendule : le drapeau tombe à l'heure dite, sinon le délai d'inactivité habituel. */
+  protected override armTurnTimer(): void {
+    if (!this.timed) return super.armTurnTimer();
+    if (this.flagTimer) clearTimeout(this.flagTimer);
+    this.flagTimer = null;
+    const ms = this.clock?.msToFlag(Date.now());
+    if (ms === null || ms === undefined || this.isOver()) return;
+    this.flagTimer = setTimeout(() => {
+      this.flagTimer = null;
+      this.checkFlag();
+    }, ms + 5);
+  }
+
+  /** Drapeau tombé pour le camp au trait : il perd au temps (ou nulle sans matériel adverse). */
+  private checkFlag(): boolean {
+    const g = this.match;
+    const flagged = this.clock?.flagged(Date.now());
+    if (!g || g.status !== 'playing' || !flagged) return false;
+    this.update(flagFall(g, flagged));
+    return true;
   }
 
   protected gameState(): unknown {
@@ -120,7 +186,12 @@ export class ChessRoom extends Room {
     // Couleur de l'humain en premier : à la relecture, l'ordinateur reprend l'autre couleur.
     return ai
       ? { hostColor: ai.color === 'w' ? 'b' : 'w', ai: { level: ai.level }, startMode: this.mode }
-      : { hostColor: this.seats[0], startMode: this.mode };
+      : {
+          hostColor: this.seats[0],
+          startMode: this.mode,
+          clock: this.clockMode,
+          ...(this.clock ? { clockState: this.clock.snapshot(Date.now()) } : {}),
+        };
   }
 
   protected restoreState(snapshot: RoomSnapshot): boolean {
@@ -129,6 +200,12 @@ export class ChessRoom extends Room {
     if (!game || game.status !== 'playing') return false;
     // Une proposition de nulle ne survit pas à un redémarrage (son délai de 30 s est perdu).
     this.match = declineDraw(game);
+    // Pendule : reprise là où elle en était ; la durée du redémarrage n'est comptée à personne.
+    const saved = (snapshot.options as { clockState?: ClockSnapshot } | null)?.clockState;
+    if (this.timed && saved) {
+      this.clock = ChessClock.restore(saved);
+      if (this.clock && game.status === 'playing') this.clock.start(game.turn, Date.now());
+    }
     return true;
   }
 
@@ -175,6 +252,8 @@ export class ChessRoom extends Room {
       case 'chess_move': {
         if (game.turn !== color)
           return this.reject(member, 'not-your-turn', 'Ce n’est pas ton tour.');
+        // Coup arrivé après la chute du drapeau : c'est le temps qui décide.
+        if (this.checkFlag()) return;
         // Cases déjà validées par le schéma du protocole (a1–h8).
         const from = message.from as Square;
         const to = message.to as Square;
@@ -192,6 +271,7 @@ export class ChessRoom extends Room {
           // L'adversaire joue au lieu de répondre : c'est un refus.
           this.settleDraw(pending, 'declined');
         }
+        this.clock?.moved(color, Date.now());
         this.update(next);
         return;
       }
@@ -202,6 +282,13 @@ export class ChessRoom extends Room {
         const other: Color = color === 'w' ? 'b' : 'w';
         const absent = this.members.find((m) => m.seat === other);
         const away = absent && absent.conn === null ? absent.awaySince : null;
+        if (this.timed) {
+          return this.reject(
+            member,
+            'not-allowed',
+            'La pendule tourne : s’il ne revient pas, son temps finira par tomber.',
+          );
+        }
         if (this.ai || away === null || away === undefined) {
           return this.reject(member, 'not-allowed', 'Ton adversaire est là : la partie continue.');
         }
@@ -292,11 +379,14 @@ export class ChessRoom extends Room {
   override dispose(): void {
     if (this.drawTimer) clearTimeout(this.drawTimer);
     this.drawTimer = null;
+    if (this.flagTimer) clearTimeout(this.flagTimer);
+    this.flagTimer = null;
     super.dispose();
   }
 
   private update(next: ChessGameState): void {
     this.match = next;
+    if (next.status !== 'playing') this.clock?.stop(Date.now());
     if (next.status !== 'playing' && this.drawTimer) {
       clearTimeout(this.drawTimer);
       this.drawTimer = null;
@@ -313,11 +403,16 @@ export class ChessRoom extends Room {
       checkmate: `Échec et mat : les ${name(g.winner)} gagnent.`,
       resigned: this.claimedBy
         ? `Victoire des ${name(g.winner)} : l’adversaire n’est pas revenu à temps.`
-        : `Abandon : les ${name(g.winner)} gagnent.`,
+        : g.endReason === 'timeout'
+          ? `Temps écoulé : les ${name(g.winner)} gagnent.`
+          : `Abandon : les ${name(g.winner)} gagnent.`,
       stalemate: 'Pat : partie nulle.',
       'draw-fifty': 'Partie nulle (règle des 50 coups).',
       'draw-threefold': 'Partie nulle (triple répétition).',
-      'draw-material': 'Partie nulle (matériel insuffisant).',
+      'draw-material':
+        g.endReason === 'timeout'
+          ? 'Temps écoulé, mais l’adversaire ne peut plus mater : partie nulle.'
+          : 'Partie nulle (matériel insuffisant).',
       'draw-agreement': 'Partie nulle d’un commun accord.',
       aborted: 'Partie interrompue : un joueur ne s’est pas reconnecté à temps.',
     };

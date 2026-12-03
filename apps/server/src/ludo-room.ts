@@ -56,6 +56,10 @@ export class LudoRoom extends Room {
   private readonly autoplay = new Set<LudoColor>();
   private takeoverTimer: ReturnType<typeof setTimeout> | null = null;
   private takeoverWarnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Lot 3 : minuteur de chaque décision (ms), ou null. À zéro, le serveur joue ce coup-là. */
+  private readonly decisionMs: number | null;
+  private decision: { key: string; seat: LudoColor; deadline: number } | null = null;
+  private decisionTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'ludo');
@@ -68,6 +72,7 @@ export class LudoRoom extends Room {
     this.takeoverAfter = options.aiTakeover === 'never' ? null : options.aiTakeover * 1000;
     this.mode = options.startMode;
     this.humans = options.humans;
+    this.decisionMs = options.turnTimer === 'none' ? null : options.turnTimer * 1000;
   }
 
   protected humanSeats(): Seat[] {
@@ -310,6 +315,7 @@ export class LudoRoom extends Room {
    * l'ordinateur joue pour lui. Relancé à chaque action.
    */
   protected override armTurnTimer(): void {
+    this.armDecision();
     if (this.takeoverTimer) clearTimeout(this.takeoverTimer);
     if (this.takeoverWarnTimer) clearTimeout(this.takeoverWarnTimer);
     this.takeoverTimer = this.takeoverWarnTimer = null;
@@ -332,6 +338,74 @@ export class LudoRoom extends Room {
       this.takeoverTimer = null;
       if (!this.disposed && this.seatToPlay() === seat) this.takeOver(member);
     }, after);
+  }
+
+  // -------------------------------------------------------------------------
+  // Minuteur de décision (option) : lancer le dé, ou choisir le pion
+
+  /**
+   * (Re)lance le minuteur quand un humain doit décider. Le délai n'est pas remis à zéro par un
+   * événement étranger (reconnexion d'un autre joueur) : seulement à chaque nouvelle décision.
+   */
+  private armDecision(): void {
+    const g = this.match;
+    const seat = this.seatToPlay() as LudoColor | null;
+    const human =
+      g &&
+      seat &&
+      g.phase !== 'game-over' &&
+      !this.autoplay.has(seat) &&
+      g.players.find((p) => p.color === seat)?.type !== 'ai';
+    if (this.decisionMs === null || !g || !seat || !human || this.disposed) {
+      this.clearDecision();
+      return;
+    }
+    const key = `${seat}:${g.phase}:${g.nextSeq}`;
+    if (this.decision?.key === key) return;
+    if (this.decisionTimer) clearTimeout(this.decisionTimer);
+    this.decision = { key, seat, deadline: Date.now() + this.decisionMs };
+    this.decisionTimer = setTimeout(() => this.decisionExpired(key), this.decisionMs);
+    this.broadcast(this.timerMessage());
+  }
+
+  private clearDecision(): void {
+    if (this.decisionTimer) clearTimeout(this.decisionTimer);
+    this.decisionTimer = null;
+    if (this.decision) {
+      this.decision = null;
+      this.broadcast(this.timerMessage());
+    }
+  }
+
+  private timerMessage() {
+    const d = this.decision;
+    return {
+      type: 'turn_timer' as const,
+      seat: d?.seat ?? null,
+      remainingMs: d ? Math.max(0, Math.round(d.deadline - Date.now())) : 0,
+      totalMs: this.decisionMs ?? 0,
+    };
+  }
+
+  /** Temps écoulé : le serveur joue cette décision-là ; le joueur garde la main pour la suite. */
+  private decisionExpired(key: string): void {
+    this.decisionTimer = null;
+    const g = this.match;
+    if (!g || this.disposed || this.decision?.key !== key) return;
+    this.decision = null;
+    if (g.phase === 'rolling') {
+      const r = roll(g, randomInt(1, 7), dieSeed());
+      if (r.ok) this.update(r.value);
+    } else if (g.phase !== 'game-over') {
+      const move = chooseAiMove(g, this.aiLevel);
+      const r = move ? chooseToken(g, move.token) : null;
+      if (r?.ok) this.update(r.value);
+    }
+  }
+
+  protected override sendState(member: Member): void {
+    super.sendState(member);
+    if (this.decision) member.conn?.send(this.timerMessage());
   }
 
   /** « Quitter » : la place revient définitivement à l'ordinateur. */
@@ -401,6 +475,7 @@ export class LudoRoom extends Room {
     if (this.aiTimer) clearTimeout(this.aiTimer);
     if (this.takeoverTimer) clearTimeout(this.takeoverTimer);
     if (this.takeoverWarnTimer) clearTimeout(this.takeoverWarnTimer);
+    if (this.decisionTimer) clearTimeout(this.decisionTimer);
   }
 }
 

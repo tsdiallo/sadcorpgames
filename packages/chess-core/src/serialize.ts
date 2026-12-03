@@ -53,8 +53,11 @@ export function restoreGame(raw: unknown): ChessGameState | null {
     if (state.status === 'playing') {
       if (status === 'resigned' && (winner === 'w' || winner === 'b')) {
         state = { ...state, status: 'resigned', winner };
-        if (raw['endReason'] === 'opponent-absent')
-          state = { ...state, endReason: 'opponent-absent' };
+        if (raw['endReason'] === 'opponent-absent' || raw['endReason'] === 'timeout')
+          state = { ...state, endReason: raw['endReason'] };
+      } else if (status === 'draw-material' && raw['endReason'] === 'timeout') {
+        // Pendule tombée, mais l'adversaire ne pouvait plus mater : nulle.
+        state = { ...state, status: 'draw-material', winner: null, endReason: 'timeout' };
       } else if (status === 'draw-agreement') {
         state = { ...state, status: 'draw-agreement', winner: null };
       } else if (status === 'aborted') {

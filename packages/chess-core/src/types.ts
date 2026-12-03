@@ -28,6 +28,12 @@ export type GameStatus =
   | 'resigned'
   | 'aborted';
 
+/**
+ * Fin particulière d'une partie en ligne : `opponent-absent` (victoire réclamée contre un joueur
+ * non revenu), `timeout` (pendule tombée ; nulle si l'autre camp ne peut plus mater).
+ */
+export type EndReason = 'opponent-absent' | 'timeout';
+
 export type PlayerType = 'human' | 'ai' | 'remote';
 
 /** Niveaux de l'IA d'échecs (réglages chiffrés côté client, voir apps/web/src/chess/engine/levels.ts). */
@@ -112,7 +118,7 @@ export interface ChessGameState {
    * Fin par absence (partie en ligne) : l'adversaire n'est pas revenu après une coupure et le
    * gagnant a réclamé la victoire. Une coupure n'est jamais présentée comme un abandon.
    */
-  endReason?: 'opponent-absent';
+  endReason?: EndReason;
   /** Présent uniquement en mode 'ai'. */
   engine?: EngineInfo;
   /** Prévu pour plus tard (horloges), absent au MVP et jamais affiché. */

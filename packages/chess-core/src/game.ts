@@ -2,6 +2,7 @@ import { Chess, DEFAULT_POSITION, type Move } from 'chess.js';
 import type {
   ChessGameState,
   Color,
+  EndReason,
   EngineInfo,
   GameMode,
   GameStatus,
@@ -140,11 +141,7 @@ export function applyMove(
  * Fin de partie au profit de l'adversaire de `color`. `reason: 'opponent-absent'` : `color` ne
  * s'est pas reconnecté à temps (victoire réclamée), ce n'est pas un abandon volontaire.
  */
-export function resign(
-  state: ChessGameState,
-  color: Color,
-  reason?: 'opponent-absent',
-): ChessGameState {
+export function resign(state: ChessGameState, color: Color, reason?: EndReason): ChessGameState {
   if (state.status !== 'playing') return state;
   return {
     ...state,
@@ -153,6 +150,34 @@ export function resign(
     drawOfferBy: null,
     ...(reason ? { endReason: reason } : {}),
   };
+}
+
+/**
+ * Pendule tombée pour `color` : il perd au temps, sauf si l'adversaire n'a plus de quoi mater
+ * (roi seul, ou roi et un seul fou ou cavalier) — alors la partie est nulle.
+ */
+export function flagFall(state: ChessGameState, color: Color): ChessGameState {
+  if (state.status !== 'playing') return state;
+  const other = opposite(color);
+  if (!canMate(state.fen, other)) {
+    return {
+      ...state,
+      status: 'draw-material',
+      winner: null,
+      drawOfferBy: null,
+      endReason: 'timeout',
+    };
+  }
+  return resign(state, color, 'timeout');
+}
+
+/** `color` a-t-il encore assez de matériel pour mater (règle de la chute du drapeau) ? */
+export function canMate(fen: string, color: Color): boolean {
+  const board = fen.split(' ')[0] ?? '';
+  const mine = [...board].filter((c) => (color === 'w' ? /[PNBRQ]/.test(c) : /[pnbrq]/.test(c)));
+  if (mine.length === 0) return false;
+  if (mine.length === 1 && /[nbNB]/.test(mine[0] ?? '')) return false;
+  return true;
 }
 
 export function offerDraw(state: ChessGameState, color: Color): ChessGameState {

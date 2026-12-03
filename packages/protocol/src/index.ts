@@ -55,6 +55,10 @@ export type AiLevel = z.infer<typeof aiLevelSchema>;
  */
 export const startModeSchema = z.enum(['auto', 'host']).default('auto');
 
+export const CHESS_CLOCK_MODES = ['none', '10+0', '3+2', 'corr-24h'] as const;
+export const chessClockModeSchema = z.enum(CHESS_CLOCK_MODES).default('none');
+export type ChessClockMode = (typeof CHESS_CLOCK_MODES)[number];
+
 export const chessRoomOptionsSchema = z.object({
   /** Couleur de l'hôte (Blancs par défaut). */
   hostColor: z.enum(['w', 'b', 'random']).default('w'),
@@ -65,7 +69,14 @@ export const chessRoomOptionsSchema = z.object({
    */
   ai: z.object({ level: aiLevelSchema }).optional(),
   startMode: startModeSchema,
+  /** Pendule tenue par le serveur : aucune, 10 min, 3 min + 2 s par coup, ou 24 h par coup. */
+  clock: chessClockModeSchema,
 });
+
+/** Minuteur de chaque décision au Ludo (secondes) ; à zéro, le serveur joue ce coup-là. */
+export const ludoTurnTimerSchema = z
+  .union([z.literal('none'), z.literal(15), z.literal(30), z.literal(60)])
+  .default('none');
 
 export const ludoRoomOptionsSchema = z
   .object({
@@ -84,6 +95,7 @@ export const ludoRoomOptionsSchema = z
       .union([z.literal(30), z.literal(60), z.literal(120), z.literal('never')])
       .default(60),
     startMode: startModeSchema,
+    turnTimer: ludoTurnTimerSchema,
   })
   .refine((o) => o.humans <= o.playerCount, { message: 'Plus d’humains que de places' });
 
@@ -274,6 +286,23 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     aiOpponent: z.object({ seat: seatSchema, level: aiLevelSchema }).optional(),
   }),
   z.object({ type: z.literal('game_started'), code: roomCodeSchema }),
+  /**
+   * Pendule d'échecs tenue par le serveur : temps restant de chaque camp (ms) au moment de
+   * l'envoi, et camp dont le temps s'écoule. Le client décompte seul jusqu'au message suivant.
+   */
+  z.object({
+    type: z.literal('clock'),
+    mode: z.enum(CHESS_CLOCK_MODES),
+    remaining: z.object({ w: z.number().int().min(0), b: z.number().int().min(0) }),
+    running: chessColor.nullable(),
+  }),
+  /** Ludo : minuteur de la décision en cours (null : aucun minuteur qui court). */
+  z.object({
+    type: z.literal('turn_timer'),
+    seat: ludoColor.nullable(),
+    remainingMs: z.number().int().min(0),
+    totalMs: z.number().int().min(0),
+  }),
   /** État officiel de la partie (ChessGameState ou LudoGameState, relu par le client). */
   z.object({
     type: z.literal('game_state'),
