@@ -29,6 +29,7 @@ import { h, replace } from '../ui/dom';
 import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
+import { playersPanel } from '../net/players';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
@@ -565,6 +566,7 @@ function gameScreen(
     ? [online.color]
     : initial.players.filter((p) => p.type === 'human').map((p) => p.color);
   const banner = online ? onlineBanner(online.session) : null;
+  const players = online ? playersPanel(online.session) : null;
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
@@ -649,12 +651,13 @@ function gameScreen(
         )
       : null,
     stage,
-    status: turnPill,
+    status: players ? h('div', { class: 'status-stack' }, turnPill, players.strip) : turnPill,
     overlay: [btnRoll],
     float: [banner?.element ?? null, arrival, handoff, resultBox, moveList],
     recenter: btnView,
     actions: [online ? btnResign : btnNew],
     sections: [
+      players?.details ?? null,
       h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
       // Journal complet, replié par défaut (tous les joueurs, IA comprise ; gardé au rechargement).
       h(
@@ -1183,6 +1186,7 @@ function gameScreen(
       unsubscribe();
       offSession?.();
       banner?.dispose();
+      players?.dispose();
       layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();

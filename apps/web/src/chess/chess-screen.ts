@@ -23,6 +23,7 @@ import { h, replace } from '../ui/dom';
 import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
+import { playersPanel } from '../net/players';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { createChessStore } from './chess-store';
@@ -317,6 +318,7 @@ function gameScreen(
   // L'adresse /chess/room/… donne « Échecs en ligne » : une partie arbitrée est « contre l'IA ».
   if (mode === 'arbitrated') document.title = 'Échecs contre l’IA — Salle de jeux 3D';
   const banner = online ? onlineBanner(online.session) : null;
+  const players = online ? playersPanel(online.session) : null;
   const subtitle = heading.subtitle
     ? h('p', { class: 'muted', style: 'margin:0' }, heading.subtitle)
     : null;
@@ -339,12 +341,13 @@ function gameScreen(
     title,
     subtitle,
     stage,
-    status: turnPill,
+    status: players ? h('div', { class: 'status-stack' }, turnPill, players.strip) : turnPill,
     float: [banner?.element ?? null, resultBox],
     recenter: btnView,
     // « Annuler le coup » en local seulement (en ligne, le serveur fait foi).
     actions: [online ? null : btnUndo, btnReplay, btnDraw, btnResign, online ? null : btnNew],
     sections: [
+      players?.details ?? null,
       // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
       h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
       h(
@@ -982,6 +985,7 @@ function gameScreen(
       offSession?.();
       offOffers?.();
       banner?.dispose();
+      players?.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       layout.dispose();
       view.dispose();

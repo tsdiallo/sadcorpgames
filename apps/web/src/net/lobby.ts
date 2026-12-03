@@ -9,6 +9,7 @@ import type { Color } from '@jeux/chess-core';
 import { COLOR_NAMES_FR, type LudoColor } from '@jeux/ludo-core';
 import { COLOR_NAME } from '../chess/notation';
 import type { OnlineSession } from './session';
+import { GUEST_NAME_MAX, loadGuestName, saveGuestName } from './profile';
 
 /**
  * Salle d'attente commune (échecs, Ludo) : code à 6 caractères copiable, lien direct, sièges et
@@ -38,6 +39,26 @@ export function lobbyScreen(
       },
     },
     'Lancer la partie',
+  );
+  // Invité : le nom que verront les autres (nettoyé et rendu unique par le serveur).
+  const nameInput = h('input', {
+    type: 'text',
+    id: 'guest-name',
+    maxlength: String(GUEST_NAME_MAX),
+    autocomplete: 'nickname',
+    placeholder: 'Ex. : Kim',
+    value: loadGuestName(),
+  });
+  nameInput.addEventListener('change', () => {
+    const name = nameInput.value.trim().slice(0, GUEST_NAME_MAX);
+    saveGuestName(name);
+    session.send({ type: 'set_name', name });
+  });
+  const nameField = h(
+    'div',
+    { class: 'field', hidden: true },
+    h('label', { for: 'guest-name' }, 'Ton nom, visible des autres joueurs'),
+    nameInput,
   );
   const copy = (text: string, done: string): void => {
     if (navigator.clipboard?.writeText) {
@@ -306,6 +327,7 @@ export function lobbyScreen(
         ),
         waiting,
         seats,
+        nameField,
         launchNote,
         h('div', { class: 'btn-row' }, btnLaunch),
         h(
@@ -322,6 +344,7 @@ export function lobbyScreen(
   void isSignedIn().then((signed) => {
     if (!signed) {
       guestNote.hidden = false;
+      nameField.hidden = session.room?.started === true;
       return;
     }
     void loadFriends();

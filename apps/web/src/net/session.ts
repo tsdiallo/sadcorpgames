@@ -1,6 +1,7 @@
 import type { ClientMessage, Seat, SeatInfo, ServerMessage } from '@jeux/protocol';
 import { NetClient, type NetStatus } from './client';
 import { clearIdentity, loadIdentity, releaseIdentity, saveIdentity } from './identity';
+import { loadGuestName, loadShareLocalTime, localUtcOffset, saveShareLocalTime } from './profile';
 
 /**
  * Session en ligne côté client : une salle, une connexion. Garde le dernier état de salle et le
@@ -56,6 +57,8 @@ export class OnlineSession {
   /** Actions envoyées sans accusé de réception : renvoyées (même identifiant) après reconnexion. */
   private readonly pending = new Map<string, ClientMessage>();
   private rejoining = false;
+  /** Heure locale déjà annoncée sur cette connexion (renvoyée après chaque reconnexion). */
+  private timeSent = false;
 
   private constructor(
     readonly game: 'chess' | 'ludo',
@@ -68,6 +71,7 @@ export class OnlineSession {
       client.onStatus((status) => this.emit({ kind: 'status', status })),
       client.onReopen(() => {
         this.rejoining = true;
+        this.timeSent = false;
         this.client.send(this.joinMessage());
       }),
     );
@@ -83,7 +87,7 @@ export class OnlineSession {
     const session = new OnlineSession(game, client, '', null);
     const created = await session.waitFor(
       (m) => m.type === 'room_created' || m.type === 'error',
-      () => client.send(create),
+      () => client.send(withGuestName(create)),
     );
     if (created.type !== 'room_created') {
       session.dispose();
@@ -176,9 +180,18 @@ export class OnlineSession {
   }
 
   private joinMessage(): ClientMessage {
-    return this.playerId
-      ? { type: 'join_room', code: this.code, playerId: this.playerId }
-      : { type: 'join_room', code: this.code };
+    return withGuestName(
+      this.playerId
+        ? { type: 'join_room', code: this.code, playerId: this.playerId }
+        : { type: 'join_room', code: this.code },
+    );
+  }
+
+  /** Montrer (ou cacher) son heure locale aux autres joueurs ; le choix est retenu. */
+  setShareLocalTime(on: boolean): void {
+    saveShareLocalTime(on);
+    this.timeSent = on;
+    this.client.send({ type: 'share_local_time', utcOffset: on ? localUtcOffset() : null });
   }
 
   private receive(m: ServerMessage): void {
@@ -188,6 +201,10 @@ export class OnlineSession {
       this.room = m;
       this.playerId = m.you.playerId;
       saveIdentity(m.code, m.you.playerId);
+      if (!this.timeSent && loadShareLocalTime()) {
+        this.timeSent = true;
+        this.client.send({ type: 'share_local_time', utcOffset: localUtcOffset() });
+      }
       if (this.rejoining) {
         this.rejoining = false;
         for (const action of this.pending.values()) this.client.send(action);
@@ -231,6 +248,12 @@ export class OnlineSession {
       trigger();
     });
   }
+}
+
+/** Nom choisi en invité, joint à la création ou à l'arrivée (ignoré pour un compte). */
+function withGuestName<T extends ClientMessage>(message: T): T {
+  const name = loadGuestName();
+  return name ? { ...message, guestName: name } : message;
 }
 
 export class OnlineError extends Error {

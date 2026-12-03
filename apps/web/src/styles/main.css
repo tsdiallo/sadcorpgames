@@ -2067,3 +2067,212 @@ dialog.end-screen {
     min-height: var(--touch);
   }
 }
+
+/* Bandeau des joueurs (en ligne) : discret, sous l'indicateur de tour. */
+.status-stack {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.player-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.p-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 99px;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-edge);
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+
+.p-chip.is-me {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--glass-edge));
+}
+
+.p-chip .seat-chip {
+  width: 10px;
+  height: 10px;
+  border-width: 1px;
+}
+
+.p-name {
+  max-width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.p-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.p-avatar {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: hsl(var(--hue, 210) 42% 34%);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: var(--weight-strong);
+}
+
+.p-avatar.is-ai {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.p-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+}
+
+.p-dot-online {
+  background: var(--success);
+}
+
+.p-dot-reconnecting {
+  background: #e4b020;
+  animation: p-blink 1.2s ease-in-out infinite;
+}
+
+.p-dot-gone {
+  background: var(--text-muted);
+}
+
+@keyframes p-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-dot-reconnecting {
+    animation: none;
+  }
+}
+
+.p-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.02em;
+}
+
+.p-badge.is-ai {
+  border-color: color-mix(in srgb, var(--focus) 50%, var(--border));
+  color: var(--focus);
+}
+
+/* Qualité réseau : trois barres, jamais de millisecondes. */
+.p-net {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.p-net i {
+  display: block;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.p-net i:nth-child(1) {
+  height: 5px;
+}
+.p-net i:nth-child(2) {
+  height: 8px;
+}
+.p-net i:nth-child(3) {
+  height: 12px;
+}
+
+.p-net-good i {
+  background: var(--success);
+}
+.p-net-fair i:nth-child(-n + 2) {
+  background: #e4b020;
+}
+.p-net-poor i:nth-child(1) {
+  background: var(--danger);
+}
+
+.player-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.p-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.p-row .p-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 1rem;
+}
+
+.p-row-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.p-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.p-row-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+/* Petit écran : avatars et voyants seulement, le détail reste dans le menu. */
+@media (max-width: 600px) {
+  .p-chip {
+    padding-right: 6px;
+  }
+  .p-chip .p-name,
+  .p-chip .p-time {
+    display: none;
+  }
+}
