@@ -1,0 +1,1129 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maquette statique : partie en ligne entre amis</title>
+    <style>
+      /* Maquette statique de l'étape 0 : aucune logique, aucun réseau. Plateau simulé en CSS. */
+      :root {
+        --bg-0: #0b0e14;
+        --bg-1: #141a26;
+        --text: #e8ecf4;
+        --muted: #a4adbf;
+        --accent: #e3c27e;
+        --accent-ink: #1b1406;
+        --success: #7fd8a4;
+        --warn: #f3c96b;
+        --danger: #ff8a80;
+        --glass: rgb(255 255 255 / 6%);
+        --glass-edge: rgb(255 255 255 / 14%);
+        --solid: rgb(16 20 29 / 95%);
+        --pill: rgb(16 20 29 / 78%);
+        --track: rgb(255 255 255 / 10%);
+        --scene: #10141d;
+        --red: #e5534b;
+        --green: #3fb27f;
+        --yellow: #e8c547;
+        --blue: #4c8ef7;
+        --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        color-scheme: dark;
+      }
+      [data-theme='light'] {
+        --bg-0: #eef0f5;
+        --bg-1: #dfe3ec;
+        --text: #151922;
+        --muted: #4c5566;
+        --accent: #8a5a00;
+        --accent-ink: #ffffff;
+        --success: #19693a;
+        --warn: #8a5a00;
+        --danger: #b42318;
+        --glass: rgb(255 255 255 / 55%);
+        --glass-edge: rgb(255 255 255 / 85%);
+        --solid: rgb(250 251 253 / 96%);
+        --pill: rgb(255 255 255 / 86%);
+        --track: rgb(21 25 34 / 10%);
+        --scene: #e3e6ee;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: var(--font);
+        background: #05070b;
+        color: #e8ecf4;
+        line-height: 1.45;
+      }
+      [data-theme='light'] body {
+        background: #c9ced8;
+        color: #151922;
+      }
+      .doc {
+        max-width: 1800px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      .doc h1 {
+        font-size: 1.4rem;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      .doc h2 {
+        font-size: 1.05rem;
+        font-weight: 600;
+        margin: 32px 0 12px;
+      }
+      .note {
+        margin: 0 0 12px;
+        opacity: 0.8;
+        max-width: 940px;
+      }
+      .toolbar button {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid #3a4356;
+        background: #161b26;
+        color: inherit;
+        cursor: pointer;
+      }
+      [data-theme='light'] .toolbar button {
+        background: #fff;
+        border-color: #b9c0cd;
+      }
+      .frames {
+        display: flex;
+        gap: 28px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+      .frame-label {
+        font-size: 0.85rem;
+        opacity: 0.75;
+        margin-bottom: 6px;
+      }
+
+      /* ------------------------------------------------------------------ écran */
+      .screen {
+        position: relative;
+        overflow: hidden;
+        border-radius: 28px;
+        border: 1px solid #2c3445;
+        background:
+          radial-gradient(60% 40% at 20% 0%, rgb(227 194 126 / 12%), transparent),
+          radial-gradient(50% 50% at 100% 100%, rgb(58 92 170 / 22%), transparent),
+          linear-gradient(var(--bg-0), var(--bg-1));
+        color: var(--text);
+        font-size: 15px;
+      }
+      .phone {
+        width: 390px;
+        height: 844px;
+        display: flex;
+        flex-direction: column;
+      }
+      .desk {
+        width: 1280px;
+        height: 800px;
+        display: grid;
+        grid-template-columns: 1fr 360px;
+      }
+      .glass {
+        background: var(--solid);
+        border: 1px solid var(--glass-edge);
+        border-radius: 16px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      button.icon,
+      .btn {
+        font: inherit;
+        color: var(--text);
+        min-width: 44px;
+        min-height: 44px;
+        border-radius: 999px;
+        border: 1px solid var(--glass-edge);
+        background: var(--pill);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 14px;
+        cursor: pointer;
+        position: relative;
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: transparent;
+        font-weight: 600;
+      }
+      .badge {
+        position: absolute;
+        top: -4px;
+        right: -4px;
+        min-width: 20px;
+        height: 20px;
+        border-radius: 999px;
+        background: var(--danger);
+        color: #1b0b0a;
+        font-size: 12px;
+        font-weight: 700;
+        display: grid;
+        place-items: center;
+        padding: 0 5px;
+      }
+
+      /* ------------------------------------------------------------ bandeaux joueurs */
+      .players {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 10px 10px 6px;
+      }
+      .player {
+        display: grid;
+        grid-template-columns: 34px 1fr auto;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 14px;
+        background: var(--pill);
+        border: 1px solid var(--glass-edge);
+        position: relative;
+        min-height: 50px;
+      }
+      .player.turn {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+      .avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        color: #10141d;
+        position: relative;
+      }
+      .avatar.speaking {
+        box-shadow:
+          0 0 0 2px var(--bg-0),
+          0 0 0 4px var(--success);
+      }
+      .dot {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid var(--bg-0);
+      }
+      .dot.on {
+        background: var(--success);
+      }
+      .dot.unstable {
+        background: var(--warn);
+      }
+      .dot.off {
+        background: #7b8496;
+      }
+      .dot.ai {
+        background: var(--blue);
+      }
+      .pname {
+        font-weight: 600;
+        font-size: 0.9rem;
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pmeta {
+        font-size: 0.75rem;
+        color: var(--muted);
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pside {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+        font-size: 0.75rem;
+      }
+      .bars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 12px;
+      }
+      .bars i {
+        width: 3px;
+        border-radius: 1px;
+        background: var(--track);
+      }
+      .bars i:nth-child(1) {
+        height: 4px;
+      }
+      .bars i:nth-child(2) {
+        height: 8px;
+      }
+      .bars i:nth-child(3) {
+        height: 12px;
+      }
+      .bars.good i {
+        background: var(--success);
+      }
+      .bars.mid i:nth-child(-n + 2) {
+        background: var(--warn);
+      }
+      .bars.bad i:nth-child(1) {
+        background: var(--danger);
+      }
+      .clock {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+      .turn .clock {
+        color: var(--accent);
+      }
+      .mic-ico {
+        font-size: 0.8rem;
+      }
+
+      /* ---------------------------------------------------------------- plateau */
+      .stage {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        position: relative;
+      }
+      .board {
+        position: relative;
+        width: 330px;
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(15, 1fr);
+        grid-template-rows: repeat(15, 1fr);
+        border-radius: 14px;
+        overflow: hidden;
+        background: #f4efe2;
+        box-shadow: 0 18px 40px rgb(0 0 0 / 35%);
+        transform: perspective(900px) rotateX(18deg);
+      }
+      .desk .board {
+        width: 600px;
+      }
+      .home {
+        grid-row: span 6;
+        grid-column: span 6;
+        display: grid;
+        place-items: center;
+      }
+      .home .yard {
+        width: 70%;
+        aspect-ratio: 1;
+        border-radius: 12px;
+        background: #fff;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12%;
+        padding: 12%;
+      }
+      .pawn {
+        border-radius: 50%;
+        border: 2px solid rgb(0 0 0 / 25%);
+      }
+      .home.r {
+        background: var(--red);
+      }
+      .home.g {
+        background: var(--green);
+      }
+      .home.y {
+        background: var(--yellow);
+      }
+      .home.b {
+        background: var(--blue);
+      }
+      .home.r .pawn {
+        background: var(--red);
+      }
+      .home.g .pawn {
+        background: var(--green);
+      }
+      .home.y .pawn {
+        background: var(--yellow);
+      }
+      .home.b .pawn {
+        background: var(--blue);
+      }
+      .lane {
+        grid-row: span 6;
+        grid-column: span 3;
+        background-image:
+          linear-gradient(#cfc6b0 1px, transparent 1px),
+          linear-gradient(90deg, #cfc6b0 1px, transparent 1px);
+        background-size: 33.333% 16.666%;
+      }
+      .lane.h {
+        grid-row: span 3;
+        grid-column: span 6;
+        background-size: 16.666% 33.333%;
+      }
+      .center {
+        grid-row: span 3;
+        grid-column: span 3;
+        background: conic-gradient(
+          var(--green) 0 25%,
+          var(--yellow) 0 50%,
+          var(--blue) 0 75%,
+          var(--red) 0 100%
+        );
+        transform: rotate(45deg) scale(0.71);
+      }
+      .hint {
+        position: absolute;
+        width: 6.667%;
+        height: 6.667%;
+        border-radius: 50%;
+        background: var(--red);
+        border: 2px solid #fff;
+        box-shadow:
+          0 0 0 3px var(--accent),
+          0 0 14px var(--accent);
+      }
+      .ghost {
+        position: absolute;
+        width: 5%;
+        height: 5%;
+        margin: 0.833%;
+        border-radius: 50%;
+        border: 2px dashed var(--accent);
+      }
+      .die {
+        width: 64px;
+        height: 64px;
+        border-radius: 14px;
+        background: #fff;
+        color: #10141d;
+        display: grid;
+        place-items: center;
+        font-size: 30px;
+        font-weight: 800;
+        box-shadow: 0 6px 16px rgb(0 0 0 / 30%);
+      }
+
+      /* ---------------------------------------------------------- barre d'actions */
+      .actionbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px 18px;
+      }
+      .ptt {
+        min-width: 64px;
+        min-height: 64px;
+        border-radius: 50%;
+        font-size: 1.4rem;
+      }
+      .ptt.live {
+        background: var(--success);
+        color: #0b2416;
+        border-color: transparent;
+      }
+      .status-line {
+        text-align: center;
+        font-size: 0.85rem;
+        padding: 0 12px 4px;
+      }
+      .banner {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        top: 10px;
+        z-index: 3;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: var(--solid);
+        border: 1px solid var(--warn);
+        font-size: 0.88rem;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .toast {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: 108px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: var(--solid);
+        border: 1px solid var(--glass-edge);
+        font-size: 0.85rem;
+        white-space: nowrap;
+      }
+
+      /* ------------------------------------------------------ feuille de chat */
+      .sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 4;
+        border-radius: 22px 22px 0 0;
+        padding: 12px 14px 18px;
+        background: var(--solid);
+        border-top: 1px solid var(--glass-edge);
+        box-shadow: 0 -12px 30px rgb(0 0 0 / 35%);
+      }
+      .grab {
+        width: 40px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--track);
+        margin: 0 auto 10px;
+      }
+      .msgs {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 8px 0 10px;
+      }
+      .msg {
+        max-width: 80%;
+        padding: 6px 10px;
+        border-radius: 14px;
+        background: var(--glass);
+        border: 1px solid var(--glass-edge);
+        font-size: 0.88rem;
+      }
+      .msg.me {
+        align-self: flex-end;
+        background: color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+      .msg b {
+        font-size: 0.75rem;
+        display: block;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .chip {
+        font: inherit;
+        font-size: 0.85rem;
+        color: var(--text);
+        min-height: 36px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--glass-edge);
+        background: var(--glass);
+      }
+      .compose {
+        display: flex;
+        gap: 8px;
+      }
+      .compose input {
+        flex: 1;
+        min-height: 44px;
+        border-radius: 999px;
+        border: 1px solid var(--glass-edge);
+        background: var(--glass);
+        color: var(--text);
+        padding: 0 14px;
+        font: inherit;
+      }
+
+      /* ---------------------------------------------------------- panneau bureau */
+      .side {
+        border-left: 1px solid var(--glass-edge);
+        background: color-mix(in srgb, var(--solid) 70%, transparent);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px;
+        overflow: hidden;
+      }
+      .side h3 {
+        margin: 0 0 6px;
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+      }
+      .side .players {
+        grid-template-columns: 1fr;
+        padding: 0;
+      }
+      .log {
+        font-size: 0.82rem;
+        display: grid;
+        gap: 2px;
+        max-height: 120px;
+        overflow: hidden;
+      }
+      .log span {
+        color: var(--muted);
+      }
+      .voice {
+        padding: 10px;
+        display: grid;
+        gap: 8px;
+      }
+      .meter {
+        height: 8px;
+        border-radius: 4px;
+        background: var(--track);
+        overflow: hidden;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        width: 58%;
+        background: var(--success);
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .desk .stage {
+        padding: 20px;
+      }
+      .desk .topbar {
+        position: absolute;
+        left: 20px;
+        top: 16px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      /* ---------------------------------------------------------------- légende */
+      .legend {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 10px;
+        max-width: 1280px;
+      }
+      .legend .glass {
+        padding: 10px 12px;
+        color: var(--text);
+        font-size: 0.88rem;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .legend .dot {
+        position: static;
+        flex: none;
+      }
+      .legend-wrap {
+        padding: 14px;
+        border-radius: 20px;
+        background: linear-gradient(var(--bg-0), var(--bg-1));
+      }
+    </style>
+  </head>
+  <body>
+    <div class="doc">
+      <h1>Maquette statique : partie de Ludo en ligne à 4</h1>
+      <p class="note">
+        Étape 0. Aucune logique, aucun réseau. Les pseudos sont fictifs. Montre les bandeaux joueurs
+        (pastille de présence, qualité du réseau, pendule, micro), le pion jouable surligné et
+        l'aperçu du trajet, la barre d'actions (dé, chat, appuyer pour parler, réactions), le
+        bandeau de redémarrage et la feuille de chat avec phrases toutes faites.
+      </p>
+      <div class="toolbar">
+        <button type="button" id="theme">Basculer clair / sombre</button>
+      </div>
+
+      <h2>Téléphone 390 × 844</h2>
+      <div class="frames">
+        <!-- 1. En jeu, mon tour -->
+        <div>
+          <div class="frame-label">1. Mon tour : pion jouable surligné, trajet en pointillé</div>
+          <div class="screen phone" aria-label="Partie en cours, téléphone">
+            <div class="players">
+              <div class="player turn">
+                <div class="avatar" style="background: var(--red)">
+                  B<span class="dot on" title="En ligne"></span>
+                </div>
+                <div>
+                  <div class="pname">Baobab (vous)</div>
+                  <div class="pmeta">Rouge · à vous de jouer</div>
+                </div>
+                <div class="pside">
+                  <span class="clock">0:42</span>
+                  <span class="bars good" title="Réseau bon"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar speaking" style="background: var(--green)">
+                  L<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Lion42</div>
+                  <div class="pmeta">Vert · 🎙 parle</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">68 ms</span>
+                  <span class="bars good"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar" style="background: var(--yellow)">
+                  K<span class="dot unstable" title="Connexion instable"></span>
+                </div>
+                <div>
+                  <div class="pname">Kora</div>
+                  <div class="pmeta">Jaune · connexion instable</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">310 ms</span>
+                  <span class="bars mid"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar" style="background: var(--blue)">
+                  I<span class="dot off" title="Déconnecté, siège gardé"></span>
+                </div>
+                <div>
+                  <div class="pname">Invité 3</div>
+                  <div class="pmeta">Bleu · siège gardé 2:41</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">—</span>
+                  <span class="bars bad"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+            </div>
+            <div class="stage">
+              <div style="position: relative">
+                <div class="board" aria-hidden="true">
+                  <div class="home g">
+                    <div class="yard">
+                      <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i
+                      ><i class="pawn"></i>
+                    </div>
+                  </div>
+                  <div class="lane"></div>
+                  <div class="home y">
+                    <div class="yard">
+                      <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i><i></i>
+                    </div>
+                  </div>
+                  <div class="lane h"></div>
+                  <div class="center"></div>
+                  <div class="lane h"></div>
+                  <div class="home r">
+                    <div class="yard"><i class="pawn"></i><i class="pawn"></i><i></i><i></i></div>
+                  </div>
+                  <div class="lane"></div>
+                  <div class="home b">
+                    <div class="yard">
+                      <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i
+                      ><i class="pawn"></i>
+                    </div>
+                  </div>
+                  <span class="hint" style="left: 40%; top: 80%"></span
+                  ><span class="ghost" style="left: 40%; top: 73.33%"></span
+                  ><span class="ghost" style="left: 40%; top: 66.67%"></span
+                  ><span class="ghost" style="left: 40%; top: 60%"></span>
+                </div>
+              </div>
+            </div>
+            <div class="status-line muted">Vous avez fait 3 : touchez le pion surligné.</div>
+            <div class="actionbar">
+              <button class="btn icon" type="button" aria-label="Chat, 2 messages non lus">
+                💬<span class="badge">2</span>
+              </button>
+              <button class="btn icon" type="button" aria-label="Réactions">😀</button>
+              <div class="die" aria-label="Dé : 3">3</div>
+              <button class="btn icon ptt" type="button" aria-label="Maintenir pour parler">
+                🎙
+              </button>
+              <button class="btn icon" type="button" aria-label="Menu de la partie">⋯</button>
+            </div>
+            <div class="toast">Lion42 : 👏</div>
+          </div>
+        </div>
+
+        <!-- 2. Bandeau de redémarrage + parole -->
+        <div>
+          <div class="frame-label">2. Redémarrage du serveur, micro ouvert</div>
+          <div class="screen phone" aria-label="Bandeau de redémarrage">
+            <div class="banner" role="status">
+              <span>⟳</span>
+              <span>Mise à jour dans 1 min, la partie reprendra seule.</span>
+            </div>
+            <div class="players" style="margin-top: 58px">
+              <div class="player">
+                <div class="avatar speaking" style="background: var(--red)">
+                  B<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Baobab (vous)</div>
+                  <div class="pmeta">Rouge · 🎙 vous parlez</div>
+                </div>
+                <div class="pside">
+                  <span class="clock">—</span><span class="bars good"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player turn">
+                <div class="avatar" style="background: var(--green)">
+                  L<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Lion42</div>
+                  <div class="pmeta">Vert · joue</div>
+                </div>
+                <div class="pside">
+                  <span class="clock">0:18</span
+                  ><span class="bars good"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar" style="background: var(--yellow)">
+                  K<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Kora</div>
+                  <div class="pmeta">Jaune · 🔇 sourdine</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">92 ms</span
+                  ><span class="bars good"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar" style="background: var(--blue)">
+                  🤖<span class="dot ai"></span>
+                </div>
+                <div>
+                  <div class="pname">Ordinateur</div>
+                  <div class="pmeta">Bleu · remplace Invité 3</div>
+                </div>
+                <div class="pside"><span class="muted">IA</span></div>
+              </div>
+            </div>
+            <div class="stage">
+              <div class="board" aria-hidden="true" style="opacity: 0.85">
+                <div class="home g">
+                  <div class="yard"><i class="pawn"></i><i class="pawn"></i><i></i><i></i></div>
+                </div>
+                <div class="lane"></div>
+                <div class="home y">
+                  <div class="yard">
+                    <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i><i></i>
+                  </div>
+                </div>
+                <div class="lane h"></div>
+                <div class="center"></div>
+                <div class="lane h"></div>
+                <div class="home r">
+                  <div class="yard"><i class="pawn"></i><i class="pawn"></i><i></i><i></i></div>
+                </div>
+                <div class="lane"></div>
+                <div class="home b">
+                  <div class="yard">
+                    <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i><i></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="status-line muted">Au tour de Lion42.</div>
+            <div class="actionbar">
+              <button class="btn icon" type="button" aria-label="Chat">💬</button>
+              <button class="btn icon" type="button" aria-label="Réactions">😀</button>
+              <div class="die" style="opacity: 0.5" aria-label="Dé : en attente">·</div>
+              <button
+                class="btn icon ptt live"
+                type="button"
+                aria-label="Micro ouvert, relâcher pour couper"
+              >
+                🎙
+              </button>
+              <button class="btn icon" type="button" aria-label="Menu de la partie">⋯</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Feuille de chat -->
+        <div>
+          <div class="frame-label">
+            3. Chat : phrases toutes faites, réactions, sourdine et signalement
+          </div>
+          <div class="screen phone" aria-label="Feuille de chat ouverte">
+            <div class="players" style="opacity: 0.55">
+              <div class="player">
+                <div class="avatar" style="background: var(--red)">
+                  B<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Baobab (vous)</div>
+                  <div class="pmeta">Rouge</div>
+                </div>
+                <div></div>
+              </div>
+              <div class="player turn">
+                <div class="avatar" style="background: var(--green)">
+                  L<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Lion42</div>
+                  <div class="pmeta">Vert</div>
+                </div>
+                <div></div>
+              </div>
+            </div>
+            <div class="stage" style="opacity: 0.4">
+              <div class="board" aria-hidden="true">
+                <div class="home g"></div>
+                <div class="lane"></div>
+                <div class="home y"></div>
+                <div class="lane h"></div>
+                <div class="center"></div>
+                <div class="lane h"></div>
+                <div class="home r"></div>
+                <div class="lane"></div>
+                <div class="home b"></div>
+              </div>
+            </div>
+            <div class="sheet" role="dialog" aria-label="Chat de la partie">
+              <div class="grab"></div>
+              <div class="row" style="justify-content: space-between">
+                <strong>Chat de la partie</strong>
+                <button class="btn icon" type="button" aria-label="Fermer le chat">✕</button>
+              </div>
+              <div class="msgs">
+                <div class="msg"><b>Lion42</b>Bien joué !</div>
+                <div class="msg"><b>Kora</b>J'arrive, je reviens dans 1 min</div>
+                <div class="msg me">Pas de souci 👍</div>
+              </div>
+              <div class="chips" aria-label="Phrases toutes faites">
+                <button class="chip" type="button">Bien joué !</button>
+                <button class="chip" type="button">À toi !</button>
+                <button class="chip" type="button">Je reviens</button>
+                <button class="chip" type="button">Revanche ?</button>
+                <button class="chip" type="button">[phrase wolof à valider]</button>
+              </div>
+              <div class="row" style="margin-bottom: 10px">
+                <button class="chip" type="button">👏</button>
+                <button class="chip" type="button">😂</button>
+                <button class="chip" type="button">😮</button>
+                <button class="chip" type="button">🔥</button>
+                <button class="chip" type="button">🙏</button>
+              </div>
+              <div class="compose">
+                <input type="text" placeholder="Message (comptes connectés)" aria-label="Message" />
+                <button class="btn btn-primary" type="button">Envoyer</button>
+              </div>
+              <p class="muted" style="font-size: 0.78rem; margin: 8px 0 0">
+                Touchez un pseudo pour le mettre en sourdine ou le signaler.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2>Ordinateur 1280 × 800</h2>
+      <div class="frame-label">
+        4. Panneau latéral : joueurs, journal des coups, vocal (test du micro), chat
+      </div>
+      <div class="screen desk" aria-label="Partie en cours, ordinateur">
+        <div class="stage">
+          <div class="topbar">
+            <button class="btn" type="button">← Quitter</button>
+            <span class="muted">Ludo · salle KQ7RTM · 4 joueurs</span>
+          </div>
+          <div style="position: relative">
+            <div class="board" aria-hidden="true">
+              <div class="home g">
+                <div class="yard">
+                  <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i><i class="pawn"></i>
+                </div>
+              </div>
+              <div class="lane"></div>
+              <div class="home y">
+                <div class="yard">
+                  <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i><i></i>
+                </div>
+              </div>
+              <div class="lane h"></div>
+              <div class="center"></div>
+              <div class="lane h"></div>
+              <div class="home r">
+                <div class="yard"><i class="pawn"></i><i class="pawn"></i><i></i><i></i></div>
+              </div>
+              <div class="lane"></div>
+              <div class="home b">
+                <div class="yard">
+                  <i class="pawn"></i><i class="pawn"></i><i class="pawn"></i><i class="pawn"></i>
+                </div>
+              </div>
+              <span class="hint" style="left: 40%; top: 80%"></span
+              ><span class="ghost" style="left: 40%; top: 73.33%"></span
+              ><span class="ghost" style="left: 40%; top: 66.67%"></span
+              ><span class="ghost" style="left: 40%; top: 60%"></span>
+            </div>
+          </div>
+          <div
+            class="row"
+            style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%)"
+          >
+            <div class="die" aria-label="Dé : 3">3</div>
+            <span class="muted">Vous avez fait 3 : cliquez le pion surligné (ou Entrée).</span>
+          </div>
+        </div>
+        <aside class="side">
+          <div>
+            <h3>Joueurs</h3>
+            <div class="players">
+              <div class="player turn">
+                <div class="avatar" style="background: var(--red)">
+                  B<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Baobab (vous)</div>
+                  <div class="pmeta">Rouge · à vous · 21:14 chez vous</div>
+                </div>
+                <div class="pside">
+                  <span class="clock">0:42</span
+                  ><span class="bars good"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar speaking" style="background: var(--green)">
+                  L<span class="dot on"></span>
+                </div>
+                <div>
+                  <div class="pname">Lion42</div>
+                  <div class="pmeta">Vert · 🎙 parle · 22:14 chez lui (option)</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">68 ms</span
+                  ><span class="bars good"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar" style="background: var(--yellow)">
+                  K<span class="dot unstable"></span>
+                </div>
+                <div>
+                  <div class="pname">Kora</div>
+                  <div class="pmeta">Jaune · vocal coupé (réseau faible)</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">310 ms</span
+                  ><span class="bars mid"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+              <div class="player">
+                <div class="avatar" style="background: var(--blue)">
+                  I<span class="dot off"></span>
+                </div>
+                <div>
+                  <div class="pname">Invité 3</div>
+                  <div class="pmeta">Bleu · déconnecté, siège gardé 2:41</div>
+                </div>
+                <div class="pside">
+                  <span class="muted">—</span><span class="bars bad"><i></i><i></i><i></i></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="glass" style="padding: 10px">
+            <h3>Journal</h3>
+            <div class="log">
+              <div><span>Lion42</span> 6 → sort un pion, rejoue</div>
+              <div><span>Lion42</span> 2 → avance de 2</div>
+              <div><span>Kora</span> 5 → prend un pion bleu</div>
+              <div><span>Invité 3</span> déconnecté</div>
+              <div><span>Vous</span> 3</div>
+            </div>
+          </div>
+          <div class="glass voice">
+            <div class="row" style="justify-content: space-between">
+              <h3 style="margin: 0">Vocal</h3>
+              <span class="muted" style="font-size: 0.8rem">3 sur 4 connectés · pair-à-pair</span>
+            </div>
+            <div class="meter" aria-label="Niveau du micro"><i></i></div>
+            <div class="row">
+              <button class="btn" type="button">🎙 Maintenir pour parler (Espace)</button>
+              <button class="btn" type="button">Tester le micro</button>
+            </div>
+          </div>
+          <div class="glass" style="padding: 10px; flex: 1; display: flex; flex-direction: column">
+            <h3>Chat</h3>
+            <div class="msgs" style="flex: 1; margin: 0 0 8px">
+              <div class="msg"><b>Lion42</b>Bien joué !</div>
+              <div class="msg me">Merci 😄</div>
+            </div>
+            <div class="chips">
+              <button class="chip" type="button">À toi !</button>
+              <button class="chip" type="button">Revanche ?</button>
+              <button class="chip" type="button">👏</button>
+            </div>
+            <div class="compose">
+              <input type="text" placeholder="Message" aria-label="Message" />
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <h2>Légende des pastilles et du réseau</h2>
+      <div class="legend-wrap">
+        <div class="legend">
+          <div class="glass"><span class="dot on"></span> En ligne</div>
+          <div class="glass">
+            <span class="dot unstable"></span> Connexion instable (pings en retard)
+          </div>
+          <div class="glass">
+            <span class="dot off"></span> Déconnecté : siège gardé (compte à rebours)
+          </div>
+          <div class="glass"><span class="dot ai"></span> Remplacé par l'ordinateur (Ludo)</div>
+          <div class="glass">
+            <span class="bars good"><i></i><i></i><i></i></span> Réseau bon (p95 &lt; 150 ms)
+          </div>
+          <div class="glass">
+            <span class="bars mid"><i></i><i></i><i></i></span> Moyen (150 à 400 ms)
+          </div>
+          <div class="glass">
+            <span class="bars bad"><i></i><i></i><i></i></span> Faible (&gt; 400 ms ou pertes)
+          </div>
+          <div class="glass">
+            <span
+              class="avatar speaking"
+              style="background: var(--green); width: 22px; height: 22px"
+            ></span>
+            Anneau vert : parle
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      });
+    </script>
+  </body>
+</html>
