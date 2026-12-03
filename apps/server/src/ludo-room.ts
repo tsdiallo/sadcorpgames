@@ -470,6 +470,34 @@ export class LudoRoom extends Room {
     });
   }
 
+  /**
+   * Revanche au Ludo : le premier joueur tourne. Chaque humain prend la couleur qui précède la
+   * sienne dans l'ordre du jeu : celui qui jouait en deuxième commence.
+   */
+  protected rematchSeats(): Map<Member, Seat> {
+    const pool = this.mode === 'auto' ? this.humanColors : this.colors;
+    return new Map(
+      this.members.map((m) => {
+        const i = pool.indexOf(m.seat as LudoColor);
+        return [m, i < 0 ? m.seat : (pool[(i - 1 + pool.length) % pool.length] ?? m.seat)];
+      }),
+    );
+  }
+
+  protected resetMatch(): void {
+    if (this.aiTimer) clearTimeout(this.aiTimer);
+    if (this.takeoverTimer) clearTimeout(this.takeoverTimer);
+    if (this.takeoverWarnTimer) clearTimeout(this.takeoverWarnTimer);
+    this.aiTimer = null;
+    this.takeoverTimer = null;
+    this.takeoverWarnTimer = null;
+    this.clearDecision();
+    this.autoplay.clear();
+    this.match = null;
+    this.allEvents = [];
+    this.launched = [];
+  }
+
   override dispose(): void {
     super.dispose();
     if (this.aiTimer) clearTimeout(this.aiTimer);

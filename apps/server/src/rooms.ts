@@ -93,6 +93,12 @@ export abstract class Room {
   /** Mesure de latence de l'action en cours de traitement (jointe à l'état diffusé). */
   private trace: { seat: Seat; t0: number; t1: number } | null = null;
   private recorded = false;
+  /** Lot 3 : série de parties (revanches) dans la même salle. */
+  private round = 1;
+  /** Gagnant de chaque partie de la série (identité interne du membre, jamais diffusée). */
+  private readonly winners: (string | null)[] = [];
+  private endedAt: Date | null = null;
+  private readonly rematchVotes = new Set<Seat>();
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
   /** Persistance de la salle tant que la partie n'a pas commencé (redémarrage du serveur). */
@@ -126,6 +132,10 @@ export abstract class Room {
   }
   /** Juste avant le lancement par le créateur : les sièges vides passent à l'ordinateur. */
   protected beforeLaunch(): void {}
+  /** Revanche : nouvelle place de chaque membre (couleurs inversées, premier joueur suivant…). */
+  protected abstract rematchSeats(): Map<Member, Seat>;
+  /** Revanche : efface la partie finie (état, minuteurs) avant de relancer. */
+  protected abstract resetMatch(): void;
   protected abstract seatName(seat: Seat): string;
   /** Appelé quand tous les humains attendus sont là. */
   protected abstract start(): void;
@@ -613,6 +623,9 @@ export abstract class Room {
     this.recorded = true;
     this.presenceChanged();
     const r = this.result();
+    this.endedAt = new Date();
+    const winner = this.isOver() && r.winner ? this.members.find((m) => m.seat === r.winner) : null;
+    this.winners[this.round - 1] = winner ? winner.playerId : null;
     this.store?.finished({
       id: this.gameId,
       kind: this.game,
@@ -627,6 +640,59 @@ export abstract class Room {
       snapshot: this.snapshot(),
       meta: this.resultMeta(),
     });
+    // Fin de partie : heure de fin et « la belle » pour l'écran de résultat.
+    if (!this.disposed) this.broadcastRoomState();
+  }
+
+  // -------------------------------------------------------------------------
+  // Revanche (lot 3)
+
+  /** Série en cours : manche, horaires, votes de revanche, « la belle ». */
+  private seriesInfo() {
+    if (!this.started || !this.startedAt) return null;
+    const [first, second] = this.winners;
+    return {
+      round: this.round,
+      startedAt: this.startedAt.getTime(),
+      endedAt: this.endedAt ? this.endedAt.getTime() : null,
+      votes: [...this.rematchVotes],
+      // La revanche (2e partie) a été gagnée par un autre que la première : place à la belle.
+      belle: this.round === 2 && Boolean(first && second && first !== second),
+    };
+  }
+
+  /** Vote (ou retrait du vote) pour une revanche ; elle part quand tous les joueurs ont voté. */
+  private rematchAction(member: Member, want: boolean): void {
+    if (!this.started || !this.isOver() || !this.recorded) {
+      return this.reject(member, 'not-allowed', 'La partie n’est pas finie.');
+    }
+    // Chaque joueur humain de la partie doit être encore là (sinon, nouvelle salle).
+    const gone = [...this.participants.keys()].some(
+      (seat) => !this.members.some((m) => m.seat === seat),
+    );
+    if (gone) {
+      return this.reject(member, 'not-allowed', 'Un joueur a quitté la salle : pas de revanche.');
+    }
+    this.touch();
+    if (want) this.rematchVotes.add(member.seat);
+    else this.rematchVotes.delete(member.seat);
+    if (this.members.every((m) => this.rematchVotes.has(m.seat))) this.startRematch();
+    else this.broadcastRoomState();
+  }
+
+  private startRematch(): void {
+    const next = this.rematchSeats();
+    for (const [m, seat] of next) m.seat = seat;
+    this.rematchVotes.clear();
+    this.round++;
+    this.recorded = false;
+    this.abandoned = false;
+    this.endedAt = null;
+    this.departed.clear();
+    this.participants.clear();
+    this.resetMatch();
+    this.started = false;
+    this.launch();
   }
 
   /** Personne n'est revenu dans le délai : la partie est close, « interrompue ». */
@@ -672,6 +738,7 @@ export abstract class Room {
 
   protected removeMember(member: Member): void {
     if (member.graceTimer) clearTimeout(member.graceTimer);
+    this.rematchVotes.delete(member.seat);
     const i = this.members.indexOf(member);
     if (i >= 0) this.members.splice(i, 1);
     if (member.userId) this.onPresence?.([member.userId]);
@@ -764,6 +831,7 @@ export abstract class Room {
     const waitingFor = this.started ? 0 : Math.max(0, this.capacity() - this.members.length);
     const mode = this.startMode();
     const free = this.freeSeats();
+    const series = this.seriesInfo();
     for (const m of this.members) {
       m.conn?.send({
         type: 'room_state',
@@ -776,6 +844,7 @@ export abstract class Room {
         ...(mode === 'host' ? { startMode: mode } : {}),
         ...(free.length ? { freeSeats: free } : {}),
         ...this.roomExtras(),
+        ...(series ? { series } : {}),
       });
     }
   }
@@ -810,6 +879,7 @@ export abstract class Room {
     if (message.type === 'set_name' || message.type === 'share_local_time') {
       return this.profileAction(member, message);
     }
+    if (message.type === 'rematch') return this.rematchAction(member, message.want);
     const id = 'actionId' in message ? message.actionId : undefined;
     if (id && member.actions.includes(id)) {
       member.conn?.send({ type: 'ack', actionId: id });

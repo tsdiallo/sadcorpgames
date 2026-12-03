@@ -376,6 +376,25 @@ export class ChessRoom extends Room {
     this.broadcast({ type: 'draw_offer_result', by, result });
   }
 
+  /** Revanche aux échecs : les couleurs sont inversées (l'ordinateur aussi, s'il joue). */
+  protected rematchSeats(): Map<Member, Seat> {
+    const flip = (c: Color): Color => (c === 'w' ? 'b' : 'w');
+    if (this.ai) this.ai = { ...this.ai, color: flip(this.ai.color) };
+    return new Map(this.members.map((m) => [m, flip(m.seat as Color)]));
+  }
+
+  protected resetMatch(): void {
+    if (this.drawTimer) clearTimeout(this.drawTimer);
+    this.drawTimer = null;
+    if (this.flagTimer) clearTimeout(this.flagTimer);
+    this.flagTimer = null;
+    this.match = null;
+    this.clock = null;
+    this.claimedBy = null;
+    delete this.lastOfferPly.w;
+    delete this.lastOfferPly.b;
+  }
+
   override dispose(): void {
     if (this.drawTimer) clearTimeout(this.drawTimer);
     this.drawTimer = null;

@@ -152,6 +152,8 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('choose_seat'), seat: z.union([chessColor, ludoColor]) }),
   /** Salle d'attente, créateur seulement (mode `host`) : lancer la partie. */
   z.object({ type: z.literal('start_game') }),
+  /** Lot 3 : vote pour une revanche, partie finie (elle part quand tous les joueurs ont voté). */
+  z.object({ type: z.literal('rematch'), want: z.boolean() }),
   /** Salle d'attente, invité seulement : changer le nom affiché aux autres. */
   z.object({ type: z.literal('set_name'), name: guestNameSchema }),
   /** Montrer (ou cacher, null) son heure locale aux autres joueurs. Désactivé par défaut. */
@@ -284,6 +286,20 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     waitingFor: z.number().int().min(0),
     /** G6 : partie d'échecs arbitrée contre Stockfish (le navigateur fait jouer l'ordinateur). */
     aiOpponent: z.object({ seat: seatSchema, level: aiLevelSchema }).optional(),
+    /**
+     * Lot 3 : série de parties dans cette salle. `round` 1 pour la première, 2 pour la revanche…
+     * Heures en ms (serveur). `votes` : sièges qui veulent la revanche ; `belle` : la revanche a
+     * été gagnée par l'autre, la prochaine partie est « la belle ».
+     */
+    series: z
+      .object({
+        round: z.number().int().min(1),
+        startedAt: z.number().int().nonnegative(),
+        endedAt: z.number().int().nonnegative().nullable(),
+        votes: z.array(seatSchema),
+        belle: z.boolean(),
+      })
+      .optional(),
   }),
   z.object({ type: z.literal('game_started'), code: roomCodeSchema }),
   /**
