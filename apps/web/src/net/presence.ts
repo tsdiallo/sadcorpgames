@@ -89,7 +89,7 @@ async function presenceUrl(): Promise<string> {
   });
   if (!res.ok) throw new Error('Pas de compte connecté');
   const { ticket } = (await res.json()) as { ticket: string };
-  return `${defaultServerUrl()}?ticket=${encodeURIComponent(ticket)}`;
+  return `${defaultServerUrl()}&ticket=${encodeURIComponent(ticket)}`;
 }
 
 export const presence = new Presence();

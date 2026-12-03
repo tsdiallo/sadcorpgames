@@ -29,3 +29,13 @@ describe('noms des joueurs dans les messages', () => {
     expect(`${p.name} ${agree(p, 'est', 'sont')} de retour.`).toBe('Rouge est de retour.');
   });
 });
+
+describe('durées affichées', () => {
+  it('formatWait : secondes, minutes, minutes et secondes', async () => {
+    const { formatWait } = await import('./lobby');
+    expect(formatWait(45)).toBe('45 s');
+    expect(formatWait(60)).toBe('1 min');
+    expect(formatWait(90.2)).toBe('1 min 31 s');
+    expect(formatWait(-3)).toBe('0 s');
+  });
+});

@@ -19,7 +19,7 @@ describe('invité : pas d’appel aux API des comptes', () => {
 
   it('adresse du WebSocket : invité sans demande de ticket', async () => {
     const { ticketedServerUrl } = await import('./client');
-    expect(await ticketedServerUrl()).toBe('ws://localhost:5173/ws');
+    expect(await ticketedServerUrl()).toBe('ws://localhost:5173/ws?v=2');
     expect(calls.some((u) => u.includes('ws-ticket'))).toBe(false);
   });
 
@@ -38,6 +38,6 @@ describe('invité : pas d’appel aux API des comptes', () => {
       return Promise.resolve(new Response('{"ticket":"t-1"}', { status: 200 }));
     });
     const { ticketedServerUrl } = await import('./client');
-    expect(await ticketedServerUrl()).toBe('ws://localhost:5173/ws?ticket=t-1');
+    expect(await ticketedServerUrl()).toBe('ws://localhost:5173/ws?v=2&ticket=t-1');
   });
 });

@@ -1,10 +1,17 @@
 import { isSignedIn } from '../account/api';
-import { parseServerMessage, type ClientMessage, type ServerMessage } from '@jeux/protocol';
+import {
+  PROTOCOL_VERSION,
+  parseServerMessage,
+  type ClientMessage,
+  type ServerMessage,
+} from '@jeux/protocol';
 
 /**
- * Connexion WebSocket au serveur de jeu (même origine, chemin /ws). Répond aux pings, se
- * reconnecte seule après une coupure (0,5 s, 1 s, 2 s… jusqu'à 30 s environ), et signale son
- * état. Les messages reçus sont validés par le schéma du protocole.
+ * Connexion WebSocket au serveur de jeu (même origine, chemin /ws?v=<version du protocole>).
+ * Répond aux pings, se reconnecte seule après une coupure (0,5 s, 1 s, 2 s… puis toutes les 15 s
+ * environ, avec un écart aléatoire de ±30 % pour que tous les joueurs ne reviennent pas en même
+ * temps après un redémarrage du serveur), pendant 3 min, et signale son état. Les messages reçus
+ * sont validés par le schéma du protocole ; un type inconnu (serveur plus récent) est ignoré.
  *
  * Phase 3 (G2) : avant CHAQUE ouverture (première connexion comme reconnexion), le client demande
  * un ticket à usage unique (30 s) si un compte est connecté, et ouvre `/ws?ticket=…`. Sans compte,
@@ -12,11 +19,20 @@ import { parseServerMessage, type ClientMessage, type ServerMessage } from '@jeu
  */
 export type NetStatus = 'connecting' | 'open' | 'reconnecting' | 'failed' | 'closed';
 
-const RETRY_DELAYS = [500, 1000, 2000, 4000, 8000, 15000];
+/** Durée pendant laquelle on retente de se reconnecter (redémarrage du serveur compris). */
+export const RETRY_WINDOW_MS = 3 * 60_000;
+const RETRY_MAX_MS = 15_000;
 
+/** Délai avant la tentative n° `attempt` (0, 1, 2…) : exponentiel plafonné, ±30 %. */
+export function retryDelay(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(RETRY_MAX_MS, 500 * 2 ** attempt);
+  return Math.round(base * (0.7 + 0.6 * random()));
+}
+
+/** Adresse du WebSocket, avec la version du protocole du client. */
 export function defaultServerUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${location.host}/ws`;
+  return `${proto}//${location.host}/ws?v=${PROTOCOL_VERSION}`;
 }
 
 /** Adresse du WebSocket avec un ticket de compte si l'on est connecté, sinon en invité. */
@@ -32,7 +48,7 @@ export async function ticketedServerUrl(): Promise<string> {
     });
     if (!res.ok) return base; // 401 : pas de compte connecté → invité
     const { ticket } = (await res.json()) as { ticket?: string };
-    return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base;
+    return ticket ? `${base}&ticket=${encodeURIComponent(ticket)}` : base;
   } catch {
     return base; // API injoignable : le WebSocket dira lui-même si le serveur répond
   }
@@ -42,6 +58,8 @@ export class NetClient {
   private ws: WebSocket | null = null;
   private status: NetStatus = 'closed';
   private attempt = 0;
+  /** Début de la série de tentatives de reconnexion en cours. */
+  private retryStartedAt = 0;
   private retryTimer: number | undefined;
   private closedByUser = false;
   private readonly messageListeners = new Set<(m: ServerMessage) => void>();
@@ -162,8 +180,9 @@ export class NetClient {
   }
 
   private scheduleRetry(): void {
-    const delay = RETRY_DELAYS[this.attempt];
-    if (delay === undefined) {
+    if (this.attempt === 0) this.retryStartedAt = Date.now();
+    const delay = retryDelay(this.attempt);
+    if (Date.now() + delay - this.retryStartedAt > RETRY_WINDOW_MS) {
       this.setStatus('failed');
       return;
     }

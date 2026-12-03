@@ -363,6 +363,10 @@ export function onlineBanner(session: OnlineSession): {
   let override: string | null = null;
   let onAction: (() => void) | null = null;
   let ticker: number | null = null;
+  /** Le serveur a annoncé une mise à jour : la coupure qui suit est attendue. */
+  let restarting = false;
+  /** Ce client est trop ancien : il faut recharger la page. */
+  let outdated = false;
 
   const setAction = (label: string | null, fn: (() => void) | null): void => {
     action.hidden = label === null;
@@ -424,7 +428,12 @@ export function onlineBanner(session: OnlineSession): {
     let line: string | null = null;
     let button: string | null = null;
     let fn: (() => void) | null = null;
-    if (override !== null) line = override;
+    if (outdated) {
+      line =
+        'Une nouvelle version du jeu est disponible. Recharge la page pour continuer : ta place est gardée.';
+      button = 'Recharger';
+      fn = () => location.reload();
+    } else if (override !== null) line = override;
     else if (autoplayMine) {
       line = 'L’ordinateur joue pour toi en attendant. Reprends la main quand tu veux.';
       button = 'Reprendre la main';
@@ -454,10 +463,17 @@ export function onlineBanner(session: OnlineSession): {
 
   const off = session.on((e) => {
     if (e.kind === 'status') {
-      if (e.status === 'reconnecting') override = 'Connexion perdue, on se reconnecte…';
+      if (e.status === 'reconnecting')
+        override = restarting
+          ? 'Mise à jour en cours, la partie reprendra seule dans un instant…'
+          : 'Connexion perdue, on se reconnecte…';
       else if (e.status === 'failed')
         override = 'Le serveur ne répond pas. Vérifie ta connexion, puis recharge la page.';
-      else if (e.status === 'open') override = null;
+      else if (e.status === 'open') {
+        if (restarting) toast('Mise à jour terminée : la partie reprend.');
+        restarting = false;
+        override = null;
+      }
     } else if (e.kind === 'room') {
       syncAutoplay();
       // Un absent revenu (ou parti pour de bon) n'est plus attendu.
@@ -474,7 +490,15 @@ export function onlineBanner(session: OnlineSession): {
         'Cette salle n’existe plus (le serveur a sans doute redémarré). Reviens à l’accueil pour créer une nouvelle salle.';
     } else if (e.kind === 'message') {
       const m = e.message;
-      if (m.type === 'opponent_disconnected') {
+      if (m.type === 'server_restarting') {
+        restarting = true;
+        override = `Mise à jour dans ${formatWait(m.etaSeconds)}, la partie reprendra seule.`;
+      } else if (
+        m.type === 'error' &&
+        (m.code === 'outdated-client' || m.message === 'Nouvelle version, recharge la page.')
+      ) {
+        outdated = true;
+      } else if (m.type === 'opponent_disconnected') {
         away = {
           seat: m.seat,
           since: Date.now(),
