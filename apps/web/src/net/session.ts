@@ -1,6 +1,6 @@
 import type { ClientMessage, Seat, SeatInfo, ServerMessage } from '@jeux/protocol';
 import { NetClient, type NetStatus } from './client';
-import { clearIdentity, loadIdentity, saveIdentity } from './identity';
+import { clearIdentity, loadIdentity, releaseIdentity, saveIdentity } from './identity';
 
 /**
  * Session en ligne côté client : une salle, une connexion. Garde le dernier état de salle et le
@@ -16,8 +16,15 @@ export type SessionEvent =
   | { kind: 'status'; status: NetStatus }
   /** La salle n'existe plus côté serveur (par exemple après un redémarrage). */
   | { kind: 'lost' }
-  /** Le même compte a repris ce siège dans un autre onglet : cet onglet se déconnecte. */
+  /** Ce siège a été repris dans un autre onglet (ou appareil) : cet onglet se déconnecte. */
   | { kind: 'moved' };
+
+/**
+ * Place voulue en rejoignant : `auto` reprend le siège de l'onglet s'il est libre (sinon erreur
+ * `seat-elsewhere`), `mine` le reprend même s'il est ouvert ailleurs (l'autre onglet est alors
+ * déconnecté), `other` demande une autre place libre.
+ */
+export type SeatChoice = 'auto' | 'mine' | 'other';
 
 export class OnlineSession {
   room: RoomState | null = null;
@@ -62,10 +69,21 @@ export class OnlineSession {
   }
 
   /** Rejoint une salle (en reprenant son siège si cet onglet en a un pour cette salle). */
-  static async join(game: 'chess' | 'ludo', code: string): Promise<OnlineSession> {
+  static async join(
+    game: 'chess' | 'ludo',
+    code: string,
+    choice: SeatChoice = 'auto',
+  ): Promise<OnlineSession> {
+    const found = choice === 'other' ? null : await loadIdentity(code);
+    if (found?.elsewhere && choice === 'auto') {
+      throw new OnlineError(
+        'Ta place dans cette salle est déjà ouverte dans un autre onglet de ce navigateur.',
+        'seat-elsewhere',
+      );
+    }
     const client = new NetClient();
     await client.connect();
-    const session = new OnlineSession(game, client, code, await loadIdentity(code));
+    const session = new OnlineSession(game, client, code, found?.playerId ?? null);
     const answer = await session.waitFor(
       (m) => m.type === 'room_state' || m.type === 'error',
       () => client.send(session.joinMessage()),
@@ -139,6 +157,7 @@ export class OnlineSession {
       this.emit({ kind: 'lost' });
     } else if (m.type === 'error' && m.code === 'moved-elsewhere') {
       // Plus de reconnexion automatique : sinon les deux onglets se reprendraient le siège.
+      releaseIdentity(this.code);
       this.client.close();
       this.emit({ kind: 'moved' });
     }

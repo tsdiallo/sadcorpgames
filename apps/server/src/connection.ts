@@ -47,14 +47,14 @@ export class ClientConnection implements Connection {
     return this.account ? `u:${this.account.userId}` : `ip:${this.ip}`;
   }
 
-  /** Le siège a été repris par un autre onglet du même compte : on prévient puis on détache. */
+  /** Le siège a été repris par un autre onglet (ou appareil) : on prévient puis on détache. */
   movedElsewhere(): void {
     this.room = null;
     this.member = null;
     this.send({
       type: 'error',
       code: 'moved-elsewhere',
-      message: 'Cette partie est maintenant ouverte dans un autre onglet.',
+      message: 'Ta place a été reprise dans un autre onglet ou sur un autre appareil.',
     });
   }
 
@@ -131,8 +131,10 @@ export class ClientConnection implements Connection {
       if (!res.ok) {
         const text =
           res.error === 'seat-taken'
-            ? 'Ce siège est déjà utilisé dans un autre onglet.'
-            : 'Cette salle est complète.';
+            ? 'Cette place est déjà prise.'
+            : room.isStarted
+              ? 'La partie a déjà commencé : il n’y a plus de place libre.'
+              : 'Cette salle est complète.';
         this.send({ type: 'error', code: res.error, message: text });
         return;
       }

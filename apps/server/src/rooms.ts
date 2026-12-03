@@ -146,9 +146,11 @@ export abstract class Room {
       // Invité : reprise par playerId (jamais le siège d'un compte).
       const existing = this.members.find((m) => m.playerId === playerId && m.userId === null);
       if (existing) {
-        // Un siège encore tenu par une connexion active ne peut pas être repris (autre onglet).
-        if (existing.conn && existing.conn.id !== conn.id)
-          return { ok: false, error: 'seat-taken' };
+        // Le jeton de reprise (playerId) vaut preuve : seul l'onglet qui l'a reçu le connaît. Une
+        // connexion encore ouverte sur ce siège (onglet dupliqué, socket à demi fermée) est
+        // déconnectée avec un message. Sans jeton, on n'obtient jamais un siège occupé.
+        if (existing.conn && existing.conn.id !== conn.id) existing.conn.movedElsewhere();
+        existing.conn = null;
         this.attach(existing, conn);
         return { ok: true, member: existing };
       }

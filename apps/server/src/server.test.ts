@@ -117,12 +117,30 @@ describe('salle d’échecs', () => {
     expect(chessState(back.socket)?.status).toBe('playing');
   });
 
-  it('un autre onglet ne peut pas prendre un siège encore connecté', () => {
-    const { host, client, code } = startedChess();
+  it('sans jeton de reprise, personne ne prend le siège d’un joueur encore connecté', () => {
+    const { host, guest, client, code } = startedChess();
+    const tab = client('10.0.0.1'); // même navigateur que l'hôte, sans son jeton
+    tab.send({ type: 'join_room', code });
+    expect(tab.socket.last('error')?.code).toBe('room-full');
+    expect(host.socket.last('error')).toBeUndefined();
+    expect(guest.socket.last('error')).toBeUndefined();
+  });
+
+  it('l’onglet qui a le jeton reprend son siège ; l’ancien onglet est prévenu et détaché', () => {
+    const { host, guest, client, code } = startedChess();
     const playerId = host.socket.last('room_state')?.you.playerId;
     const tab = client('10.0.0.1');
     tab.send({ type: 'join_room', code, playerId });
-    expect(tab.socket.last('error')?.code).toBe('seat-taken');
+    expect(tab.socket.last('room_state')?.you.seat).toBe('w');
+    expect(host.socket.last('error')?.code).toBe('moved-elsewhere');
+    // L'ancien onglet ne joue plus ; le nouveau, si.
+    host.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    expect(chessState(guest.socket)?.moves).toHaveLength(0);
+    tab.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    expect(chessState(guest.socket)?.moves).toHaveLength(1);
+    // La fermeture de l'ancien onglet ne déclare pas le joueur absent.
+    host.conn.closed();
+    expect(guest.socket.last('opponent_disconnected')).toBeUndefined();
   });
 
   it('au-delà de 3 minutes sans reconnexion : partie interrompue (aborted)', () => {

@@ -29,6 +29,7 @@ import { h, replace } from '../ui/dom';
 import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
+import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
 import { describeEvent } from './describe';
@@ -103,18 +104,20 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
 
   const roomCode = ctx.route['code'];
   if (roomCode) {
-    replace(
+    joinRoomFlow({
       root,
-      h(
-        'div',
-        { class: 'loader', role: 'status' },
-        h('div', { class: 'loader-bar' }),
-        'Connexion à la salle…',
-      ),
-    );
-    OnlineSession.join('ludo', roomCode.toUpperCase()).then(enterRoom, (err: unknown) =>
-      show(() => errorScreen(root, 'Impossible de rejoindre la salle', describeOnlineError(err))),
-    );
+      game: 'ludo',
+      code: roomCode.toUpperCase(),
+      show,
+      loading: (text) => {
+        replace(
+          root,
+          h('div', { class: 'loader', role: 'status' }, h('div', { class: 'loader-bar' }), text),
+        );
+        return { unmount: () => replace(root) };
+      },
+      enter: enterRoom,
+    });
   } else if (ctx.params.get('resume') === '1') {
     const saved = loadLudoGame();
     if (saved) startGame(saved);

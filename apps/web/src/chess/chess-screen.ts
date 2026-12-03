@@ -22,6 +22,7 @@ import { h, replace } from '../ui/dom';
 import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
+import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { createChessStore } from './chess-store';
 import { AiPlayer } from './engine/ai-player';
@@ -130,10 +131,14 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
   const roomCode = ctx.route['code'];
   const fen = ctx.params.get('fen');
   if (roomCode) {
-    show(() => loadingScreen(root, 'Connexion à la salle…'));
-    OnlineSession.join('chess', roomCode.toUpperCase()).then(enterRoom, (err: unknown) =>
-      show(() => errorScreen(root, 'Impossible de rejoindre la salle', describeOnlineError(err))),
-    );
+    joinRoomFlow({
+      root,
+      game: 'chess',
+      code: roomCode.toUpperCase(),
+      show,
+      loading: (text) => loadingScreen(root, text),
+      enter: enterRoom,
+    });
   } else if (fen) {
     let game: ChessGameState | null = null;
     try {
