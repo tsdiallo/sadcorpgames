@@ -29,6 +29,7 @@ import { levelById } from './engine/levels';
 import { EngineError } from './engine/uci';
 import { COLOR_NAME, describeMove, describeResult, sanToFrench } from './notation';
 import { handleSquareClick } from './selection';
+import { gameHeading, hasEngineOpponent, opponentLoading, type ChessGameMode } from './game-mode';
 import { newId, setupScreen } from './setup-screen';
 import { ChessView } from './view3d';
 
@@ -264,6 +265,11 @@ function gameScreen(
   // Couleur de ce joueur : contre l'IA, ou en ligne (null : deux joueurs sur l'appareil).
   const human: Color | null = online ? online.color : ai ? opposite(ai) : null;
   const level = initial.engine ? levelById(initial.engine.level) : null;
+  // Partie arbitrée contre Stockfish (G6) : en ligne pour le serveur, « contre l'IA » pour le joueur.
+  const onlineAi = online?.aiOpponent ?? null;
+  const mode: ChessGameMode = onlineAi ? 'arbitrated' : online ? 'online' : ai ? 'ai' : 'hotseat';
+  /** Camp de l'ordinateur (local ou arbitré), ou null contre un humain. */
+  const engineSide: Color | null = ai ?? onlineAi?.seat ?? null;
 
   const orientationFor = (game: ChessGameState): Color =>
     human ?? (settings.rotateBoard ? game.turn : 'w');
@@ -282,8 +288,15 @@ function gameScreen(
   );
   const btnReplay = h('button', { class: 'btn', type: 'button' }, 'Revoir le dernier coup');
   const btnUndo = h('button', { class: 'btn', type: 'button' }, 'Annuler le coup');
+  const heading = gameHeading(mode, {
+    human,
+    levelLabel: (onlineAi ? levelById(onlineAi.level) : level)?.label,
+    roomCode: online?.session.code,
+  });
   // Contre Stockfish, pas de nulle « diplomatique » : seule une nulle constatée par chess.js existe.
-  const btnDraw = ai ? null : h('button', { class: 'btn', type: 'button' }, 'Proposer nulle');
+  const btnDraw = heading.canOfferDraw
+    ? h('button', { class: 'btn', type: 'button' }, 'Proposer nulle')
+    : null;
   const btnResign = h('button', { class: 'btn btn-danger', type: 'button' }, 'Abandonner');
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
   const btnPgn = h('button', { class: 'btn', type: 'button' }, 'Copier le PGN');
@@ -291,25 +304,13 @@ function gameScreen(
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
 
-  const title = online
-    ? 'Échecs — en ligne'
-    : ai
-      ? 'Échecs — contre l’ordinateur'
-      : 'Échecs — 2 joueurs';
+  const title = heading.title;
+  // L'adresse /chess/room/… donne « Échecs en ligne » : une partie arbitrée est « contre l'IA ».
+  if (mode === 'arbitrated') document.title = 'Échecs contre l’IA — Salle de jeux 3D';
   const banner = online ? onlineBanner(online.session, (seat) => COLOR_NAME[seat as Color]) : null;
-  const subtitle = online
-    ? h(
-        'p',
-        { class: 'muted', style: 'margin:0' },
-        `Salle ${online.session.code}. Tu joues les ${COLOR_NAME[online.color]}.`,
-      )
-    : ai && human && level
-      ? h(
-          'p',
-          { class: 'muted', style: 'margin:0' },
-          `Niveau : ${level.label}. Tu joues les ${COLOR_NAME[human]}.`,
-        )
-      : null;
+  const subtitle = heading.subtitle
+    ? h('p', { class: 'muted', style: 'margin:0' }, heading.subtitle)
+    : null;
 
   replace(
     root,
@@ -319,7 +320,7 @@ function gameScreen(
       overlay: [turnPill],
       recenter: btnView,
       info: [banner?.element ?? null, resultBox],
-      // Au plus 3 actions : « Annuler le coup » contre l'ordinateur seulement, jamais en ligne.
+      // Au plus 3 actions : « Annuler le coup » contre l'ordinateur en local seulement.
       actions: [ai ? btnUndo : null, btnResign],
       menu: [
         subtitle,
@@ -378,13 +379,13 @@ function gameScreen(
 
   // --- Moteur (mode IA)
   let player: AiPlayer | null = null;
-  let engineReady = ai === null;
+  // Moteur de l'adversaire prêt ? Toujours vrai contre un humain.
+  let engineReady = !hasEngineOpponent(mode);
   let requestId = 0;
 
   const isThinking = (): boolean => store.getState().game.engine?.status === 'thinking';
 
   // --- Partie arbitrée contre Stockfish (G6) : le moteur tourne ici, le serveur valide.
-  const onlineAi = online?.aiOpponent ?? null;
   let onlineEngine: AiPlayer | null = null;
   let onlineAiAsked = -1;
   const maybeOnlineAiMove = (): void => {
@@ -410,15 +411,23 @@ function gameScreen(
       (p) => {
         if (disposed) return p.dispose();
         onlineEngine = p;
+        engineReady = true;
+        renderPanel();
         maybeOnlineAiMove();
       },
-      () => toast('Le moteur Stockfish n’a pas pu se charger dans ce navigateur.', 6000),
+      () => {
+        if (disposed) return;
+        // Plateau rendu utilisable (le menu permet d'abandonner) ; le message explique l'arrêt.
+        engineReady = true;
+        renderPanel();
+        toast('Le moteur Stockfish n’a pas pu se charger dans ce navigateur.', 6000);
+      },
     );
   }
   /** L'humain peut-il agir sur le plateau maintenant ? */
   const humanCanPlay = (game: ChessGameState): boolean =>
     online
-      ? game.status === 'playing' && game.turn === online.color
+      ? engineReady && game.status === 'playing' && game.turn === online.color
       : ai === null || (engineReady && game.turn === human && game.engine?.status !== 'thinking');
 
   /** Joue un coup : localement, ou proposé au serveur qui le valide puis diffuse l'état. */
@@ -493,12 +502,12 @@ function gameScreen(
 
   const turnText = (game: ChessGameState): string => {
     if (game.status !== 'playing') return 'Partie terminée';
+    if (opponentLoading(mode, engineReady)) return 'Chargement de l’adversaire…';
     if (online) {
       if (game.turn === online.color) return 'À toi de jouer';
       return online.aiOpponent ? 'L’ordinateur réfléchit…' : 'Au tour de ton adversaire';
     }
     if (!ai) return `Trait aux ${COLOR_NAME[game.turn]}`;
-    if (!engineReady) return 'Chargement de l’adversaire…';
     if (game.turn === ai) return 'L’adversaire réfléchit…';
     return 'À toi de jouer';
   };
@@ -506,7 +515,7 @@ function gameScreen(
   const renderPanel = (): void => {
     const game = store.getState().game;
     const playing = game.status === 'playing';
-    const waiting = ai !== null && playing && (!engineReady || game.turn === ai);
+    const waiting = engineSide !== null && playing && (!engineReady || game.turn === engineSide);
 
     replace(
       turnPill,
@@ -518,7 +527,7 @@ function gameScreen(
     );
     turnPill.classList.toggle('is-check', playing && game.inCheck);
     // Adversaire en chargement : plateau grisé (les taps sont déjà ignorés, voir humanCanPlay).
-    stage.classList.toggle('is-waiting', ai !== null && !engineReady);
+    stage.classList.toggle('is-waiting', opponentLoading(mode, engineReady));
 
     if (playing) {
       resultBox.hidden = true;
@@ -587,7 +596,7 @@ function gameScreen(
         message += ` ${r.title}. ${r.detail}`;
       } else {
         if (game.inCheck) message += ' Échec !';
-        message += ai
+        message += human
           ? game.turn === human
             ? ' À toi de jouer.'
             : ''

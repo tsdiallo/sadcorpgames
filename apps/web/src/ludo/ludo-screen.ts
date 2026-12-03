@@ -539,12 +539,19 @@ function gameScreen(
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
   const btnHome = h('button', { class: 'btn', type: 'button' }, 'Quitter');
 
+  // En ligne avec un seul humain : partie arbitrée contre l'IA du serveur (G6), pas « en ligne ».
+  const arbitrated =
+    online !== undefined &&
+    initial.players.every((p) => p.type === 'ai' || p.color === online.color);
+  if (arbitrated) document.title = 'Ludo contre l’IA — Salle de jeux 3D';
   replace(
     root,
     gameLayout({
-      title: online
-        ? `Ludo en ligne — ${initial.playerCount} joueurs`
-        : `Ludo — ${initial.playerCount} joueurs`,
+      title: arbitrated
+        ? `Ludo — contre l’IA, ${initial.playerCount} joueurs`
+        : online
+          ? `Ludo en ligne — ${initial.playerCount} joueurs`
+          : `Ludo — ${initial.playerCount} joueurs`,
       stage,
       overlay: [turnPill],
       recenter: btnView,
@@ -561,7 +568,9 @@ function gameScreen(
           ? h(
               'p',
               { class: 'muted', style: 'margin:0' },
-              `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
+              arbitrated
+                ? `Partie arbitrée. Tu joues ${COLOR_NAMES_FR[online.color]}.`
+                : `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
             )
           : null,
         online ? null : h('div', { class: 'btn-row' }, btnNew),
