@@ -1842,3 +1842,93 @@ dialog:not(.drawer) {
   padding: 10px 10px 4px;
   border-top: 1px solid var(--glass-edge);
 }
+
+/* ---------- Écran de fin de partie (lot 5a) ---------- */
+
+dialog.end-screen {
+  width: min(400px, calc(100vw - 32px));
+  text-align: center;
+}
+
+.end-step {
+  margin-top: 14px;
+  animation: pill-in var(--dur) var(--spring) both;
+}
+
+.end-step:first-child {
+  margin-top: 0;
+}
+
+/* Étape pas encore révélée : elle garde sa place (pas de saut de mise en page). */
+.end-step.is-pending {
+  visibility: hidden;
+  animation: none;
+}
+
+.end-result h2 {
+  font-size: 1.6rem;
+  margin: 2px 0 6px;
+}
+
+.end-game,
+.end-note,
+.xp-count {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.end-gains {
+  margin: 0 0 4px;
+  font-weight: var(--weight-strong);
+}
+
+.xp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.xp-gained {
+  color: var(--accent-ink);
+}
+
+.xp-bar {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.xp-fill {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.xp-count {
+  margin-top: 6px;
+}
+
+.level-up {
+  margin: 8px 0 0;
+  font-weight: var(--weight-strong);
+  animation: pill-in var(--dur) var(--spring) both;
+}
+
+.end-quests h3,
+.end-achievements h3 {
+  font-size: 1rem;
+  margin: 0 0 6px;
+}
+
+.end-quests li,
+.end-achievements li {
+  text-align: left;
+}
+
+.end-quests li.is-done {
+  font-weight: var(--weight-strong);
+}

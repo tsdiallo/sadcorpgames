@@ -142,6 +142,10 @@ void import('./net/presence').then((m) => m.presence.sync());
 void import('./net/invitations').then((m) => m.initInvitationCards());
 // Gains et succès de fin de partie (G6).
 void import('./net/rewards-toast').then((m) => m.initRewardsToasts());
+// Écran de fin : résultat, XP et niveau, succès (lot 5a).
+void Promise.all([import('./net/presence'), import('./ui/end-screen')]).then(([p, e]) =>
+  e.initEndScreens(p.presence),
+);
 
 // PWA (bonus) : le service worker n'est enregistré qu'en production (pas de cache en développement).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
