@@ -1,3 +1,4 @@
+import { livePresenceControl, liveSender, onLiveSignal } from '../net/live-presence';
 import {
   COLORS,
   COLOR_LETTERS,
@@ -612,6 +613,9 @@ function gameScreen(
   const alerts = online ? turnAlert(online.session) : null;
   const end = online ? endPanel(online.session) : null;
   const timers = online ? ludoTurnTimer(online.session) : null;
+  // Présence vivante (lot 3) : coupée par défaut, active si tous les joueurs l'acceptent.
+  const live = online ? livePresenceControl(online.session, 'ludo') : null;
+  const liveOut = online ? liveSender(online.session) : null;
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
@@ -619,6 +623,24 @@ function gameScreen(
 
   const handoff = h('div', { class: 'result', hidden: true });
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
+  // Présence vivante : main d'un autre joueur qui secoue le dé, près de son écurie.
+  const hand = h('span', { class: 'live-hand' });
+  hand.innerHTML =
+    '<svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><g fill="currentColor">' +
+    '<rect x="6" y="12" width="20" height="16" rx="6"/><circle cx="9" cy="12.5" r="3.5"/>' +
+    '<circle cx="14" cy="10.5" r="3.5"/><circle cx="19" cy="10.5" r="3.5"/>' +
+    '<circle cx="24" cy="12.5" r="3.5"/></g></svg>';
+  const liveShake = h(
+    'div',
+    { class: 'live-shake', hidden: true, 'aria-hidden': 'true' },
+    hand,
+    h(
+      'span',
+      { class: 'die-face' },
+      ...Array.from({ length: 5 }, () => h('span', { class: 'pip' })),
+    ),
+  );
+  let shakeTimer: ReturnType<typeof setTimeout> | null = null;
   // Le dé : un bouton rond posé près de l'écurie du joueur qui doit lancer (clavier compris).
   const btnRoll = h(
     'button',
@@ -699,13 +721,14 @@ function gameScreen(
     status: players
       ? h('div', { class: 'status-stack' }, turnPill, timers?.element ?? null, players.strip)
       : turnPill,
-    overlay: [btnRoll],
+    overlay: [btnRoll, liveShake],
     float: [banner?.element ?? null, arrival, handoff, resultBox, moveList],
     recenter: btnView,
     actions: [online ? btnResign : btnNew],
     sections: [
       players?.details ?? null,
       alerts?.control ?? null,
+      live?.element ?? null,
       h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
       // Journal complet, replié par défaut (tous les joueurs, IA comprise ; gardé au rechargement).
       h(
@@ -1119,6 +1142,31 @@ function gameScreen(
   };
 
   btnRoll.addEventListener('click', roll);
+  // Présence vivante : la main qui hésite sur le dé (survol, appui, focus clavier).
+  const shake = (): void => liveOut?.send('shake');
+  btnRoll.addEventListener('pointerenter', shake);
+  btnRoll.addEventListener('pointermove', shake);
+  btnRoll.addEventListener('pointerdown', shake);
+  btnRoll.addEventListener('focus', shake);
+  const showShake = (seat: LudoColor): void => {
+    const w = stage.clientWidth;
+    const hgt = stage.clientHeight;
+    const p = view.yardScreenPoint(seat, w > hgt ? 'x' : 'z');
+    if (!p) return;
+    liveShake.className = `live-shake seat-${seat}`;
+    liveShake.style.left = `${Math.min(w - 40, Math.max(40, p.x))}px`;
+    liveShake.style.top = `${Math.min(hgt - 34, Math.max(94, p.y))}px`;
+    liveShake.hidden = false;
+    if (shakeTimer) clearTimeout(shakeTimer);
+    shakeTimer = setTimeout(() => (liveShake.hidden = true), 900);
+  };
+  const offLive = online
+    ? onLiveSignal(online.session, (signal) => {
+        if (signal.kind === 'shake' && online.session.room?.livePresence?.active) {
+          showShake(signal.seat as LudoColor);
+        }
+      })
+    : null;
   fast.addEventListener('change', () => {
     saveFastAnimations(fast.checked);
     view.setTimings(timings());
@@ -1240,6 +1288,10 @@ function gameScreen(
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();
+      live?.dispose();
+      liveOut?.dispose();
+      offLive?.();
+      if (shakeTimer) clearTimeout(shakeTimer);
       layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();

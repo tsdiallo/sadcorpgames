@@ -50,6 +50,8 @@ export interface Highlights {
   targets: { square: Square; capture: boolean }[];
   lastMove: { from: Square; to: Square } | null;
   check: Square | null;
+  /** Lot 3, présence vivante : pièce que l'adversaire regarde (ou tient, `touched`). */
+  presence?: { square: Square; touched: boolean } | null;
 }
 
 export interface ChessViewOptions {
@@ -101,6 +103,9 @@ interface PieceData {
 export class ChessView {
   /** Clic / tap sur une case (null : en dehors de l'échiquier). */
   onSquareClick: (square: Square | null) => void = () => {};
+  /** Case survolée à la souris (null : hors de l'échiquier). Seulement si la case change. */
+  onSquareHover: (square: Square | null) => void = () => {};
+  private hovered: Square | null = null;
   /**
    * Glisser-déposer (bonus) : `canDrag(case)` dit si la pièce de cette case peut être saisie
    * (pièce du camp au trait, joueur autorisé) ; `onDrop(de, vers)` propose le coup et retourne
@@ -125,7 +130,14 @@ export class ChessView {
     BufferGeometry
   >;
   private readonly markerMat: Record<
-    'selected' | 'last' | 'lastFrame' | 'target' | 'check' | 'checkHalo',
+    | 'selected'
+    | 'last'
+    | 'lastFrame'
+    | 'target'
+    | 'check'
+    | 'checkHalo'
+    | 'presence'
+    | 'presenceTouch',
     MeshBasicMaterial
   >;
   /** Lumière douce à cône serré sur la case d'arrivée du dernier coup (éteinte sinon). */
@@ -156,6 +168,12 @@ export class ChessView {
       reducedMotion: options.reducedMotion,
     });
     this.stage.onTap = (x, y) => this.onSquareClick(this.pick(x, y));
+    this.stage.onHover = (p) => {
+      const square = p ? this.pick(p.x, p.y) : null;
+      if (square === this.hovered) return;
+      this.hovered = square;
+      this.onSquareHover(square);
+    };
     this.stage.onDragStart = (x, y) => this.dragStart(x, y);
     this.stage.onDragMove = (x, y) => this.dragMove(x, y);
     this.stage.onDragEnd = (x, y) => this.dragEnd(x, y);
@@ -243,6 +261,9 @@ export class ChessView {
       target: flat(0x0f3d33, 0.7),
       check: flat(0xe5484d, 0.95),
       checkHalo: glow(0xff3b3b, 0.5),
+      // Présence vivante : lueur froide et discrète, distincte de la sélection (dorée).
+      presence: glow(0x7cc4ff, 0.18),
+      presenceTouch: glow(0x7cc4ff, 0.32),
     };
     this.owned.push(...Object.values(this.markerGeo), ...Object.values(this.markerMat));
 
@@ -335,6 +356,10 @@ export class ChessView {
           halo.opacity = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(now / 260));
         });
       }
+    }
+    if (h.presence) {
+      const mat = h.presence.touched ? this.markerMat.presenceTouch : this.markerMat.presence;
+      add(this.markerGeo.halo, mat, h.presence.square, 0.0065);
     }
     if (h.selected) add(this.markerGeo.square, this.markerMat.selected, h.selected, 0.006);
     for (const t of h.targets) {

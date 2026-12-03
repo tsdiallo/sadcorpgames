@@ -157,6 +157,20 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
   /** Lot 3 (créateur seulement) : verrouiller la salle, exclure un joueur. */
   z.object({ type: z.literal('lock_room'), locked: z.boolean() }),
   z.object({ type: z.literal('kick'), seat: z.union([chessColor, ludoColor]) }),
+  /**
+   * Lot 3, présence vivante : accord de ce joueur (coupée par défaut). Elle n'est active que si
+   * tous les joueurs humains l'acceptent, et jamais avec une pendule rapide.
+   */
+  z.object({ type: z.literal('live_presence'), on: z.boolean() }),
+  /**
+   * Signal de présence vivante : pièce regardée (`look`) ou prise en main (`touch`) aux échecs,
+   * case `null` pour effacer ; main qui secoue le dé au Ludo (`shake`). Limité en débit.
+   */
+  z.object({
+    type: z.literal('live_signal'),
+    kind: z.enum(['look', 'touch', 'shake']),
+    square: square.nullable().optional(),
+  }),
   /** Salle d'attente, invité seulement : changer le nom affiché aux autres. */
   z.object({ type: z.literal('set_name'), name: guestNameSchema }),
   /** Montrer (ou cacher, null) son heure locale aux autres joueurs. Désactivé par défaut. */
@@ -289,6 +303,13 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     startMode: z.enum(['auto', 'host']).optional(),
     /** Lot 3 : salle verrouillée par le créateur (plus de nouveaux joueurs). */
     locked: z.boolean().optional(),
+    /**
+     * Lot 3, présence vivante (salles à plusieurs humains) : `allowed` faux avec une pendule
+     * rapide ; `votes` : sièges qui l'acceptent ; `active` : tous l'acceptent.
+     */
+    livePresence: z
+      .object({ allowed: z.boolean(), active: z.boolean(), votes: z.array(seatSchema) })
+      .optional(),
     /** Places libres qu'un joueur peut prendre avant le lancement. */
     freeSeats: z.array(seatSchema).optional(),
     seats: z.array(seatInfoSchema),
@@ -388,6 +409,13 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     secondsLeft: z.number().int().min(0),
   }),
   z.object({ type: z.literal('error'), code: errorCodeSchema, message: z.string() }),
+  /** Lot 3 : signal de présence vivante d'un autre joueur (jamais envoyé à son auteur). */
+  z.object({
+    type: z.literal('live_signal'),
+    seat: seatSchema,
+    kind: z.enum(['look', 'touch', 'shake']),
+    square: square.nullable().optional(),
+  }),
   /** `off` : décalage estimé de l'horloge du client sur celle du serveur (ms, client − serveur). */
   z.object({ type: z.literal('ping'), t: z.number(), off: z.number().finite().optional() }),
   /** Phase 3 (G3) : statut d'un ami, tel que la confidentialité de cet ami permet de le voir. */

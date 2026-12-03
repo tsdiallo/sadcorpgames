@@ -88,6 +88,11 @@ export class ChessRoom extends Room {
     return this.ai ? [this.ai.color] : [];
   }
 
+  /** Présence vivante : jamais en pendule rapide (sans pendule ou en correspondance seulement). */
+  protected override livePresenceAllowed(): boolean {
+    return this.clockMode === 'none' || this.clockMode === 'corr-24h';
+  }
+
   protected override roomExtras() {
     return this.ai ? { aiOpponent: { seat: this.ai.color, level: this.ai.level } } : {};
   }

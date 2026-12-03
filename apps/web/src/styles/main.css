@@ -889,6 +889,64 @@ dialog.drawer::backdrop {
   transform: translate(-50%, -50%) scale(0.94);
 }
 
+/* Présence vivante (lot 3) : main d'un autre joueur qui secoue le dé, près de son écurie. */
+.live-shake {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px 6px 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 2px solid rgb(255 255 255 / 70%);
+  background: rgb(251 248 241 / 92%);
+  color: #3a2d22;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
+  pointer-events: none;
+  animation: live-shake 0.28s ease-in-out infinite alternate;
+}
+
+.live-shake[hidden] {
+  display: none;
+}
+
+.live-shake.seat-red {
+  border-color: #d64541;
+}
+
+.live-shake.seat-green {
+  border-color: #2f9e5b;
+}
+
+.live-shake.seat-yellow {
+  border-color: #e2b43a;
+}
+
+.live-shake.seat-blue {
+  border-color: #2f6fd6;
+}
+
+@keyframes live-shake {
+  from {
+    transform: translate(-50%, -50%) rotate(-9deg);
+  }
+
+  to {
+    transform: translate(-50%, -50%) rotate(9deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-shake {
+    animation: none;
+  }
+}
+
+.live-control,
+.lock-control {
+  margin-top: 6px;
+}
+
 /* Face « 5 » dessinée en CSS : aucun glyphe dépendant des polices. */
 .die-face {
   display: grid;

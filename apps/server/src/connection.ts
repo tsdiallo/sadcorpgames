@@ -258,6 +258,12 @@ export class ClientConnection implements Connection {
       return;
     }
 
+    // Présence vivante : débit limité par la salle (signaux en trop ignorés), hors du budget des
+    // actions de jeu pour qu'un regard ne retarde jamais un coup.
+    if (message.type === 'live_signal') {
+      if (this.room && this.member) this.room.liveSignal(this.member, message);
+      return;
+    }
     if (!this.limits.game.take(this.rateKey)) {
       this.send({ type: 'error', code: 'rate-limited', message: 'Trop de messages.' });
       return this.penalize();

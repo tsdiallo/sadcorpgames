@@ -61,6 +61,8 @@ export class BoardStage {
   readonly tweens = new TweenRunner();
   /** Tap / clic court sur le canvas, hors vue libre. */
   onTap: (clientX: number, clientY: number) => void = () => {};
+  /** Souris qui survole le canvas sans bouton enfoncé (null : elle l'a quitté). */
+  onHover: (point: { x: number; y: number } | null) => void = () => {};
   /** Début d'un glissement depuis ce point ; retourner true pour le prendre en charge. */
   onDragStart: (clientX: number, clientY: number) => boolean = () => false;
   onDragMove: (clientX: number, clientY: number) => void = () => {};
@@ -420,7 +422,10 @@ export class BoardStage {
   private readonly onContextMenu = (ev: Event): void => ev.preventDefault();
 
   private readonly onPointerLeave = (ev: PointerEvent): void => {
-    if (ev.pointerType === 'mouse') this.onPreviewEnd();
+    if (ev.pointerType === 'mouse') {
+      this.onPreviewEnd();
+      this.onHover(null);
+    }
   };
 
   private readonly onWheel = (ev: WheelEvent): void => {
@@ -429,7 +434,11 @@ export class BoardStage {
   };
 
   private readonly onPointerDown = (ev: PointerEvent): void => this.input.down(ev);
-  private readonly onPointerMove = (ev: PointerEvent): void => this.input.move(ev);
+  private readonly onPointerMove = (ev: PointerEvent): void => {
+    this.input.move(ev);
+    if (ev.pointerType === 'mouse' && ev.buttons === 0)
+      this.onHover({ x: ev.clientX, y: ev.clientY });
+  };
   private readonly onPointerUp = (ev: PointerEvent): void => this.input.up(ev);
   private readonly onPointerCancel = (ev: PointerEvent): void => this.input.cancel(ev);
   private readonly onLostCapture = (ev: PointerEvent): void => this.input.lost(ev);

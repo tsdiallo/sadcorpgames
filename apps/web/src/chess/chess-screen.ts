@@ -38,6 +38,7 @@ import { handleSquareClick } from './selection';
 import { gameHeading, hasEngineOpponent, opponentLoading, type ChessGameMode } from './game-mode';
 import { newId, setupScreen } from './setup-screen';
 import { ChessView } from './view3d';
+import { fenColorAt, livePresenceControl, liveSender, onLiveSignal } from '../net/live-presence';
 
 /**
  * Écran /chess : configuration puis partie (deux joueurs sur le même appareil, ou contre
@@ -342,6 +343,12 @@ function gameScreen(
   const players = online ? playersPanel(online.session) : null;
   const alerts = online ? turnAlert(online.session) : null;
   const timers = online ? chessClocks(online.session) : null;
+  // Présence vivante (lot 3) : coupée par défaut, active si les deux joueurs l'acceptent.
+  const live = online ? livePresenceControl(online.session, 'chess') : null;
+  const liveOut = online ? liveSender(online.session) : null;
+  /** Pièce que l'adversaire regarde ou touche (null : rien à montrer). */
+  let remoteLook: { square: Square; touched: boolean } | null = null;
+  let sentTouch: Square | null = null;
   const subtitle = heading.subtitle
     ? h('p', { class: 'muted', style: 'margin:0' }, heading.subtitle)
     : null;
@@ -374,6 +381,7 @@ function gameScreen(
     sections: [
       players?.details ?? null,
       alerts?.control ?? null,
+      live?.element ?? null,
       h(
         'details',
         { open: true },
@@ -548,7 +556,13 @@ function gameScreen(
       targets,
       lastMove: game.lastMove ? { from: game.lastMove.from, to: game.lastMove.to } : null,
       check: game.inCheck ? kingSquare(game.fen, game.turn) : null,
+      presence: online?.session.room?.livePresence?.active ? remoteLook : null,
     });
+    // Présence vivante : la pièce prise en main (ou lâchée) est signalée à l'adversaire.
+    if (liveOut && selected !== sentTouch) {
+      sentTouch = selected;
+      liveOut.send(selected ? 'touch' : 'look', selected);
+    }
   };
 
   const turnText = (game: ChessGameState): string => {
@@ -686,6 +700,7 @@ function gameScreen(
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
       const game = restoreGame(e.state);
+      remoteLook = null; // un coup joué : la lueur de l'adversaire s'efface
       if (game) store.dispatch({ type: 'load', game });
       if (onlineAi) queueMicrotask(maybeOnlineAiMove);
     } else if (e.kind === 'message' && e.message.type === 'game_over') {
@@ -772,6 +787,24 @@ function gameScreen(
     renderHighlights();
     return false;
   };
+
+  // Présence vivante : pièce de son camp survolée à la souris (rien pendant une sélection).
+  view.onSquareHover = (square) => {
+    if (!online || !liveOut || selected) return;
+    const fen = store.getState().game.fen;
+    liveOut.send('look', square && fenColorAt(fen, square) === online.color ? square : null);
+  };
+  const offLive = online
+    ? onLiveSignal(online.session, (signal) => {
+        remoteLook = signal.square
+          ? { square: signal.square as Square, touched: signal.kind === 'touch' }
+          : null;
+        renderHighlights();
+      })
+    : null;
+  const offLiveRoom = online?.session.on((e) => {
+    if (e.kind === 'room') renderHighlights();
+  });
 
   view.onSquareClick = (square) => {
     if (busy) return;
@@ -1030,6 +1063,10 @@ function gameScreen(
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();
+      live?.dispose();
+      liveOut?.dispose();
+      offLive?.();
+      offLiveRoom?.();
       motionQuery.removeEventListener('change', onMotionChange);
       layout.dispose();
       view.dispose();

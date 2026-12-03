@@ -106,6 +106,9 @@ export abstract class Room {
   private locked = false;
   private readonly bannedPlayers = new Set<string>();
   private readonly bannedUsers = new Set<string>();
+  /** Lot 3, présence vivante : joueurs qui l'acceptent, et horaires de leurs derniers signaux. */
+  private readonly liveVotes = new Set<Member>();
+  private readonly liveSent = new WeakMap<Member, number[]>();
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
   /** Persistance de la salle tant que la partie n'a pas commencé (redémarrage du serveur). */
@@ -712,6 +715,48 @@ export abstract class Room {
   }
 
   // -------------------------------------------------------------------------
+  // Présence vivante (lot 3) : coupée par défaut, active si tous les humains l'acceptent
+
+  /** Faux quand la partie ne s'y prête pas (pendule rapide aux échecs). */
+  protected livePresenceAllowed(): boolean {
+    return true;
+  }
+
+  private livePresenceInfo(): { allowed: boolean; active: boolean; votes: Seat[] } | null {
+    if (this.capacity() < 2) return null;
+    const allowed = this.livePresenceAllowed();
+    const votes = this.members.filter((m) => this.liveVotes.has(m)).map((m) => m.seat);
+    const active = allowed && this.members.length >= 2 && votes.length === this.members.length;
+    return { allowed, active, votes };
+  }
+
+  private livePresenceVote(member: Member, on: boolean): void {
+    if (on) this.liveVotes.add(member);
+    else this.liveVotes.delete(member);
+    this.broadcastRoomState();
+  }
+
+  /** Relais aux autres joueurs, seulement si la présence est active ; au plus 5 signaux/s. */
+  liveSignal(member: Member, message: Extract<GameMessage, { type: 'live_signal' }>): void {
+    if (!this.started || this.isOver() || !this.livePresenceInfo()?.active) return;
+    if ((this.game === 'chess') !== (message.kind !== 'shake')) return;
+    const now = Date.now();
+    const recent = (this.liveSent.get(member) ?? []).filter((t) => now - t < 1000);
+    if (recent.length >= 5) return; // trop rapide : le signal est ignoré, sans pénalité
+    recent.push(now);
+    this.liveSent.set(member, recent);
+    this.broadcast(
+      {
+        type: 'live_signal',
+        seat: member.seat,
+        kind: message.kind,
+        ...(message.square !== undefined ? { square: message.square } : {}),
+      },
+      member,
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Revanche (lot 3)
 
   /** Série en cours : manche, horaires, votes de revanche, « la belle ». */
@@ -807,6 +852,7 @@ export abstract class Room {
   protected removeMember(member: Member): void {
     if (member.graceTimer) clearTimeout(member.graceTimer);
     this.rematchVotes.delete(member.seat);
+    this.liveVotes.delete(member);
     const i = this.members.indexOf(member);
     if (i >= 0) this.members.splice(i, 1);
     if (member.userId) this.onPresence?.([member.userId]);
@@ -900,6 +946,7 @@ export abstract class Room {
     const mode = this.startMode();
     const free = this.freeSeats();
     const series = this.seriesInfo();
+    const live = this.livePresenceInfo();
     for (const m of this.members) {
       m.conn?.send({
         type: 'room_state',
@@ -911,6 +958,7 @@ export abstract class Room {
         waitingFor,
         ...(mode === 'host' ? { startMode: mode } : {}),
         ...(this.locked ? { locked: true } : {}),
+        ...(live ? { livePresence: live } : {}),
         ...(free.length ? { freeSeats: free } : {}),
         ...this.roomExtras(),
         ...(series ? { series } : {}),
@@ -952,6 +1000,8 @@ export abstract class Room {
     if (message.type === 'lock_room' || message.type === 'kick') {
       return this.hostAction(member, message);
     }
+    if (message.type === 'live_presence') return this.livePresenceVote(member, message.on);
+    if (message.type === 'live_signal') return this.liveSignal(member, message);
     const id = 'actionId' in message ? message.actionId : undefined;
     if (id && member.actions.includes(id)) {
       member.conn?.send({ type: 'ack', actionId: id });
