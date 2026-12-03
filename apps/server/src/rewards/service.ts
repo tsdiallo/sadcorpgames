@@ -231,10 +231,11 @@ export class RewardsService {
       currency: string;
       amount: number;
       reason: string;
+      origin: string;
       achievement_id: string | null;
       created_at: Date;
     }>(
-      `SELECT currency, amount, reason, achievement_id, created_at FROM ledger
+      `SELECT currency, amount, reason, origin, achievement_id, created_at FROM ledger
         WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20`,
       [userId],
     );
@@ -255,6 +256,8 @@ export class RewardsService {
         currency: l.currency,
         amount: l.amount,
         reason: l.reason,
+        // Origine du mouvement (earned, spent, purchased, refund, admin…) : libellé côté client.
+        origin: l.origin,
         achievement: l.achievement_id
           ? (ACHIEVEMENTS.find((a) => a.id === l.achievement_id)?.title ?? null)
           : null,

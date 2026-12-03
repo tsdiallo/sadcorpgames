@@ -218,4 +218,17 @@ describe.skipIf(!dbAvailable)('gains et succès (PostgreSQL réel)', () => {
     expect(overview['balance']).toEqual({ jetons: 0, eclats: 0 });
     expect((overview['achievements'] as unknown[]).length).toBeGreaterThan(20);
   });
+
+  it('les derniers mouvements portent leur origine (partie, crédit admin…)', async () => {
+    const u = await user('Origines');
+    await finish(chessGame(u, null));
+    await pool.query(
+      `INSERT INTO ledger (user_id, currency, amount, reason, origin) VALUES ($1, 'jetons', 50, 'Note libre', 'admin')`,
+      [u],
+    );
+    const { recent } = await service.overview(u);
+    const origins = recent.map((l) => `${l.reason}/${l.origin}`);
+    expect(origins).toContain('Note libre/admin');
+    expect(origins).toContain('game/earned');
+  });
 });

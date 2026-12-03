@@ -1,3 +1,4 @@
+import { ledgerAmount, ledgerLabel, type LedgerEntry } from './ledger-label';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
 import { accountApi } from './api';
@@ -19,13 +20,7 @@ interface Overview {
     target?: number;
     progress?: number;
   }[];
-  recent: {
-    currency: 'jetons' | 'eclats';
-    amount: number;
-    reason: string;
-    achievement: string | null;
-    at: string;
-  }[];
+  recent: (LedgerEntry & { at: string })[];
 }
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
@@ -122,7 +117,7 @@ export const achievementsScreen: ScreenFactory = (root) => {
         h(
           'section',
           { class: 'panel-box', 'aria-labelledby': 'recent-title' },
-          h('h2', { id: 'recent-title' }, 'Derniers gains'),
+          h('h2', { id: 'recent-title' }, 'Derniers mouvements'),
           h(
             'ul',
             { class: 'plain-list' },
@@ -131,15 +126,11 @@ export const achievementsScreen: ScreenFactory = (root) => {
                   h(
                     'li',
                     {},
-                    h(
-                      'strong',
-                      {},
-                      `+${l.amount} ${l.currency === 'jetons' ? 'Jetons' : 'Éclats'}`,
-                    ),
-                    ` — ${l.reason === 'game' ? 'partie' : `succès « ${l.achievement ?? '?'} »`} · ${dateFormat.format(new Date(l.at))}`,
+                    h('strong', {}, ledgerAmount(l)),
+                    ` — ${ledgerLabel(l)} · ${dateFormat.format(new Date(l.at))}`,
                   ),
                 )
-              : [h('li', { class: 'muted' }, 'Aucun gain pour le moment.')]),
+              : [h('li', { class: 'muted' }, 'Aucun mouvement pour le moment.')]),
           ),
         ),
       ),
