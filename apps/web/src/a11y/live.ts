@@ -31,4 +31,6 @@ export function prefersReducedMotion(): boolean {
 
 export function setAccountReducedMotion(on: boolean): void {
   writeJson(REDUCED_MOTION_KEY, on);
+  // Les micro-animations CSS suivent aussi le choix du compte (classe sur <html>).
+  document.documentElement.classList.toggle('reduce-motion', prefersReducedMotion());
 }

@@ -1,5 +1,4 @@
 import {
-  Color as ThreeColor,
   PerspectiveCamera,
   Plane,
   Raycaster,
@@ -10,8 +9,8 @@ import {
   type Intersection,
   type Object3D,
 } from 'three';
-import { onThemeChange, sceneBackground } from '../ui/theme';
-import { attachRenderer, getRenderer, reportAnimatedFrame } from './renderer';
+import { onThemeChange } from '../ui/theme';
+import { attachRenderer, getRenderer, reportAnimatedFrame, sceneBackdrop } from './renderer';
 import { TweenRunner, easeInOutCubic, easeOutCubic } from './tween';
 import {
   rotateBy,
@@ -109,9 +108,9 @@ export class BoardStage {
     const renderer = getRenderer(); // peut lever RendererUnavailableError
     this.canvas = renderer.domElement;
     this.shadows = renderer.shadowMap.enabled;
-    this.scene.background = new ThreeColor(sceneBackground());
+    this.scene.background = sceneBackdrop();
     this.offTheme = onThemeChange(() => {
-      this.scene.background = new ThreeColor(sceneBackground());
+      this.scene.background = sceneBackdrop();
       this.dirty = true;
     });
     this.detach = attachRenderer(container, (w, hgt) => this.resize(w, hgt));
