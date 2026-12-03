@@ -912,18 +912,22 @@ dialog.drawer::backdrop {
 
 .live-shake.seat-red {
   border-color: #d64541;
+  color: #d64541;
 }
 
 .live-shake.seat-green {
   border-color: #2f9e5b;
+  color: #2f9e5b;
 }
 
 .live-shake.seat-yellow {
   border-color: #e2b43a;
+  color: #e2b43a;
 }
 
 .live-shake.seat-blue {
   border-color: #2f6fd6;
+  color: #2f6fd6;
 }
 
 @keyframes live-shake {

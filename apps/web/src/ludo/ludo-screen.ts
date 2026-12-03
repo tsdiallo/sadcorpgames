@@ -625,11 +625,14 @@ function gameScreen(
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
   // Présence vivante : main d'un autre joueur qui secoue le dé, près de son écurie.
   const hand = h('span', { class: 'live-hand' });
+  // Poing dessiné (aucun glyphe dépendant des polices), à la couleur du joueur.
   hand.innerHTML =
-    '<svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><g fill="currentColor">' +
-    '<rect x="6" y="12" width="20" height="16" rx="6"/><circle cx="9" cy="12.5" r="3.5"/>' +
-    '<circle cx="14" cy="10.5" r="3.5"/><circle cx="19" cy="10.5" r="3.5"/>' +
-    '<circle cx="24" cy="12.5" r="3.5"/></g></svg>';
+    '<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">' +
+    '<g fill="currentColor" stroke="#2b2118" stroke-width="1.5" stroke-linejoin="round">' +
+    '<rect x="5" y="8" width="6" height="11" rx="3"/><rect x="10.5" y="6" width="6" height="12" rx="3"/>' +
+    '<rect x="16" y="6" width="6" height="12" rx="3"/><rect x="21.5" y="8" width="5.5" height="11" rx="2.75"/>' +
+    '<path d="M5 15h22v6a8 8 0 0 1-8 8h-5a9 9 0 0 1-9-9z"/>' +
+    '<path d="M4.5 17.5c4-1.5 8-.5 10.5 2.5" fill="none"/></g></svg>';
   const liveShake = h(
     'div',
     { class: 'live-shake', hidden: true, 'aria-hidden': 'true' },
