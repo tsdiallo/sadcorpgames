@@ -159,7 +159,7 @@ export class ClientConnection implements Connection {
       });
       return;
     }
-    this.room.handle(this.member, message);
+    this.room.dispatch(this.member, message);
   }
 
   /** Fermeture de la socket : le siège est gardé pendant le délai de grâce. */

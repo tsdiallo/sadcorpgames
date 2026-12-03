@@ -47,7 +47,14 @@ export interface Member {
   displayName: string;
   conn: Connection | null;
   graceTimer: ReturnType<typeof setTimeout> | null;
+  /** Début de la coupure en cours (ms), ou null si le joueur est connecté. */
+  awaySince: number | null;
+  /** Identifiants des dernières actions appliquées (au plus RECENT_ACTIONS). */
+  actions: string[];
 }
+
+/** Nombre d'identifiants d'action gardés par joueur pour ignorer les renvois. */
+const RECENT_ACTIONS = 64;
 
 export type JoinResult = { ok: true; member: Member } | { ok: false; error: ErrorCode };
 
@@ -99,6 +106,27 @@ export abstract class Room {
   abstract handle(member: Member, message: GameMessage): void;
   /** Un siège a dépassé le délai de grâce ou d'inactivité. */
   protected abstract onSeatLost(member: Member, reason: 'disconnected' | 'inactive'): void;
+  /** Un joueur absent revient (reconnexion, reprise par son jeton ou son compte). */
+  protected onMemberBack(member: Member): void {
+    void member;
+  }
+  /** Informations ajoutées à `opponent_disconnected` (délais propres au jeu). */
+  protected awayInfo(member: Member): {
+    claimAfterSeconds?: number;
+    handOverAfterSeconds?: number;
+  } {
+    void member;
+    return {};
+  }
+  /** Le siège est-il perdu à la fin du délai de grâce ? (Ludo : non, l'IA joue pour l'absent.) */
+  protected losesSeatAfterGrace(): boolean {
+    return true;
+  }
+  /** Champs ajoutés à la description d'un siège humain (Ludo : joué par l'ordinateur). */
+  protected seatExtras(seat: Seat): Partial<SeatInfo> {
+    void seat;
+    return {};
+  }
   abstract isOver(): boolean;
   /** Sièges tenus par l'IA (Ludo). */
   protected aiSeats(): Seat[] {
@@ -174,6 +202,8 @@ export abstract class Room {
       displayName: conn.account?.pseudo ?? this.seatName(free),
       conn: null,
       graceTimer: null,
+      awaySince: null,
+      actions: [],
     };
     this.members.push(member);
     this.attach(member, conn);
@@ -211,7 +241,11 @@ export abstract class Room {
     if (member.graceTimer) clearTimeout(member.graceTimer);
     member.graceTimer = null;
     member.conn = conn;
-    if (reconnect) this.broadcast({ type: 'opponent_reconnected', seat: member.seat }, member);
+    const wasAway = member.awaySince !== null;
+    member.awaySince = null;
+    if (reconnect || wasAway)
+      this.broadcast({ type: 'opponent_reconnected', seat: member.seat }, member);
+    if (this.started && !this.isOver()) this.onMemberBack(member);
     this.broadcastRoomState();
     if (this.started) {
       this.sendState(member);
@@ -259,18 +293,21 @@ export abstract class Room {
 
   private startGrace(member: Member, broadcast = true): void {
     const grace = this.graceFor(member);
+    member.awaySince ??= Date.now();
     if (broadcast) {
       this.broadcast(
         {
           type: 'opponent_disconnected',
           seat: member.seat,
           graceSeconds: Math.round(grace / 1000),
+          ...this.awayInfo(member),
         },
         member,
       );
       this.broadcastRoomState();
     }
     this.armTurnTimer();
+    if (!this.losesSeatAfterGrace()) return;
     member.graceTimer = setTimeout(() => {
       member.graceTimer = null;
       if (member.conn === null && !this.disposed) this.loseSeat(member, 'disconnected');
@@ -306,6 +343,7 @@ export abstract class Room {
         userId: m.userId,
         playerId: m.playerId,
         displayName: m.displayName,
+        ...(m.actions.length ? { actions: [...m.actions] } : {}),
       })),
       state: this.gameState(),
       ...(events ? { events } : {}),
@@ -366,6 +404,8 @@ export abstract class Room {
         displayName: m.displayName,
         conn: null,
         graceTimer: null,
+        awaySince: null,
+        actions: Array.isArray(m.actions) ? m.actions.slice(-RECENT_ACTIONS) : [],
       };
       this.members.push(member);
       this.startGrace(member, false);
@@ -452,6 +492,7 @@ export abstract class Room {
           connected: Boolean(m?.conn),
           displayName: m?.displayName ?? this.seatName(seat),
           ...(m?.cosmetics ? { cosmetics: m.cosmetics } : {}),
+          ...(m ? this.seatExtras(seat) : {}),
         };
       }),
       ...this.aiSeats()
@@ -488,6 +529,25 @@ export abstract class Room {
     const state = this.gameState();
     if (state !== null)
       member.conn?.send({ type: 'game_state', code: this.code, game: this.game, state });
+  }
+
+  /**
+   * Action de jeu reçue d'un joueur. Avec un identifiant d'action : une action déjà vue (renvoyée
+   * après une coupure) n'est pas rejouée — le serveur confirme (`ack`) et renvoie l'état officiel.
+   */
+  dispatch(member: Member, message: GameMessage): void {
+    const id = 'actionId' in message ? message.actionId : undefined;
+    if (id && member.actions.includes(id)) {
+      member.conn?.send({ type: 'ack', actionId: id });
+      this.sendState(member);
+      return;
+    }
+    if (id) {
+      member.actions.push(id);
+      if (member.actions.length > RECENT_ACTIONS) member.actions.shift();
+    }
+    this.handle(member, message);
+    if (id) member.conn?.send({ type: 'ack', actionId: id });
   }
 
   protected reject(member: Member, reason: InvalidReason, message: string): void {

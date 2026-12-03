@@ -5,6 +5,7 @@ import {
   chooseToken,
   colorsFor,
   createLudoGame,
+  resignPlayer,
   restoreLudoGame,
   roll,
   type LudoAiLevel,
@@ -13,7 +14,7 @@ import {
   type LudoGameState,
   type SeatConfig,
 } from '@jeux/ludo-core';
-import { ludoRoomOptionsSchema, type Seat } from '@jeux/protocol';
+import { TIMINGS, ludoRoomOptionsSchema, type Seat, type SeatInfo } from '@jeux/protocol';
 import type { RoomSnapshot } from './games/record.js';
 import { Room, type GameMessage, type Member } from './rooms.js';
 
@@ -26,8 +27,12 @@ const AI_DELAY_MS = 1300;
  * nombre d'humains annoncé est atteint. Le dé est tiré par le serveur (crypto), chaque action
  * validée par ludo-core.
  *
- * Un humain déconnecté plus de 3 min, ou inactif 5 min à son tour, est remplacé par l'IA : seul
- * le type du siège change, les règles déjà appliquées restent intactes.
+ * Joueur absent ou inactif à son tour (connecté ou non) : après le délai choisi à la création
+ * (30 s, 1 min, 2 min), l'ordinateur joue pour lui — il est prévenu 10 s avant et reprend la main
+ * dès qu'il revient ou agit. Avec « jamais », on l'attend ; s'il est déconnecté depuis 2 min, un
+ * autre joueur peut confier son siège à l'ordinateur pour que la partie ne reste pas bloquée.
+ * « Quitter » laisse définitivement la place à l'ordinateur ; « Abandonner » retire le joueur du
+ * classement. Seul le type du siège change : les règles déjà appliquées restent intactes.
  */
 export class LudoRoom extends Room {
   private readonly colors: LudoColor[];
@@ -39,6 +44,12 @@ export class LudoRoom extends Room {
   private allEvents: LudoEvent[] = [];
   private readonly rawOptions: unknown;
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Délai d'inactivité avant que l'ordinateur joue pour un humain (ms), ou null : jamais. */
+  private readonly takeoverAfter: number | null;
+  /** Sièges humains joués pour le moment par l'ordinateur (le joueur peut reprendre la main). */
+  private readonly autoplay = new Set<LudoColor>();
+  private takeoverTimer: ReturnType<typeof setTimeout> | null = null;
+  private takeoverWarnTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'ludo');
@@ -48,6 +59,7 @@ export class LudoRoom extends Room {
     this.humanColors = this.colors.slice(0, options.humans);
     this.aiLevel = options.aiLevel;
     this.fullRanking = options.fullRanking;
+    this.takeoverAfter = options.aiTakeover === 'never' ? null : options.aiTakeover * 1000;
   }
 
   protected humanSeats(): Seat[] {
@@ -101,6 +113,10 @@ export class LudoRoom extends Room {
     const game = restoreLudoGame(snapshot.state);
     if (!game || game.phase === 'game-over') return false;
     this.match = game;
+    // Un humain encore membre mais joué par l'ordinateur était en reprise automatique.
+    const humans = new Set(snapshot.members.map((m) => m.seat));
+    for (const p of game.players)
+      if (p.type === 'ai' && humans.has(p.color)) this.autoplay.add(p.color);
     this.allEvents = Array.isArray(snapshot.events)
       ? (snapshot.events as LudoEvent[])
       : [...game.events];
@@ -139,10 +155,20 @@ export class LudoRoom extends Room {
 
   handle(member: Member, message: GameMessage): void {
     this.touch();
-    const game = this.match;
-    if (!game) return this.reject(member, 'game-not-started', 'La partie n’a pas commencé.');
-    if (game.phase === 'game-over')
+    if (!this.match) return this.reject(member, 'game-not-started', 'La partie n’a pas commencé.');
+    if (this.match.phase === 'game-over')
       return this.reject(member, 'game-over', 'La partie est terminée.');
+    // Toute action du joueur lui rend la main si l'ordinateur jouait pour lui.
+    if (message.type !== 'hand_to_ai') this.restoreControl(member);
+    const game = this.match;
+    if (message.type === 'resume_control') return;
+    if (message.type === 'resign') {
+      const r = resignPlayer(game, member.seat as LudoColor);
+      if (!r.ok) return this.reject(member, 'not-allowed', 'Tu ne joues plus dans cette partie.');
+      this.update(r.value);
+      return;
+    }
+    if (message.type === 'hand_to_ai') return this.handToAi(member, message.seat);
     if (game.currentPlayer !== member.seat) {
       return this.reject(member, 'not-your-turn', 'Ce n’est pas ton tour.');
     }
@@ -170,8 +196,116 @@ export class LudoRoom extends Room {
     }
   }
 
+  /** « Jamais » : un joueur déconnecté depuis 2 min peut être confié à l'ordinateur. */
+  private handToAi(member: Member, seat: LudoColor): void {
+    const target = this.members.find((m) => m.seat === seat);
+    if (this.takeoverAfter !== null || !target || target === member) {
+      return this.reject(member, 'not-allowed', 'Ce siège ne peut pas être confié à l’ordinateur.');
+    }
+    if (this.autoplay.has(seat)) return; // déjà fait par un autre joueur
+    const away = target.conn === null ? target.awaySince : null;
+    const left = away === null ? Infinity : away + TIMINGS.handOverAfter - Date.now();
+    if (left > 0) {
+      return this.reject(
+        member,
+        'not-allowed',
+        away === null
+          ? `${this.seatName(seat)} est là : on continue ensemble.`
+          : `On attend encore ${Math.ceil(left / 1000)} s avant de confier sa place.`,
+      );
+    }
+    this.takeOver(target);
+  }
+
+  /** L'ordinateur joue pour ce joueur jusqu'à son retour (le siège reste le sien). */
+  private takeOver(member: Member): void {
+    const game = this.match;
+    const color = member.seat as LudoColor;
+    if (!game || game.phase === 'game-over' || this.autoplay.has(color)) return;
+    this.autoplay.add(color);
+    this.match = {
+      ...game,
+      players: game.players.map((p) =>
+        p.color === color ? { ...p, type: 'ai', aiLevel: this.aiLevel } : p,
+      ),
+    };
+    this.broadcast({ type: 'seat_replaced_by_ai', seat: color });
+    this.broadcastRoomState();
+    this.afterChange();
+    this.scheduleAi();
+  }
+
+  /** Le joueur reprend la main : l'ordinateur ne joue plus pour lui. */
+  private restoreControl(member: Member): void {
+    const game = this.match;
+    const color = member.seat as LudoColor;
+    if (!game || !this.autoplay.delete(color)) return;
+    this.match = {
+      ...game,
+      players: game.players.map((p) => {
+        if (p.color !== color) return p;
+        const rest = { ...p, type: 'remote' as const };
+        delete rest.aiLevel;
+        return rest;
+      }),
+    };
+    this.broadcast({ type: 'seat_restored', seat: color });
+    this.broadcastRoomState();
+    this.afterChange();
+    this.scheduleAi(); // annule un coup de l'ordinateur prévu pour ce joueur
+  }
+
+  protected override onMemberBack(member: Member): void {
+    this.restoreControl(member);
+  }
+
+  protected override losesSeatAfterGrace(): boolean {
+    return false;
+  }
+
+  protected override awayInfo(): { handOverAfterSeconds?: number } {
+    return this.takeoverAfter === null
+      ? { handOverAfterSeconds: Math.round(TIMINGS.handOverAfter / 1000) }
+      : {};
+  }
+
+  protected override seatExtras(seat: Seat): Partial<SeatInfo> {
+    return this.autoplay.has(seat as LudoColor) ? { autoplay: true } : {};
+  }
+
+  /**
+   * Délai d'inactivité du joueur au trait, connecté ou non : avertissement 10 s avant, puis
+   * l'ordinateur joue pour lui. Relancé à chaque action.
+   */
+  protected override armTurnTimer(): void {
+    if (this.takeoverTimer) clearTimeout(this.takeoverTimer);
+    if (this.takeoverWarnTimer) clearTimeout(this.takeoverWarnTimer);
+    this.takeoverTimer = this.takeoverWarnTimer = null;
+    const after = this.takeoverAfter;
+    const seat = this.seatToPlay();
+    if (after === null || !seat || this.disposed || this.isOver()) return;
+    const member = this.members.find((m) => m.seat === seat);
+    if (!member) return;
+    const warning = Math.min(TIMINGS.aiTakeoverWarning, after);
+    this.takeoverWarnTimer = setTimeout(() => {
+      this.takeoverWarnTimer = null;
+      if (this.seatToPlay() !== seat) return;
+      this.broadcast({
+        type: 'inactivity_warning',
+        seat,
+        secondsLeft: Math.round(warning / 1000),
+      });
+    }, after - warning);
+    this.takeoverTimer = setTimeout(() => {
+      this.takeoverTimer = null;
+      if (!this.disposed && this.seatToPlay() === seat) this.takeOver(member);
+    }, after);
+  }
+
+  /** « Quitter » : la place revient définitivement à l'ordinateur. */
   protected onSeatLost(member: Member): void {
     const game = this.match;
+    this.autoplay.delete(member.seat as LudoColor);
     this.removeMember(member);
     if (!game || game.phase === 'game-over') return;
     // Le siège passe à l'IA : seul le type du joueur change.
@@ -233,5 +367,7 @@ export class LudoRoom extends Room {
   override dispose(): void {
     super.dispose();
     if (this.aiTimer) clearTimeout(this.aiTimer);
+    if (this.takeoverTimer) clearTimeout(this.takeoverTimer);
+    if (this.takeoverWarnTimer) clearTimeout(this.takeoverWarnTimer);
   }
 }

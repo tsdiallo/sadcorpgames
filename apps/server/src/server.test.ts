@@ -195,6 +195,45 @@ describe('salle d’échecs', () => {
     expect(guest.socket.last('opponent_disconnected')).toBeUndefined();
   });
 
+  it('coupure : l’adversaire peut réclamer la victoire après 60 s, pas avant', () => {
+    const { host, guest } = startedChess();
+    guest.conn.closed();
+    expect(host.socket.last('opponent_disconnected')?.claimAfterSeconds).toBe(60);
+    host.send({ type: 'claim_victory' });
+    expect(host.socket.last('invalid_action')?.reason).toBe('not-allowed');
+    expect(chessState(host.socket)?.status).toBe('playing');
+    vi.advanceTimersByTime(TIMINGS.claimVictoryAfter + 10);
+    host.send({ type: 'claim_victory' });
+    expect(chessState(host.socket)?.winner).toBe('w');
+    expect(host.socket.last('game_over')?.summary).toMatch(/pas revenu à temps/);
+  });
+
+  it('réclamer la victoire : refusé si l’adversaire est revenu', () => {
+    const { host, guest, client, code } = startedChess();
+    const playerId = guest.socket.last('room_state')?.you.playerId;
+    guest.conn.closed();
+    vi.advanceTimersByTime(TIMINGS.claimVictoryAfter + 10);
+    client('10.0.0.2').send({ type: 'join_room', code, playerId });
+    host.send({ type: 'claim_victory' });
+    expect(chessState(host.socket)?.status).toBe('playing');
+  });
+
+  it('coup renvoyé après une coupure au milieu du coup : joué une seule fois', () => {
+    const { host, guest, client, code } = startedChess();
+    const playerId = host.socket.last('room_state')?.you.playerId;
+    host.send({ type: 'chess_move', from: 'e2', to: 'e4', actionId: 'move-0001' });
+    host.conn.closed(); // l'accusé de réception n'est jamais arrivé
+    const back = client('10.0.0.1');
+    back.send({ type: 'join_room', code, playerId });
+    back.send({ type: 'chess_move', from: 'e2', to: 'e4', actionId: 'move-0001' });
+    expect(back.socket.last('ack')?.actionId).toBe('move-0001');
+    expect(back.socket.last('invalid_action')).toBeUndefined();
+    expect(chessState(guest.socket)?.moves).toHaveLength(1);
+    // Une nouvelle action (autre identifiant) est bien traitée.
+    guest.send({ type: 'chess_move', from: 'e7', to: 'e5', actionId: 'move-0002' });
+    expect(chessState(back.socket)?.moves).toHaveLength(2);
+  });
+
   it('au-delà de 3 minutes sans reconnexion : partie interrompue (aborted)', () => {
     const { host, guest } = startedChess();
     guest.conn.closed();
@@ -275,12 +314,124 @@ describe('salle de Ludo', () => {
     ).toBe(true);
   });
 
-  it('un humain déconnecté plus de 3 minutes est remplacé par l’IA', () => {
-    const { host, guests } = startedLudo(2, 2);
-    guests[0]?.conn.closed();
+  function startedWith(aiTakeover: 30 | 60 | 120 | 'never') {
+    const h = harness();
+    const host = h.client('10.0.1.1');
+    host.send({
+      type: 'create_room',
+      game: 'ludo',
+      options: { playerCount: 2, humans: 2, aiTakeover },
+    });
+    const code = host.socket.last('room_created')?.code ?? '';
+    const guest = h.client('10.0.1.2');
+    guest.send({ type: 'join_room', code });
+    return { ...h, host, guest, code };
+  }
+  const typeOf = (s: FakeSocket, color: string) =>
+    ludoState(s)?.players.find((p) => p.color === color)?.type;
+
+  it('inactif à son tour : prévenu 10 s avant, puis l’ordinateur joue pour lui', () => {
+    const { host, guest } = startedWith(30);
+    vi.advanceTimersByTime(30_000 - TIMINGS.aiTakeoverWarning + 10);
+    expect(guest.socket.last('inactivity_warning')).toMatchObject({ seat: 'red', secondsLeft: 10 });
+    expect(typeOf(host.socket, 'red')).toBe('remote');
+    vi.advanceTimersByTime(TIMINGS.aiTakeoverWarning);
+    expect(guest.socket.last('seat_replaced_by_ai')?.seat).toBe('red');
+    expect(typeOf(host.socket, 'red')).toBe('ai');
+    expect(host.socket.last('room_state')?.seats.find((x) => x.seat === 'red')?.autoplay).toBe(
+      true,
+    );
+  });
+
+  it('le joueur reprend la main dès qu’il agit (ou demande à reprendre)', () => {
+    const { host, guest } = startedWith(30);
+    vi.advanceTimersByTime(30_000 + 10);
+    expect(typeOf(host.socket, 'red')).toBe('ai');
+    host.send({ type: 'resume_control' });
+    expect(guest.socket.last('seat_restored')?.seat).toBe('red');
+    expect(typeOf(host.socket, 'red')).toBe('remote');
+    expect(host.socket.last('room_state')?.seats.find((x) => x.seat === 'red')?.autoplay).toBe(
+      undefined,
+    );
+  });
+
+  it('déconnecté puis revenu : il reprend la main tout de suite, avec le même siège', () => {
+    const { host, client, code } = startedWith(30);
+    const playerId = host.socket.last('room_state')?.you.playerId;
+    host.conn.closed();
+    vi.advanceTimersByTime(30_000 + 10);
+    const back = client('10.0.1.1');
+    expect(back.socket.sent).toHaveLength(0);
+    back.send({ type: 'join_room', code, playerId });
+    expect(back.socket.last('room_state')?.you.seat).toBe('red');
+    expect(typeOf(back.socket, 'red')).toBe('remote');
+    expect(back.socket.last('seat_restored')?.seat).toBe('red');
+  });
+
+  it('la coupure ne fait jamais perdre le siège (pas de remplacement définitif)', () => {
+    const { host, guest, client, code } = startedWith(60);
+    const playerId = guest.socket.last('room_state')?.you.playerId;
+    guest.conn.closed();
     vi.advanceTimersByTime(TIMINGS.seatGrace + 10);
+    const back = client('10.0.1.2');
+    back.send({ type: 'join_room', code, playerId });
+    expect(back.socket.last('room_state')?.you.seat).toBe('yellow');
+    expect(typeOf(host.socket, 'yellow')).toBe('remote');
+  });
+
+  it('« jamais » : pas de reprise ; après 2 min de coupure, un autre joueur peut confier la place', () => {
+    const { host, guest } = startedWith('never');
+    host.conn.closed();
+    expect(guest.socket.last('opponent_disconnected')?.handOverAfterSeconds).toBe(120);
+    vi.advanceTimersByTime(60_000);
+    expect(typeOf(guest.socket, 'red')).toBe('remote');
+    guest.send({ type: 'hand_to_ai', seat: 'red' });
+    expect(guest.socket.last('invalid_action')?.message).toMatch(/On attend encore/);
+    vi.advanceTimersByTime(TIMINGS.handOverAfter);
+    guest.send({ type: 'hand_to_ai', seat: 'red' });
+    expect(guest.socket.last('seat_replaced_by_ai')?.seat).toBe('red');
+    expect(typeOf(guest.socket, 'red')).toBe('ai');
+  });
+
+  it('« jamais » : impossible de confier la place d’un joueur connecté', () => {
+    const { guest } = startedWith('never');
+    vi.advanceTimersByTime(TIMINGS.handOverAfter + 10);
+    guest.send({ type: 'hand_to_ai', seat: 'red' });
+    expect(guest.socket.last('invalid_action')?.reason).toBe('not-allowed');
+    expect(typeOf(guest.socket, 'red')).toBe('remote');
+  });
+
+  it('abandonner : le joueur quitte le classement, la partie se termine à 2', () => {
+    const { host, guest } = startedWith(60);
+    guest.send({ type: 'resign' });
+    const s = ludoState(host.socket);
+    expect(s?.phase).toBe('game-over');
+    expect(s?.winner).toBe('red');
+    expect(host.socket.last('game_over')).toBeDefined();
+  });
+
+  it('quitter : la place revient à l’ordinateur pour de bon', () => {
+    const { host, guest } = startedWith(60);
+    guest.send({ type: 'leave_room' });
     expect(host.socket.last('seat_replaced_by_ai')?.seat).toBe('yellow');
-    expect(ludoState(host.socket)?.players.find((p) => p.color === 'yellow')?.type).toBe('ai');
+    expect(typeOf(host.socket, 'yellow')).toBe('ai');
+    expect(ludoState(host.socket)?.phase).not.toBe('game-over');
+  });
+
+  it('lancer de dé renvoyé après une coupure : appliqué une seule fois', () => {
+    const { host, client, code } = startedWith(60);
+    const playerId = host.socket.last('room_state')?.you.playerId;
+    host.send({ type: 'ludo_roll', actionId: 'roll-0001' });
+    const rolled = ludoState(host.socket);
+    expect(host.socket.last('ack')?.actionId).toBe('roll-0001');
+    // La réponse est perdue : le client se reconnecte et renvoie la même action.
+    host.conn.closed();
+    const back = client('10.0.1.1');
+    back.send({ type: 'join_room', code, playerId });
+    back.send({ type: 'ludo_roll', actionId: 'roll-0001' });
+    expect(back.socket.last('ack')?.actionId).toBe('roll-0001');
+    expect(back.socket.last('invalid_action')).toBeUndefined();
+    expect(ludoState(back.socket)?.nextSeq).toBe(rolled?.nextSeq);
   });
 });
 

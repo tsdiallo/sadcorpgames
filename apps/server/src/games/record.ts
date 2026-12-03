@@ -45,7 +45,14 @@ export interface RoomSnapshot {
   game: 'chess' | 'ludo';
   /** Options de création, couleurs déjà tirées (échecs : couleur de l'hôte résolue). */
   options: unknown;
-  members: { seat: string; userId: string | null; playerId: string; displayName: string }[];
+  members: {
+    seat: string;
+    userId: string | null;
+    playerId: string;
+    displayName: string;
+    /** Identifiants des dernières actions appliquées (pas de double application après reprise). */
+    actions?: string[];
+  }[];
   /** ChessGameState ou LudoGameState. */
   state: unknown;
   /** Ludo : TOUS les événements (l'état n'en garde que les 200 derniers). */

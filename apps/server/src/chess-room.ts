@@ -31,6 +31,8 @@ export class ChessRoom extends Room {
   private drawTimer: ReturnType<typeof setTimeout> | null = null;
   /** Demi-coup de la dernière proposition de chaque camp (au plus une tous les 5 coups). */
   private readonly lastOfferPly: Partial<Record<Color, number>> = {};
+  /** Victoire réclamée contre un adversaire absent (fin de partie expliquée autrement). */
+  private claimedBy: Color | null = null;
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'chess');
@@ -55,7 +57,14 @@ export class ChessRoom extends Room {
   }
 
   protected override resultMeta(): Record<string, unknown> {
-    return this.ai ? { vsAi: true, aiLevel: this.ai.level } : {};
+    // Une coupure n'est jamais un abandon : la fin est notée « adversaire absent ».
+    const reason = this.claimedBy ? { endReason: 'opponent-absent' } : {};
+    return this.ai ? { vsAi: true, aiLevel: this.ai.level, ...reason } : reason;
+  }
+
+  /** Sans pendule : l'adversaire peut réclamer la victoire après 60 s d'absence. */
+  protected override awayInfo(): { claimAfterSeconds?: number } {
+    return this.ai ? {} : { claimAfterSeconds: Math.round(TIMINGS.claimVictoryAfter / 1000) };
   }
 
   protected seatName(seat: Seat): string {
@@ -168,6 +177,25 @@ export class ChessRoom extends Room {
       case 'resign':
         this.update(resign(game, color));
         return;
+      case 'claim_victory': {
+        const other: Color = color === 'w' ? 'b' : 'w';
+        const absent = this.members.find((m) => m.seat === other);
+        const away = absent && absent.conn === null ? absent.awaySince : null;
+        if (this.ai || away === null || away === undefined) {
+          return this.reject(member, 'not-allowed', 'Ton adversaire est là : la partie continue.');
+        }
+        const left = away + TIMINGS.claimVictoryAfter - Date.now();
+        if (left > 0) {
+          return this.reject(
+            member,
+            'not-allowed',
+            `Encore ${Math.ceil(left / 1000)} s avant de pouvoir réclamer la victoire.`,
+          );
+        }
+        this.claimedBy = color;
+        this.update(resign(game, other));
+        return;
+      }
       case 'offer_draw':
         if (this.ai) {
           return this.reject(
@@ -262,7 +290,9 @@ export class ChessRoom extends Room {
     const name = (c: Color | null) => (c === 'w' ? 'Blancs' : 'Noirs');
     const summary: Record<string, string> = {
       checkmate: `Échec et mat : les ${name(g.winner)} gagnent.`,
-      resigned: `Abandon : les ${name(g.winner)} gagnent.`,
+      resigned: this.claimedBy
+        ? `Victoire des ${name(g.winner)} : l’adversaire n’est pas revenu à temps.`
+        : `Abandon : les ${name(g.winner)} gagnent.`,
       stalemate: 'Pat : partie nulle.',
       'draw-fifty': 'Partie nulle (règle des 50 coups).',
       'draw-threefold': 'Partie nulle (triple répétition).',
