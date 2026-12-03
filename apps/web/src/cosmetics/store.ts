@@ -1,3 +1,5 @@
+import { accountApi } from '../account/api';
+
 /**
  * Cosmétiques côté client (phase 3, G7). Le client n'a AUCUNE autorité : il lit le catalogue, son
  * inventaire et son équipement au serveur, et applique les styles reçus. Équiper ou acheter passe
@@ -119,8 +121,10 @@ export function loadCosmetics(force = false): Promise<CosmeticsState | null> {
   if (loading && !force) return loading;
   loading = (async () => {
     try {
-      const mine = await fetch('/api/cosmetics', { credentials: 'same-origin' });
-      if (mine.ok) {
+      // Sans session, pas d'appel à /api/cosmetics (il répondrait 401) : catalogue public seul.
+      const signedIn = (await accountApi.me()) !== null;
+      const mine = signedIn ? await fetch('/api/cosmetics', { credentials: 'same-origin' }) : null;
+      if (mine?.ok) {
         const data = (await mine.json()) as Omit<CosmeticsState, 'signedIn'>;
         state = { ...data, signedIn: true };
         return state;
