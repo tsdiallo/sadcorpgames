@@ -69,7 +69,7 @@ async function request<T>(
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
   } catch {
-    throw new ApiError(0, 'NETWORK', 'Serveur injoignable. Est-il lancé (npm run server) ?');
+    throw new ApiError(0, 'NETWORK', 'Serveur injoignable. Vérifie ta connexion, puis réessaie.');
   }
   const text = await res.text();
   let data: unknown;
@@ -85,7 +85,7 @@ async function request<T>(
       res.status === 429
         ? 'Trop d’essais. Réessaie dans quelques minutes.'
         : res.status === 502 || res.status === 503 || res.status === 504
-          ? 'Serveur injoignable. Est-il lancé (npm run server) ?'
+          ? 'Serveur injoignable. Vérifie ta connexion, puis réessaie.'
           : (MESSAGES[code] ?? body.message ?? 'Action impossible. Réessaie.');
     throw new ApiError(res.status, code, message);
   }

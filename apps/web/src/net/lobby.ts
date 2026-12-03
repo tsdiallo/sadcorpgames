@@ -175,11 +175,33 @@ export function lobbyScreen(
       h(
         'div',
         { class: 'panel-box' },
+        h('p', { style: 'margin-top:0' }, 'Partage le lien de la partie :'),
+        h('p', { class: 'muted', style: 'word-break:break-all;margin:0 0 8px' }, link),
         h(
-          'p',
-          { style: 'margin-top:0' },
-          'Donne ce code aux autres joueurs (même réseau Wi-Fi ou local) :',
+          'div',
+          { class: 'btn-row' },
+          h(
+            'button',
+            { class: 'btn btn-primary', type: 'button', onclick: () => copy(link, 'Lien copié.') },
+            'Copier le lien',
+          ),
+          // Feuille de partage du système (téléphones) quand le navigateur la propose.
+          typeof navigator.share === 'function'
+            ? h(
+                'button',
+                {
+                  class: 'btn',
+                  type: 'button',
+                  onclick: () =>
+                    void navigator
+                      .share({ title: options.title, text: 'Rejoins ma partie :', url: link })
+                      .catch(() => {}),
+                },
+                'Partager…',
+              )
+            : null,
         ),
+        h('p', { class: 'muted', style: 'margin-bottom:0' }, 'Ou donne le code de la salle :'),
         h(
           'p',
           {
@@ -193,20 +215,10 @@ export function lobbyScreen(
           { class: 'btn-row' },
           h(
             'button',
-            {
-              class: 'btn btn-primary',
-              type: 'button',
-              onclick: () => copy(session.code, 'Code copié.'),
-            },
+            { class: 'btn', type: 'button', onclick: () => copy(session.code, 'Code copié.') },
             'Copier le code',
           ),
-          h(
-            'button',
-            { class: 'btn', type: 'button', onclick: () => copy(link, 'Lien copié.') },
-            'Copier le lien',
-          ),
         ),
-        h('p', { class: 'muted', style: 'word-break:break-all' }, link),
         waiting,
         seats,
         h(

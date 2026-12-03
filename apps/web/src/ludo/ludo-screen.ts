@@ -377,7 +377,7 @@ function setupScreen(
     h(
       'p',
       { class: 'muted', style: 'margin-top:0' },
-      'Chaque joueur humain rejoint depuis son appareil, sur le même réseau. Les places restantes sont tenues par l’ordinateur du serveur. Le serveur de jeu doit être lancé (npm run server ou docker compose up).',
+      'Partage le lien de la partie : chaque joueur humain la rejoint depuis son appareil. Les places restantes sont tenues par l’ordinateur du serveur.',
     ),
     h(
       'label',
@@ -481,7 +481,7 @@ function setupScreen(
           {},
           h('legend', {}, 'Où jouer ?'),
           h('label', { class: 'check' }, modeLocal, 'Sur cet appareil (humains et ordinateur)'),
-          h('label', { class: 'check' }, modeOnline, 'En ligne (réseau local)'),
+          h('label', { class: 'check' }, modeOnline, 'En ligne'),
         ),
         h(
           'fieldset',

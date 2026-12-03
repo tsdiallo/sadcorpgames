@@ -183,5 +183,5 @@ export class OnlineError extends Error {
 /** Message d'erreur lisible pour une erreur de connexion ou de salle. */
 export function describeOnlineError(err: unknown): string {
   if (err instanceof OnlineError) return err.message;
-  return 'Le serveur de jeu est injoignable. Vérifie qu’il est lancé (npm run server ou docker compose up) et que tu es sur le même réseau.';
+  return 'Le serveur de jeu est injoignable. Vérifie ta connexion, puis réessaie dans un instant.';
 }

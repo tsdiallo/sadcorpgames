@@ -95,7 +95,7 @@ export function setupScreen(
     h(
       'p',
       { class: 'muted', style: 'margin-top:0' },
-      'Crée une salle et donne son code, ou rejoins celle d’un ami.',
+      'Crée une salle et partage le lien de la partie, ou rejoins celle d’un ami.',
     ),
     h(
       'button',
