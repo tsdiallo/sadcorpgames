@@ -1,4 +1,5 @@
 import type { ServerMessage } from '@jeux/protocol';
+import { isSignedIn, setSignedIn } from '../account/api';
 import { NetClient, defaultServerUrl } from './client';
 
 /**
@@ -43,12 +44,8 @@ class Presence {
   }
 
   private async doSync(signedIn?: boolean): Promise<void> {
-    const connected =
-      signedIn ??
-      (await fetch('/api/auth/get-session', { credentials: 'same-origin' })
-        .then((r) => (r.ok ? (r.json() as Promise<{ user?: unknown } | null>) : null))
-        .then((d) => Boolean(d?.user))
-        .catch(() => false));
+    if (signedIn !== undefined) setSignedIn(signedIn);
+    const connected = signedIn ?? (await isSignedIn());
     if (!connected) {
       this.client?.close();
       this.client = null;

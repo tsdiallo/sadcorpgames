@@ -92,6 +92,26 @@ async function request<T>(
   return data as T;
 }
 
+/**
+ * Un compte est-il connecté ? Réponse gardée 10 s : les écrans en ligne la consultent avant
+ * d'appeler une API réservée aux comptes (amis, invitations, ticket WebSocket), pour qu'un invité
+ * n'envoie jamais de requête vouée au refus (401).
+ */
+let signedIn: { at: number; value: Promise<boolean> } | null = null;
+const SIGNED_IN_TTL_MS = 10_000;
+
+export function isSignedIn(now = Date.now()): Promise<boolean> {
+  if (signedIn && now - signedIn.at < SIGNED_IN_TTL_MS) return signedIn.value;
+  const value = accountApi.me().then((user) => user !== null);
+  signedIn = { at: now, value };
+  return value;
+}
+
+/** À appeler quand l'état du compte change (connexion, déconnexion, suppression). */
+export function setSignedIn(value: boolean): void {
+  signedIn = { at: Date.now(), value: Promise.resolve(value) };
+}
+
 export const accountApi = {
   meta: () => request<{ google: boolean; devMailbox: boolean }>('/api/meta/auth'),
 

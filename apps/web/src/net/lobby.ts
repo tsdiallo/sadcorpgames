@@ -1,6 +1,7 @@
 import type { Screen } from '../router';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
+import { isSignedIn } from '../account/api';
 import { friendsApi } from '../account/friends-api';
 import { statusText } from './presence';
 import { INVITE_STATE_TEXT, invitesApi, type RoomInvite } from './invitations';
@@ -44,6 +45,23 @@ export function lobbyScreen(
     friendList,
     h('h3', {}, 'Invitations envoyées'),
     inviteState,
+  );
+  // Invité : aucun appel aux API des comptes, seulement une invitation à se connecter.
+  const guestNote = h(
+    'section',
+    { class: 'panel-box', hidden: true },
+    h('h2', {}, 'Inviter des amis'),
+    h(
+      'p',
+      {},
+      'Connecte-toi pour inviter des amis. ',
+      h(
+        'a',
+        { href: '/compte', target: '_blank', rel: 'noopener' },
+        'Se connecter (nouvel onglet)',
+      ),
+    ),
+    h('p', { class: 'muted' }, 'En attendant, partage le lien ou le code de la salle.'),
   );
   const renderInvites = (invites: RoomInvite[]): void => {
     replace(
@@ -228,11 +246,21 @@ export function lobbyScreen(
         ),
       ),
       invitePanel,
+      guestNote,
     ),
   );
   render();
-  void loadFriends();
-  void invitesApi.forRoom(session.code).then(renderInvites);
+  void isSignedIn().then((signed) => {
+    if (!signed) {
+      guestNote.hidden = false;
+      return;
+    }
+    void loadFriends();
+    invitesApi
+      .forRoom(session.code)
+      .then(renderInvites)
+      .catch(() => {});
+  });
 
   const off = session.on((e) => {
     if (e.kind === 'message' && e.message.type === 'room_invites') {

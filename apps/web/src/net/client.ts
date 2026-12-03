@@ -1,3 +1,4 @@
+import { isSignedIn } from '../account/api';
 import { parseServerMessage, type ClientMessage, type ServerMessage } from '@jeux/protocol';
 
 /**
@@ -21,6 +22,7 @@ export function defaultServerUrl(): string {
 /** Adresse du WebSocket avec un ticket de compte si l'on est connecté, sinon en invité. */
 export async function ticketedServerUrl(): Promise<string> {
   const base = defaultServerUrl();
+  if (!(await isSignedIn())) return base; // invité : pas de demande de ticket (elle serait refusée)
   try {
     const res = await fetch('/api/account/ws-ticket', {
       method: 'POST',
