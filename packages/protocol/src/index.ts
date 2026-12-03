@@ -154,6 +154,9 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('start_game') }),
   /** Lot 3 : vote pour une revanche, partie finie (elle part quand tous les joueurs ont voté). */
   z.object({ type: z.literal('rematch'), want: z.boolean() }),
+  /** Lot 3 (créateur seulement) : verrouiller la salle, exclure un joueur. */
+  z.object({ type: z.literal('lock_room'), locked: z.boolean() }),
+  z.object({ type: z.literal('kick'), seat: z.union([chessColor, ludoColor]) }),
   /** Salle d'attente, invité seulement : changer le nom affiché aux autres. */
   z.object({ type: z.literal('set_name'), name: guestNameSchema }),
   /** Montrer (ou cacher, null) son heure locale aux autres joueurs. Désactivé par défaut. */
@@ -253,6 +256,12 @@ export const errorCodeSchema = z.enum([
   'already-playing',
   /** En ligne v2 : la page est trop ancienne pour ce serveur ; il faut la recharger. */
   'outdated-client',
+  /** Lot 3 : le créateur a verrouillé la salle (plus de nouveaux joueurs). */
+  'room-locked',
+  /** Lot 3 : exclu de cette salle par le créateur (compte ou jeton d'onglet). */
+  'banned',
+  /** Lot 3 : on vient d'être exclu de la salle. */
+  'kicked',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
@@ -278,6 +287,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     }),
     /** Mode de démarrage (absent : `auto`). */
     startMode: z.enum(['auto', 'host']).optional(),
+    /** Lot 3 : salle verrouillée par le créateur (plus de nouveaux joueurs). */
+    locked: z.boolean().optional(),
     /** Places libres qu'un joueur peut prendre avant le lancement. */
     freeSeats: z.array(seatSchema).optional(),
     seats: z.array(seatInfoSchema),

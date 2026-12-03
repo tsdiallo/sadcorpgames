@@ -1,6 +1,7 @@
 import type { SeatInfo } from '@jeux/protocol';
 import { h, replace } from '../ui/dom';
 import type { OnlineSession } from './session';
+import { canKick, kickButton, lockControl } from './host-controls';
 import {
   NET_LABEL,
   PRESENCE_LABEL,
@@ -24,11 +25,13 @@ export function playersPanel(session: OnlineSession): {
   const list = h('ul', { class: 'player-list' });
   const share = h('input', { type: 'checkbox', checked: loadShareLocalTime() });
   share.addEventListener('change', () => session.setShareLocalTime(share.checked));
+  const lock = lockControl(session);
   const details = h(
     'div',
     {},
     h('p', { class: 'section-title' }, 'Joueurs'),
     list,
+    lock.element,
     h('label', { class: 'check' }, share, h('span', {}, 'Montrer mon heure locale aux autres')),
     h(
       'p',
@@ -139,9 +142,11 @@ export function playersPanel(session: OnlineSession): {
             h('span', { class: 'muted small' }, lines.join(' · ')),
           ),
           netBars(s),
+          canKick(session, s) ? kickButton(session, s, nameOf(s)) : null,
         );
       }),
     );
+    lock.render();
   };
 
   render();

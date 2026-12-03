@@ -106,6 +106,17 @@ export class ClientConnection implements Connection {
     return this.account ? `u:${this.account.userId}` : `ip:${this.ip}`;
   }
 
+  /** Exclu par le créateur de la salle (lot 3) : on prévient puis on détache. */
+  kicked(): void {
+    this.room = null;
+    this.member = null;
+    this.send({
+      type: 'error',
+      code: 'kicked',
+      message: 'Le créateur de la salle t’a exclu de la partie.',
+    });
+  }
+
   /** Le siège a été repris par un autre onglet (ou appareil) : on prévient puis on détache. */
   movedElsewhere(): void {
     this.room = null;
@@ -231,9 +242,13 @@ export class ClientConnection implements Connection {
         const text =
           res.error === 'seat-taken'
             ? 'Cette place est déjà prise.'
-            : room.isStarted
-              ? 'La partie a déjà commencé : il n’y a plus de place libre.'
-              : 'Cette salle est complète.';
+            : res.error === 'banned'
+              ? 'Le créateur de la salle t’a exclu : tu ne peux plus la rejoindre.'
+              : res.error === 'room-locked'
+                ? 'Cette salle est verrouillée par son créateur.'
+                : room.isStarted
+                  ? 'La partie a déjà commencé : il n’y a plus de place libre.'
+                  : 'Cette salle est complète.';
         this.send({ type: 'error', code: res.error, message: text });
         return;
       }

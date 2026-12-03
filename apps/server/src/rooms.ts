@@ -38,6 +38,8 @@ export interface Connection {
   } | null;
   /** Qualité réseau mesurée sur cette connexion (null : pas encore mesurée). */
   netLevel?(): NetLevel | null;
+  /** Lot 3 : exclu de la salle par le créateur (prévenu puis détaché). */
+  kicked?(): void;
   /** Décalage estimé de l'horloge du client (ms, client − serveur), ou null. */
   clockOffset?(): number | null;
   send(message: ServerMessage): void;
@@ -100,6 +102,10 @@ export abstract class Room {
   private endedAt: Date | null = null;
   private endMoves = 0;
   private readonly rematchVotes = new Set<Seat>();
+  /** Lot 3 : salle verrouillée, et joueurs exclus (jeton d'onglet, compte) jusqu'à sa fin. */
+  private locked = false;
+  private readonly bannedPlayers = new Set<string>();
+  private readonly bannedUsers = new Set<string>();
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
   /** Persistance de la salle tant que la partie n'a pas commencé (redémarrage du serveur). */
@@ -206,6 +212,12 @@ export abstract class Room {
 
   join(conn: Connection, playerId?: string, guestName?: string): JoinResult {
     this.touch();
+    if (
+      (conn.account && this.bannedUsers.has(conn.account.userId)) ||
+      (playerId && this.bannedPlayers.has(playerId))
+    ) {
+      return { ok: false, error: 'banned' };
+    }
     if (conn.account) {
       // Compte : le siège suit le compte, quel que soit l'onglet. Le dernier onglet le reprend.
       const mine = this.members.find((m) => m.userId === conn.account?.userId);
@@ -228,6 +240,8 @@ export abstract class Room {
         return { ok: true, member: existing };
       }
     }
+    // Verrouillée : les membres reviennent (plus haut), personne de nouveau n'entre.
+    if (this.locked) return { ok: false, error: 'room-locked' };
     const free = this.freeSeats()[0];
     const mine = conn.account ? this.reservations.get(conn.account.userId) : undefined;
     // Sans réservation à son nom, on ne prend pas une place réservée à un ami invité.
@@ -662,6 +676,42 @@ export abstract class Room {
   }
 
   // -------------------------------------------------------------------------
+  // Verrou et exclusion (lot 3, créateur seulement)
+
+  private hostAction(
+    member: Member,
+    message: Extract<GameMessage, { type: 'lock_room' | 'kick' }>,
+  ): void {
+    if (!this.isHost(member)) {
+      return this.reject(member, 'not-allowed', 'Seul le créateur de la salle peut faire cela.');
+    }
+    this.touch();
+    if (message.type === 'lock_room') {
+      this.locked = message.locked;
+      this.broadcastRoomState();
+      return;
+    }
+    const target = this.members.find((m) => m.seat === message.seat);
+    if (!target || target === member) {
+      return this.reject(member, 'not-allowed', 'Personne à exclure à cette place.');
+    }
+    // Bloqué pour cette salle : son jeton d'onglet et, s'il en a un, son compte.
+    this.bannedPlayers.add(target.playerId);
+    if (target.userId) {
+      this.bannedUsers.add(target.userId);
+      const held = this.reservations.get(target.userId);
+      if (held) clearTimeout(held);
+      this.reservations.delete(target.userId);
+    }
+    this.rematchVotes.delete(target.seat);
+    const conn = target.conn;
+    conn?.kicked?.();
+    // Comme un départ volontaire : avant le lancement la place se libère ; en partie, échecs
+    // interrompus (jamais une victoire), place reprise par l'ordinateur au Ludo.
+    this.leave(target);
+  }
+
+  // -------------------------------------------------------------------------
   // Revanche (lot 3)
 
   /** Série en cours : manche, horaires, votes de revanche, « la belle ». */
@@ -860,6 +910,7 @@ export abstract class Room {
         started: this.started,
         waitingFor,
         ...(mode === 'host' ? { startMode: mode } : {}),
+        ...(this.locked ? { locked: true } : {}),
         ...(free.length ? { freeSeats: free } : {}),
         ...this.roomExtras(),
         ...(series ? { series } : {}),
@@ -898,6 +949,9 @@ export abstract class Room {
       return this.profileAction(member, message);
     }
     if (message.type === 'rematch') return this.rematchAction(member, message.want);
+    if (message.type === 'lock_room' || message.type === 'kick') {
+      return this.hostAction(member, message);
+    }
     const id = 'actionId' in message ? message.actionId : undefined;
     if (id && member.actions.includes(id)) {
       member.conn?.send({ type: 'ack', actionId: id });

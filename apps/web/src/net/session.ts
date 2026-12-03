@@ -22,7 +22,9 @@ export type SessionEvent =
   /** La salle n'existe plus côté serveur (par exemple après un redémarrage). */
   | { kind: 'lost' }
   /** Ce siège a été repris dans un autre onglet (ou appareil) : cet onglet se déconnecte. */
-  | { kind: 'moved' };
+  | { kind: 'moved' }
+  /** Lot 3 : exclu par le créateur de la salle (plus de reconnexion automatique). */
+  | { kind: 'kicked' };
 
 /**
  * Place voulue en rejoignant : `auto` reprend le siège de l'onglet s'il est libre (sinon erreur
@@ -229,6 +231,10 @@ export class OnlineSession {
     } else if (m.type === 'error' && m.code === 'room-not-found') {
       clearIdentity(this.code);
       this.emit({ kind: 'lost' });
+    } else if (m.type === 'error' && m.code === 'kicked') {
+      clearIdentity(this.code);
+      this.client.close();
+      this.emit({ kind: 'kicked' });
     } else if (m.type === 'error' && m.code === 'moved-elsewhere') {
       // Plus de reconnexion automatique : sinon les deux onglets se reprendraient le siège.
       releaseIdentity(this.code);

@@ -9,6 +9,7 @@ import type { Color } from '@jeux/chess-core';
 import { COLOR_NAMES_FR, type LudoColor } from '@jeux/ludo-core';
 import { COLOR_NAME } from '../chess/notation';
 import type { OnlineSession } from './session';
+import { canKick, kickButton, lockControl } from './host-controls';
 import { GUEST_NAME_MAX, loadGuestName, saveGuestName } from './profile';
 
 /**
@@ -202,6 +203,7 @@ export function lobbyScreen(
       ? (COLOR_NAME[seat as Color] ?? seat)
       : (COLOR_NAMES_FR[seat as LudoColor] ?? seat);
 
+  const lock = lockControl(session);
   const render = (): void => {
     const room = session.room;
     const free = new Set(room?.freeSeats ?? []);
@@ -246,9 +248,11 @@ export function lobbyScreen(
                 session.game === 'chess' ? `Jouer les ${seatName(s.seat)}` : 'Prendre',
               )
             : null,
+          canKick(session, s) ? kickButton(session, s, s.displayName) : null,
         ),
       ),
     );
+    lock.render();
     const n = room?.waitingFor ?? 0;
     if (byHost && !room?.started) {
       const host = room?.you.host === true;
@@ -329,6 +333,7 @@ export function lobbyScreen(
         seats,
         nameField,
         launchNote,
+        lock.element,
         h('div', { class: 'btn-row' }, btnLaunch),
         h(
           'button',
@@ -363,6 +368,12 @@ export function lobbyScreen(
       waiting.textContent =
         'Ta place a été reprise dans un autre onglet ou sur un autre appareil. Cet onglet ne joue plus : continue là-bas, ou recharge cette page pour revenir ici.';
       replace(seats);
+      return;
+    }
+    if (e.kind === 'kicked') {
+      waiting.textContent = 'Le créateur de la salle t’a exclu : tu ne peux plus la rejoindre.';
+      replace(seats);
+      btnLaunch.hidden = true;
       return;
     }
     if (e.kind === 'room') render();
@@ -574,6 +585,8 @@ export function onlineBanner(session: OnlineSession): {
     } else if (e.kind === 'moved') {
       override =
         'Ta place a été reprise dans un autre onglet ou sur un autre appareil. Cet onglet ne joue plus : continue là-bas, ou recharge cette page pour revenir ici.';
+    } else if (e.kind === 'kicked') {
+      override = 'Le créateur de la salle t’a exclu de la partie.';
     } else if (e.kind === 'lost') {
       override =
         'Cette salle n’existe plus (le serveur a sans doute redémarré). Reviens à l’accueil pour créer une nouvelle salle.';
