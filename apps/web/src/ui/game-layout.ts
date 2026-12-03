@@ -1,78 +1,64 @@
 import { h } from './dom';
+import { createDrawer } from './drawer';
+import { fullscreenControl } from './fullscreen';
 
 /**
- * Mise en page commune des écrans de partie (échecs, Ludo) :
- * - le plateau prend tout l'espace ; la ligne d'état et « Recentrer la caméra » flottent dessus ;
- * - une barre d'au plus 3 actions (dont « Menu ») ;
- * - un panneau repliable (« Menu ») pour tout le reste : historique, PGN, options, navigation.
- *
- * Portrait : barre et panneau sous le plateau. Paysage et bureau : colonne latérale. Le panneau
- * est ouvert d'office sur grand écran, replié sur téléphone.
+ * Mise en page commune des écrans de partie (échecs, Ludo) : le plateau occupe tout l'écran.
+ * Par-dessus, et rien d'autre en temps normal :
+ * - une pastille d'état en haut à gauche (« À toi », « L'IA réfléchit… ») ;
+ * - un bouton ☰ en haut à droite, qui ouvre le tiroir (historique, options, actions, accueil).
+ * Les informations ponctuelles (résultat, connexion perdue, passage d'appareil, pions jouables)
+ * flottent en bas, seulement quand elles existent.
  */
 export interface GameLayoutParts {
+  /** Titre du tiroir (« Échecs — contre l'IA »). */
   title: string;
+  subtitle?: Node | null;
   stage: HTMLElement;
-  /** Éléments flottant en haut du plateau (ligne d'état…). */
-  overlay: (Node | null)[];
-  /** Bouton « Recentrer la caméra » (affiché par la vue quand la caméra a bougé). */
+  /** Pastille d'état. */
+  status: HTMLElement;
+  /** Éléments posés sur le plateau (bouton du dé du Ludo…). */
+  overlay?: (Node | null)[];
+  /** Informations ponctuelles en bas du plateau (masquées quand elles sont vides). */
+  float: (Node | null)[];
+  /** Bouton « Recentrer » (affiché par la vue quand la caméra a bougé). */
   recenter: HTMLElement;
-  /** Informations visibles en permanence sous la barre (bandeau réseau, résultat). */
-  info: (Node | null)[];
-  /** Actions principales, hors « Menu » (2 au maximum). */
+  /** Actions de la partie, en tête du tiroir (Annuler, Abandonner…). */
   actions: (HTMLElement | null)[];
-  /** Contenu du panneau « Menu ». */
-  menu: (Node | null)[];
+  /** Sections du tiroir (historique, options, journal…). */
+  sections: (Node | null)[];
+  /** Bouton de sortie, en bas du tiroir. */
+  home: HTMLElement;
 }
 
-export function gameLayout(parts: GameLayoutParts): HTMLElement {
-  const panelId = `game-menu-${Math.random().toString(36).slice(2, 8)}`;
-  const wide = window.matchMedia('(min-width: 1024px) and (min-height: 601px)').matches;
-  const panel = h(
-    'div',
-    { class: 'game-menu', id: panelId, hidden: !wide },
-    h('h1', { class: 'game-title' }, parts.title),
-    ...parts.menu,
-  );
-  const menuBtn = h(
-    'button',
-    {
-      class: 'btn',
-      type: 'button',
-      'aria-expanded': String(wide),
-      'aria-controls': panelId,
-    },
-    'Menu',
-  ) as HTMLButtonElement;
-  menuBtn.addEventListener('click', () => {
-    const open = panel.hidden;
-    panel.hidden = !open;
-    menuBtn.setAttribute('aria-expanded', String(open));
-  });
+export interface GameLayout {
+  element: HTMLElement;
+  /** Ferme le tiroir et retire les écouteurs (démontage de l'écran). */
+  dispose(): void;
+}
+
+export function gameLayout(parts: GameLayoutParts): GameLayout {
+  const fullscreen = fullscreenControl();
+  const actions = parts.actions.filter((a): a is HTMLElement => a !== null);
+  const drawer = createDrawer(parts.title, [
+    parts.subtitle ?? null,
+    actions.length ? h('div', { class: 'drawer-actions' }, ...actions) : null,
+    h('div', { class: 'drawer-tools' }, parts.recenter, fullscreen.element),
+    ...parts.sections,
+    h('div', { class: 'drawer-foot' }, parts.home),
+  ]);
 
   parts.stage.append(
-    h('div', { class: 'stage-overlay' }, ...parts.overlay),
-    h('div', { class: 'stage-tools' }, parts.recenter),
+    h('div', { class: 'stage-status' }, parts.status),
+    h('div', { class: 'stage-menu' }, drawer.trigger),
+    ...(parts.overlay ?? []).filter((n): n is Node => n !== null),
+    h('div', { class: 'stage-float' }, ...parts.float),
   );
-  const actions = parts.actions.filter((a): a is HTMLElement => a !== null);
-  return h(
-    'div',
-    { class: 'game' },
-    parts.stage,
-    h(
-      'aside',
-      { class: 'side', 'aria-label': 'Commandes de la partie' },
-      h(
-        'div',
-        {
-          class: 'action-bar',
-          role: 'toolbar',
-          'aria-label': 'Actions principales',
-        },
-        ...actions,
-        menuBtn,
-      ),
-      ...parts.info,
-      panel,
-    ),
-  );
+  return {
+    element: h('div', { class: 'game' }, parts.stage, drawer.dialog),
+    dispose: () => {
+      drawer.controller.close();
+      fullscreen.dispose();
+    },
+  };
 }

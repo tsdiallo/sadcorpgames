@@ -312,40 +312,52 @@ function gameScreen(
     ? h('p', { class: 'muted', style: 'margin:0' }, heading.subtitle)
     : null;
 
-  replace(
-    root,
-    gameLayout({
-      title,
-      stage,
-      overlay: [turnPill],
-      recenter: btnView,
-      info: [banner?.element ?? null, resultBox],
-      // Au plus 3 actions : « Annuler le coup » contre l'ordinateur en local seulement.
-      actions: [ai ? btnUndo : null, btnResign],
-      menu: [
-        subtitle,
-        // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
-        h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
-        h('div', { class: 'btn-row' }, btnReplay, btnDraw, online ? null : btnNew, btnHome),
-        h(
-          'details',
-          { open: window.matchMedia('(min-width: 1024px)').matches },
-          h('summary', {}, 'Historique et PGN'),
-          historyList,
-          h('div', { class: 'btn-row', style: 'margin-top:8px' }, btnPgn),
+  // Fin de partie : le résultat flotte sur le plateau avec la suite logique, sans ouvrir le menu.
+  const resultActions = h(
+    'div',
+    { class: 'btn-row' },
+    online
+      ? null
+      : h(
+          'button',
+          { class: 'btn btn-primary', type: 'button', onclick: () => btnNew.click() },
+          'Nouvelle partie',
         ),
-        h(
-          'details',
-          {},
-          h('summary', {}, 'Options'),
-          ai || online
-            ? null
-            : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
-          h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
-        ),
-      ],
-    }),
+    h('button', { class: 'btn', type: 'button', onclick: () => btnHome.click() }, 'Accueil'),
   );
+
+  const layout = gameLayout({
+    title,
+    subtitle,
+    stage,
+    status: turnPill,
+    float: [banner?.element ?? null, resultBox],
+    recenter: btnView,
+    // « Annuler le coup » en local seulement (en ligne, le serveur fait foi).
+    actions: [online ? null : btnUndo, btnReplay, btnDraw, btnResign, online ? null : btnNew],
+    sections: [
+      // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
+      h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
+      h(
+        'details',
+        { open: true },
+        h('summary', {}, 'Historique et PGN'),
+        historyList,
+        h('div', { class: 'btn-row', style: 'margin-top:8px' }, btnPgn),
+      ),
+      h(
+        'details',
+        {},
+        h('summary', {}, 'Options'),
+        ai || online
+          ? null
+          : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
+        h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
+      ),
+    ],
+    home: btnHome,
+  });
+  replace(root, layout.element);
 
   // --- Vue 3D
   let view: ChessView;
@@ -504,12 +516,12 @@ function gameScreen(
     if (game.status !== 'playing') return 'Partie terminée';
     if (opponentLoading(mode, engineReady)) return 'Chargement de l’adversaire…';
     if (online) {
-      if (game.turn === online.color) return 'À toi de jouer';
-      return online.aiOpponent ? 'L’ordinateur réfléchit…' : 'Au tour de ton adversaire';
+      if (game.turn === online.color) return 'À toi';
+      return online.aiOpponent ? 'L’IA réfléchit…' : 'Au tour de ton adversaire';
     }
     if (!ai) return `Trait aux ${COLOR_NAME[game.turn]}`;
-    if (game.turn === ai) return 'L’adversaire réfléchit…';
-    return 'À toi de jouer';
+    if (game.turn === ai) return 'L’IA réfléchit…';
+    return 'À toi';
   };
 
   const renderPanel = (): void => {
@@ -533,7 +545,7 @@ function gameScreen(
       resultBox.hidden = true;
     } else {
       const r = describeResult(game.status, game.winner);
-      replace(resultBox, h('strong', {}, r.title), r.detail);
+      replace(resultBox, h('strong', {}, r.title), r.detail, resultActions);
       resultBox.hidden = false;
     }
 
@@ -914,6 +926,7 @@ function gameScreen(
       offOffers?.();
       banner?.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
+      layout.dispose();
       view.dispose();
       replace(root);
     },

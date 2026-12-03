@@ -33,11 +33,8 @@ import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
 import { describeEvent } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
+import { dieButtonColor, loadFastAnimations, ludoTimings, saveFastAnimations } from './timing';
 import { LudoView } from './view3d';
-
-/** Délais (ms) entre deux actions de l'IA, pour qu'on puisse suivre son tour. */
-const AI_ROLL_DELAY = 450;
-const AI_CHOOSE_DELAY = 350;
 
 /** Écran /ludo : configuration puis partie locale (humains sur cet appareil + IA). */
 export const ludoScreen: ScreenFactory = (root, ctx) => {
@@ -216,6 +213,8 @@ function setupScreen(
     checked: settings.online,
   });
   const fullRanking = h('input', { type: 'checkbox', checked: settings.fullRanking });
+  const fastInput = h('input', { type: 'checkbox', checked: loadFastAnimations() });
+  fastInput.addEventListener('change', () => saveFastAnimations(fastInput.checked));
   const humansSelect = h('select', { class: 'select', 'aria-label': 'Nombre de joueurs humains' });
   const aiLevelSelect = h(
     'select',
@@ -483,6 +482,13 @@ function setupScreen(
           h('label', { class: 'check' }, fullRanking, 'Jouer jusqu’au classement complet'),
           fullRankingNote,
         ),
+        h(
+          'fieldset',
+          {},
+          h('legend', {}, 'Rythme'),
+          h('label', { class: 'check' }, fastInput, 'Animations rapides'),
+          h('span', { class: 'muted' }, 'Dé, déplacements et tours de l’ordinateur plus courts.'),
+        ),
         localBox,
         onlineBox,
       ),
@@ -517,10 +523,18 @@ function gameScreen(
 
   const handoff = h('div', { class: 'result', hidden: true });
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
-  const dieValue = h('span', { class: 'die-value', 'aria-hidden': 'true' }, '–');
-  const dieInfo = h('span', { class: 'muted' });
-  const btnRoll = h('button', { class: 'btn btn-primary', type: 'button' }, 'Lancer le dé');
+  // Le dé : un bouton rond posé près de l'écurie du joueur qui doit lancer (clavier compris).
+  const btnRoll = h(
+    'button',
+    { class: 'die-fab', type: 'button', hidden: true, 'aria-label': 'Lancer le dé' },
+    h(
+      'span',
+      { class: 'die-face', 'aria-hidden': 'true' },
+      ...Array.from({ length: 5 }, () => h('span', { class: 'pip' })),
+    ),
+  ) as HTMLButtonElement;
   const moveList = h('div', { class: 'move-list', role: 'group', 'aria-label': 'Pions jouables' });
+  const fast = h('input', { type: 'checkbox', checked: loadFastAnimations() });
   const scores = h('ul', { class: 'scores', 'aria-label': 'Pions arrivés' });
   const history = h('ol', { class: 'event-log', 'aria-label': 'Derniers événements' });
   // Recentrer la caméra : utile seulement après un geste (deux doigts, molette, clic droit).
@@ -537,41 +551,54 @@ function gameScreen(
     online !== undefined &&
     initial.players.every((p) => p.type === 'ai' || p.color === online.color);
   if (arbitrated) document.title = 'Ludo contre l’IA — Salle de jeux 3D';
-  replace(
-    root,
-    gameLayout({
-      title: arbitrated
-        ? `Ludo — contre l’IA, ${initial.playerCount} joueurs`
-        : online
-          ? `Ludo en ligne — ${initial.playerCount} joueurs`
-          : `Ludo — ${initial.playerCount} joueurs`,
-      stage,
-      overlay: [turnPill],
-      recenter: btnView,
-      info: [
-        banner?.element ?? null,
-        handoff,
-        resultBox,
-        h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, dieInfo)),
-        moveList,
-      ],
-      actions: [btnRoll, btnHome],
-      menu: [
-        online
-          ? h(
-              'p',
-              { class: 'muted', style: 'margin:0' },
-              arbitrated
-                ? `Partie arbitrée. Tu joues ${COLOR_NAMES_FR[online.color]}.`
-                : `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
-            )
-          : null,
-        online ? null : h('div', { class: 'btn-row' }, btnNew),
-        h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
-        h('details', { open: true }, h('summary', {}, 'Historique'), history),
-      ],
-    }),
+  // Fin de partie : le classement flotte sur le plateau avec la suite logique.
+  const resultActions = h(
+    'div',
+    { class: 'btn-row' },
+    online
+      ? null
+      : h(
+          'button',
+          { class: 'btn btn-primary', type: 'button', onclick: () => btnNew.click() },
+          'Nouvelle partie',
+        ),
+    h('button', { class: 'btn', type: 'button', onclick: () => btnHome.click() }, 'Quitter'),
   );
+
+  const layout = gameLayout({
+    title: arbitrated
+      ? `Ludo — contre l’IA, ${initial.playerCount} joueurs`
+      : online
+        ? `Ludo en ligne — ${initial.playerCount} joueurs`
+        : `Ludo — ${initial.playerCount} joueurs`,
+    subtitle: online
+      ? h(
+          'p',
+          { class: 'muted', style: 'margin:0' },
+          arbitrated
+            ? `Partie arbitrée. Tu joues ${COLOR_NAMES_FR[online.color]}.`
+            : `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
+        )
+      : null,
+    stage,
+    status: turnPill,
+    overlay: [btnRoll],
+    float: [banner?.element ?? null, handoff, resultBox, moveList],
+    recenter: btnView,
+    actions: [online ? null : btnNew],
+    sections: [
+      h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
+      h('details', { open: true }, h('summary', {}, 'Journal'), history),
+      h(
+        'details',
+        {},
+        h('summary', {}, 'Options'),
+        h('label', { class: 'check' }, fast, 'Animations rapides'),
+      ),
+    ],
+    home: btnHome,
+  });
+  replace(root, layout.element);
 
   // --- Vue 3D
   let view: LudoView;
@@ -589,6 +616,7 @@ function gameScreen(
       look: ludoLook(humans, present, others),
     });
     if (benchActive()) view.startFxBench();
+    view.setTimings(ludoTimings(fast.checked));
   } catch (err) {
     if (!(err instanceof RendererUnavailableError)) console.error(err);
     return errorScreen(
@@ -610,6 +638,8 @@ function gameScreen(
   let shown = initial;
   /** Un lancer est en cours d'animation : le résultat est masqué. */
   let rolling = false;
+  /** Durées en cours : normales, ou réduites par « Animations rapides ». */
+  const timings = (): ReturnType<typeof ludoTimings> => ludoTimings(fast.checked);
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const onMotionChange = (): void => view.setReducedMotion(prefersReducedMotion());
@@ -631,6 +661,33 @@ function gameScreen(
     );
   };
 
+  /** Pastille : qui joue et quoi faire, en une ligne (le résultat du dé seulement une fois arrêté). */
+  const statusText = (g: LudoGameState, aiTurn: boolean, canAct: boolean): string => {
+    const name = COLOR_NAMES_FR[g.currentPlayer];
+    if (aiTurn) return `${name} (IA) joue…`;
+    const mine = humans.length === 1 && humans[0] === g.currentPlayer;
+    const who = mine ? 'À toi' : `Au tour de ${name}`;
+    if (rolling) return `${who} — le dé roule…`;
+    if (!canAct) return who;
+    if (g.phase === 'choosing-token') return `${who} — ${g.dice.value ?? ''} : choisis un pion`;
+    const left = g.dice.rollsRemaining > 1 ? ` (${g.dice.rollsRemaining} essais)` : '';
+    return `${who} — lance le dé${left}`;
+  };
+
+  /** Écurie près de laquelle flotte le bouton du dé (null : bouton masqué). */
+  let dieColor: LudoColor | null = null;
+  const placeDie = (): void => {
+    const w = stage.clientWidth;
+    const hgt = stage.clientHeight;
+    const p = dieColor ? view.yardScreenPoint(dieColor, w > hgt ? 'x' : 'z') : null;
+    if (!p) return;
+    // Toujours entier à l'écran, sous la pastille et le bouton ☰ (marges en pixels CSS).
+    const r = 34;
+    btnRoll.style.left = `${Math.min(w - r, Math.max(r, p.x))}px`;
+    btnRoll.style.top = `${Math.min(hgt - r, Math.max(r + 60, p.y))}px`;
+  };
+  view.onCameraChange = placeDie;
+
   // --- Rendu du panneau
   const render = (): void => {
     const g = shown; // état affiché : le dernier dont les animations sont terminées
@@ -643,6 +700,7 @@ function gameScreen(
     turnPill.style.setProperty('--player', LUDO_COLORS_ACTIVE[highlighted ?? current]);
     turnPill.classList.add('player-pill');
 
+    const canAct = humanCanAct();
     replace(
       turnPill,
       h('span', {
@@ -650,9 +708,7 @@ function gameScreen(
         style: `background:${LUDO_COLORS_ACTIVE[current]}`,
         'aria-hidden': 'true',
       }),
-      over
-        ? 'Partie terminée'
-        : `C’est au tour de ${COLOR_NAMES_FR[current]}${player?.type === 'ai' ? ' (ordinateur)' : ''}`,
+      over ? 'Partie terminée' : statusText(g, player?.type === 'ai', canAct),
     );
 
     if (handoffPending) {
@@ -680,6 +736,7 @@ function gameScreen(
         resultBox,
         h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
         h('ol', { class: 'ranking' }, ...g.rank.map((c) => h('li', {}, COLOR_NAMES_FR[c]))),
+        resultActions,
       );
       resultBox.hidden = false;
     } else if (over && g.winner) {
@@ -687,26 +744,17 @@ function gameScreen(
         resultBox,
         h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
         'Ses 4 pions sont arrivés.',
+        resultActions,
       );
       resultBox.hidden = false;
     } else {
       resultBox.hidden = true;
     }
 
-    // Le résultat n'apparaît qu'une fois le dé arrêté (même valeur que la face du dessus).
-    dieValue.textContent = rolling ? '…' : g.dice.value === null ? '–' : String(g.dice.value);
-    dieInfo.textContent = rolling
-      ? 'Le dé roule…'
-      : over
-        ? ''
-        : g.phase === 'choosing-token'
-          ? player?.type === 'ai'
-            ? 'L’ordinateur choisit un pion…'
-            : 'Choisis un pion.'
-          : `Lancers restants : ${g.dice.rollsRemaining}`;
-
-    const canAct = humanCanAct();
-    btnRoll.disabled = !(canAct && g.phase === 'rolling');
+    // Bouton du dé : seulement quand le joueur de cet appareil peut lancer.
+    dieColor = dieButtonColor(g, canAct && !rolling);
+    btnRoll.hidden = dieColor === null;
+    placeDie();
 
     // Pions jouables : boutons (clavier, lecteur d'écran) + anneaux sur le plateau.
     const moves = canAct && g.phase === 'choosing-token' ? legalMoves(g) : [];
@@ -798,7 +846,7 @@ function gameScreen(
             if (move) store.dispatch({ type: 'choose', token: move.token });
           }
         },
-        g.phase === 'rolling' ? AI_ROLL_DELAY : AI_CHOOSE_DELAY,
+        g.phase === 'rolling' ? timings().aiRollDelay : timings().aiChooseDelay,
       );
     } else if (humans.length > 1 && lastHuman !== g.currentPlayer) {
       // Plusieurs humains sur le même appareil : on évite un lancer par la mauvaise personne.
@@ -809,6 +857,7 @@ function gameScreen(
 
   // --- Abonnement : sauvegarde, animation, annonces, puis étape suivante
   let lastAnnounced = initial.nextSeq - 1;
+
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
     if (state.game === previous.game) return;
@@ -839,6 +888,10 @@ function gameScreen(
   };
 
   btnRoll.addEventListener('click', roll);
+  fast.addEventListener('change', () => {
+    saveFastAnimations(fast.checked);
+    view.setTimings(timings());
+  });
   btnView.addEventListener('click', () => {
     view.recenter();
     announce('Caméra recentrée.');
@@ -920,6 +973,7 @@ function gameScreen(
       unsubscribe();
       offSession?.();
       banner?.dispose();
+      layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();
       replace(root);
