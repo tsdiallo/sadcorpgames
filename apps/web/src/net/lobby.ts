@@ -258,11 +258,13 @@ export function lobbyScreen(
       const host = room?.you.host === true;
       btnLaunch.hidden = !host;
       waiting.textContent =
-        n > 0
-          ? n === 1
-            ? 'Un ami peut encore rejoindre.'
-            : `${n} amis peuvent encore rejoindre.`
-          : 'Tout le monde est là.';
+        n > 0 && room?.locked
+          ? 'Salle verrouillée : personne de nouveau ne peut entrer.'
+          : n > 0
+            ? n === 1
+              ? 'Un ami peut encore rejoindre.'
+              : `${n} amis peuvent encore rejoindre.`
+            : 'Tout le monde est là.';
       launchNote.textContent = host
         ? n > 0
           ? 'Lance la partie quand tu veux : les places encore vides seront tenues par l’ordinateur.'
