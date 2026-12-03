@@ -8,6 +8,15 @@
  */
 import { z } from 'zod';
 
+/**
+ * Version du protocole. Le client l'annonce à l'ouverture du WebSocket (`/ws?v=2`). Un client
+ * plus ancien que MIN_CLIENT_PROTOCOL reçoit une erreur lisible l'invitant à recharger la page,
+ * sans perdre son siège. Règle : un ajout compatible (message ou champ optionnel nouveau, que les
+ * anciens clients ignorent) ne change pas la version ; seul un changement incompatible l'augmente.
+ */
+export const PROTOCOL_VERSION = 2;
+export const MIN_CLIENT_PROTOCOL = 2;
+
 /** Taille maximale d'un message (octets) ; au-delà, la connexion est refusée ou fermée. */
 export const MAX_MESSAGE_BYTES = 4096;
 
@@ -59,6 +68,13 @@ export const ludoRoomOptionsSchema = z
     aiLevel: z.enum(['easy', 'normal']).default('normal'),
     /** Jouer jusqu'au classement complet (sinon la partie s'arrête au premier arrivé). */
     fullRanking: z.boolean().default(false),
+    /**
+     * En ligne v2 : délai d'inactivité au trait avant que l'ordinateur joue à la place d'un
+     * joueur humain (en secondes), ou jamais. Le joueur reprend la main dès son retour.
+     */
+    aiTakeover: z
+      .union([z.literal(30), z.literal(60), z.literal(120), z.literal('never')])
+      .default(60),
   })
   .refine((o) => o.humans <= o.playerCount, { message: 'Plus d’humains que de places' });
 
@@ -76,6 +92,13 @@ export const createRoomSchema = z.discriminatedUnion('game', [
   }),
 ]);
 
+/**
+ * Identifiant unique d'une action de jeu, choisi par le client. Une action renvoyée après une
+ * coupure avec le même identifiant n'est pas appliquée deux fois ; le serveur répond `ack`.
+ */
+export const actionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+const action = { actionId: actionIdSchema.optional() };
+
 const otherClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('join_room'),
@@ -89,6 +112,7 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     from: square,
     to: square,
     promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
+    ...action,
   }),
   /** G6 : coup de l'ordinateur, calculé par Stockfish dans le navigateur, validé par le serveur. */
   z.object({
@@ -96,13 +120,25 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     from: square,
     to: square,
     promotion: z.enum(['q', 'r', 'b', 'n']).optional(),
+    ...action,
   }),
-  z.object({ type: z.literal('ludo_roll') }),
-  z.object({ type: z.literal('ludo_choose_token'), token: z.number().int().min(0).max(3) }),
-  z.object({ type: z.literal('resign') }),
-  z.object({ type: z.literal('offer_draw') }),
-  z.object({ type: z.literal('accept_draw') }),
-  z.object({ type: z.literal('decline_draw') }),
+  z.object({ type: z.literal('ludo_roll'), ...action }),
+  z.object({
+    type: z.literal('ludo_choose_token'),
+    token: z.number().int().min(0).max(3),
+    ...action,
+  }),
+  /** Échecs : abandon (défaite). Ludo : « Abandonner » (le joueur quitte le classement). */
+  z.object({ type: z.literal('resign'), ...action }),
+  z.object({ type: z.literal('offer_draw'), ...action }),
+  z.object({ type: z.literal('accept_draw'), ...action }),
+  z.object({ type: z.literal('decline_draw'), ...action }),
+  /** Échecs : l'adversaire est déconnecté depuis le délai de grâce ; on réclame la victoire. */
+  z.object({ type: z.literal('claim_victory'), ...action }),
+  /** Ludo : reprendre la main sur son siège joué par l'ordinateur. */
+  z.object({ type: z.literal('resume_control'), ...action }),
+  /** Ludo (option « jamais ») : confier à l'ordinateur le siège d'un joueur absent depuis 2 min. */
+  z.object({ type: z.literal('hand_to_ai'), seat: ludoColor, ...action }),
   z.object({ type: z.literal('pong'), t: z.number() }),
 ]);
 
@@ -120,6 +156,8 @@ export const seatInfoSchema = z.object({
   kind: z.enum(['human', 'ai', 'open']),
   connected: z.boolean(),
   displayName: z.string().max(40),
+  /** Ludo : siège humain joué pour le moment par l'ordinateur (inactivité, départ). */
+  autoplay: z.boolean().optional(),
   /**
    * Phase 3 (G7) : apparence de ce joueur que voient les AUTRES — seulement son set d'échecs ou
    * ses pions (matériaux), jamais ses particules, traînées, finishers ni sons. Possession vérifiée
@@ -153,6 +191,8 @@ export const errorCodeSchema = z.enum([
   'moved-elsewhere',
   /** Phase 3 (G4) : ce compte a déjà une partie en cours ailleurs. */
   'already-playing',
+  /** En ligne v2 : la page est trop ancienne pour ce serveur ; il faut la recharger. */
+  'outdated-client',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
@@ -196,9 +236,25 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     seat: seatSchema,
     /** Phase 3 (G5) : durée pendant laquelle la place est gardée (24 h pour un compte). */
     graceSeconds: z.number().int().min(0).optional(),
+    /** Échecs : l'adversaire pourra réclamer la victoire après ce délai (secondes). */
+    claimAfterSeconds: z.number().int().min(0).optional(),
+    /** Ludo (« jamais ») : le siège pourra être confié à l'ordinateur après ce délai. */
+    handOverAfterSeconds: z.number().int().min(0).optional(),
   }),
   z.object({ type: z.literal('opponent_reconnected'), seat: seatSchema }),
   z.object({ type: z.literal('seat_replaced_by_ai'), seat: seatSchema }),
+  /** Ludo : le joueur a repris la main sur son siège (l'ordinateur ne joue plus pour lui). */
+  z.object({ type: z.literal('seat_restored'), seat: seatSchema }),
+  /** Action reçue et traitée (ou déjà traitée : renvoi après une coupure). */
+  z.object({ type: z.literal('ack'), actionId: actionIdSchema }),
+  /** Réponse à une proposition de nulle, envoyée aux deux joueurs. */
+  z.object({
+    type: z.literal('draw_offer_result'),
+    by: chessColor,
+    result: z.enum(['accepted', 'declined', 'expired']),
+  }),
+  /** Le serveur redémarre (mise à jour) : la partie reprendra seule après ce délai environ. */
+  z.object({ type: z.literal('server_restarting'), etaSeconds: z.number().int().min(0) }),
   z.object({
     type: z.literal('game_over'),
     code: roomCodeSchema,
@@ -339,4 +395,16 @@ export const TIMINGS = {
   turnInactivityWarning: 60_000,
   /** Copie d'identité en localStorage : valable 90 s (secours si sessionStorage a été vidé). */
   identityFallback: 90_000,
+  /** Échecs : délai avant de pouvoir réclamer la victoire contre un adversaire déconnecté. */
+  claimVictoryAfter: 60_000,
+  /** Proposition de nulle : expire sans réponse après ce délai. */
+  drawOfferExpiry: 30_000,
+  /** Proposition de nulle : au plus une tous les 5 coups (10 demi-coups) par joueur. */
+  drawOfferCooldownPlies: 10,
+  /** Ludo : avertissement avant que l'ordinateur joue à la place d'un joueur inactif. */
+  aiTakeoverWarning: 10_000,
+  /** Ludo, option « jamais » : délai d'absence avant de pouvoir confier un siège à l'IA. */
+  handOverAfter: 2 * 60_000,
+  /** Redémarrage annoncé : délai estimé avant que la partie reprenne. */
+  restartEta: 60_000,
 } as const;

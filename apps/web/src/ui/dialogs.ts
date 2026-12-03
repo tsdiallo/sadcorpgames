@@ -28,6 +28,8 @@ export interface ConfirmOptions {
   confirmLabel: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** Ferme le dialogue sans réponse (résolu à false) : question devenue sans objet. */
+  signal?: AbortSignal;
 }
 
 export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
@@ -54,6 +56,7 @@ export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
     });
     cancelBtn.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => resolve(result), { once: true });
+    opts.signal?.addEventListener('abort', () => dialog.close(), { once: true });
     cancelBtn.focus();
   });
 }

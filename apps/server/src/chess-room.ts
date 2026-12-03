@@ -11,7 +11,7 @@ import {
   type Color,
   type Square,
 } from '@jeux/chess-core';
-import { chessRoomOptionsSchema, type Seat } from '@jeux/protocol';
+import { TIMINGS, chessRoomOptionsSchema, type Seat } from '@jeux/protocol';
 import type { RoomSnapshot } from './games/record.js';
 import { Room, type GameMessage, type Member } from './rooms.js';
 
@@ -27,6 +27,10 @@ export class ChessRoom extends Room {
   private match: ChessGameState | null = null;
   /** G6 : partie arbitrée contre Stockfish (siège et niveau de l'ordinateur). */
   private readonly ai: { color: Color; level: AiLevelId } | null;
+  /** Proposition de nulle en attente : expire après 30 s sans réponse. */
+  private drawTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Demi-coup de la dernière proposition de chaque camp (au plus une tous les 5 coups). */
+  private readonly lastOfferPly: Partial<Record<Color, number>> = {};
 
   constructor(code: string, rawOptions: unknown) {
     super(code, 'chess');
@@ -93,7 +97,8 @@ export class ChessRoom extends Room {
     // Relu et rejoué coup par coup par chess-core : un instantané incohérent est refusé.
     const game = restoreGame(snapshot.state);
     if (!game || game.status !== 'playing') return false;
-    this.match = game;
+    // Une proposition de nulle ne survit pas à un redémarrage (son délai de 30 s est perdu).
+    this.match = declineDraw(game);
     return true;
   }
 
@@ -148,7 +153,16 @@ export class ChessRoom extends Room {
           message.promotion ? { from, to, promotion: message.promotion } : { from, to },
         );
         if (!res.ok) return this.reject(member, 'illegal-move', 'Coup illégal.');
-        this.update(res.value.state);
+        const pending = game.drawOfferBy;
+        let next = res.value.state;
+        if (pending === color && next.status === 'playing') {
+          // Proposer puis jouer son coup : la proposition reste valable pour l'adversaire.
+          next = { ...next, drawOfferBy: pending };
+        } else if (pending !== null) {
+          // L'adversaire joue au lieu de répondre : c'est un refus.
+          this.settleDraw(pending, 'declined');
+        }
+        this.update(next);
         return;
       }
       case 'resign':
@@ -164,12 +178,34 @@ export class ChessRoom extends Room {
         }
         if (game.drawOfferBy !== null)
           return this.reject(member, 'not-allowed', 'Une proposition est déjà en cours.');
+        {
+          const last = this.lastOfferPly[color];
+          const wait =
+            last === undefined ? 0 : last + TIMINGS.drawOfferCooldownPlies - game.moves.length;
+          if (wait > 0) {
+            const moves = Math.ceil(wait / 2);
+            return this.reject(
+              member,
+              'not-allowed',
+              `Tu pourras reproposer la nulle dans ${moves} coup${moves > 1 ? 's' : ''}.`,
+            );
+          }
+        }
+        this.lastOfferPly[color] = game.moves.length;
+        this.drawTimer = setTimeout(() => {
+          this.drawTimer = null;
+          const g = this.match;
+          if (this.disposed || !g || g.status !== 'playing' || g.drawOfferBy !== color) return;
+          this.settleDraw(color, 'expired');
+          this.update(declineDraw(g));
+        }, TIMINGS.drawOfferExpiry);
         this.update(offerDraw(game, color));
         return;
       case 'accept_draw': {
         if (game.drawOfferBy === null || game.drawOfferBy === color) {
           return this.reject(member, 'not-allowed', 'Aucune proposition de nulle à accepter.');
         }
+        this.settleDraw(game.drawOfferBy, 'accepted');
         this.update(acceptDraw(game, color));
         return;
       }
@@ -177,6 +213,7 @@ export class ChessRoom extends Room {
         if (game.drawOfferBy === null || game.drawOfferBy === color) {
           return this.reject(member, 'not-allowed', 'Aucune proposition de nulle à refuser.');
         }
+        this.settleDraw(game.drawOfferBy, 'declined');
         this.update(declineDraw(game));
         return;
       default:
@@ -196,8 +233,25 @@ export class ChessRoom extends Room {
     this.announceEnd();
   }
 
+  /** Fin d'une proposition de nulle : délai annulé, réponse annoncée aux deux joueurs. */
+  private settleDraw(by: Color, result: 'accepted' | 'declined' | 'expired'): void {
+    if (this.drawTimer) clearTimeout(this.drawTimer);
+    this.drawTimer = null;
+    this.broadcast({ type: 'draw_offer_result', by, result });
+  }
+
+  override dispose(): void {
+    if (this.drawTimer) clearTimeout(this.drawTimer);
+    this.drawTimer = null;
+    super.dispose();
+  }
+
   private update(next: ChessGameState): void {
     this.match = next;
+    if (next.status !== 'playing' && this.drawTimer) {
+      clearTimeout(this.drawTimer);
+      this.drawTimer = null;
+    }
     this.afterChange();
     if (next.status !== 'playing') this.announceEnd();
   }

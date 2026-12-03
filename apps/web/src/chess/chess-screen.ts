@@ -1,3 +1,4 @@
+import { TIMINGS } from '@jeux/protocol';
 import {
   aiColor,
   createGame,
@@ -392,6 +393,9 @@ function gameScreen(
   let selected: Square | null = null;
   let targets: { square: Square; capture: boolean }[] = [];
   let busy = false; // un dialogue est ouvert : on ignore les clics sur le plateau
+  // En ligne : ma proposition de nulle part (réponse attendue) et son demi-coup.
+  let drawAwaiting = false;
+  let myLastOffer: number | null = null;
   let disposed = false;
 
   // --- Moteur (mode IA)
@@ -579,7 +583,22 @@ function gameScreen(
     btnUndo.disabled = ai
       ? !undoable || !engineReady || isThinking() || !game.moves.some((m) => m.color === human)
       : !undoable;
-    if (btnDraw) btnDraw.disabled = !playing;
+    if (btnDraw) {
+      if (online) {
+        // Une proposition à la fois, au plus une tous les 5 coups ; le serveur le vérifie aussi.
+        const mine = game.drawOfferBy === online.color || drawAwaiting;
+        const wait =
+          myLastOffer === null
+            ? 0
+            : myLastOffer + TIMINGS.drawOfferCooldownPlies - game.moves.length;
+        btnDraw.disabled = !playing || mine || wait > 0;
+        btnDraw.textContent = mine ? 'Proposition envoyée…' : 'Proposer nulle';
+        btnDraw.title =
+          wait > 0 && !mine
+            ? `Nouvelle proposition possible dans ${Math.ceil(wait / 2)} coup(s).`
+            : '';
+      } else btnDraw.disabled = !playing;
+    }
     btnResign.disabled = !playing;
     btnPgn.disabled = game.moves.length === 0;
   };
@@ -630,6 +649,8 @@ function gameScreen(
 
   // En ligne : chaque état officiel du serveur est relu (chess.js rejoue les coups) puis affiché.
   let promptedOffer: string | null = null;
+  /** Proposition de l'adversaire affichée : fermée si elle expire ou devient sans objet. */
+  let offerPrompt: AbortController | null = null;
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
       const game = restoreGame(e.state);
@@ -637,6 +658,26 @@ function gameScreen(
       if (onlineAi) queueMicrotask(maybeOnlineAiMove);
     } else if (e.kind === 'message' && e.message.type === 'game_over') {
       announce(e.message.summary);
+    } else if (e.kind === 'message' && e.message.type === 'draw_offer_result') {
+      const { by, result } = e.message;
+      if (by === online?.color) {
+        drawAwaiting = false;
+        toast(
+          result === 'accepted'
+            ? 'Nulle acceptée.'
+            : result === 'declined'
+              ? 'Proposition de nulle refusée.'
+              : 'Pas de réponse : la proposition de nulle a expiré.',
+        );
+      } else {
+        offerPrompt?.abort();
+        offerPrompt = null;
+        if (result === 'expired') toast('La proposition de nulle a expiré.');
+      }
+      renderPanel();
+    } else if (e.kind === 'message' && e.message.type === 'invalid_action' && drawAwaiting) {
+      drawAwaiting = false; // proposition refusée par le serveur (délai entre deux propositions)
+      renderPanel();
     }
   });
   const offOffers = online
@@ -645,13 +686,18 @@ function gameScreen(
         const key = `${g.moves.length}:${g.drawOfferBy ?? ''}`;
         if (!g.drawOfferBy || g.drawOfferBy === online.color || promptedOffer === key) return;
         promptedOffer = key;
+        const prompt = new AbortController();
+        offerPrompt = prompt;
         void withDialog(async () => {
           const accepted = await confirmDialog({
             title: 'Proposition de nulle',
             message: `Les ${COLOR_NAME[opposite(online.color)]} proposent la nulle. Acceptes-tu ?`,
             confirmLabel: 'Accepter la nulle',
             cancelLabel: 'Refuser',
+            signal: prompt.signal,
           });
+          if (prompt.signal.aborted) return; // expirée ou retirée entre-temps
+          offerPrompt = null;
           online.session.send({ type: accepted ? 'accept_draw' : 'decline_draw' });
         });
       })
@@ -815,8 +861,11 @@ function gameScreen(
     () =>
       void withDialog(async () => {
         if (online) {
+          drawAwaiting = true;
+          myLastOffer = store.getState().game.moves.length;
           online.session.send({ type: 'offer_draw' });
-          toast('Proposition de nulle envoyée.');
+          toast('Proposition envoyée… On attend la réponse.');
+          renderPanel();
           return;
         }
         const color = store.getState().game.turn;

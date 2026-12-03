@@ -95,6 +95,58 @@ describe('salle d’échecs', () => {
     expect(chessState(host.socket)?.status).toBe('draw-agreement');
   });
 
+  it('nulle : refus annoncé à l’émetteur, expiration après 30 s', () => {
+    const { host, guest } = startedChess();
+    host.send({ type: 'offer_draw' });
+    guest.send({ type: 'decline_draw' });
+    expect(host.socket.last('draw_offer_result')).toMatchObject({ by: 'w', result: 'declined' });
+    // Nouvelle proposition (après 5 coups), sans réponse : expirée au bout de 30 s.
+    const moves: [string, string][] = [
+      ['e2', 'e4'],
+      ['e7', 'e5'],
+      ['d2', 'd3'],
+      ['d7', 'd6'],
+      ['g1', 'f3'],
+      ['g8', 'f6'],
+      ['b1', 'c3'],
+      ['b8', 'c6'],
+      ['f1', 'e2'],
+      ['f8', 'e7'],
+    ];
+    moves.forEach(([from, to], i) => (i % 2 ? guest : host).send({ type: 'chess_move', from, to }));
+    host.send({ type: 'offer_draw' });
+    expect(chessState(guest.socket)?.drawOfferBy).toBe('w');
+    vi.advanceTimersByTime(TIMINGS.drawOfferExpiry + 10);
+    expect(host.socket.last('draw_offer_result')?.result).toBe('expired');
+    expect(chessState(guest.socket)?.drawOfferBy).toBeNull();
+  });
+
+  it('nulle : au plus une proposition tous les 5 coups', () => {
+    const { host, guest } = startedChess();
+    host.send({ type: 'offer_draw' });
+    guest.send({ type: 'decline_draw' });
+    host.send({ type: 'offer_draw' });
+    expect(host.socket.last('invalid_action')?.message).toMatch(/dans 5 coups/);
+    expect(chessState(guest.socket)?.drawOfferBy).toBeNull();
+  });
+
+  it('nulle : proposer puis jouer garde la proposition ; l’adversaire qui joue la refuse', () => {
+    const { host, guest } = startedChess();
+    host.send({ type: 'offer_draw' });
+    host.send({ type: 'chess_move', from: 'e2', to: 'e4' });
+    expect(chessState(guest.socket)?.drawOfferBy).toBe('w');
+    guest.send({ type: 'chess_move', from: 'e7', to: 'e5' });
+    expect(chessState(host.socket)?.drawOfferBy).toBeNull();
+    expect(host.socket.last('draw_offer_result')?.result).toBe('declined');
+  });
+
+  it('nulle acceptée : annoncée « accepted »', () => {
+    const { host, guest } = startedChess();
+    guest.send({ type: 'offer_draw' });
+    host.send({ type: 'accept_draw' });
+    expect(guest.socket.last('draw_offer_result')).toMatchObject({ by: 'b', result: 'accepted' });
+  });
+
   it('salle pleine et salle inconnue', () => {
     const { client, code } = startedChess();
     const third = client('10.0.0.3');

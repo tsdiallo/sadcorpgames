@@ -140,12 +140,22 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
   };
 };
 
+type AiTakeover = 30 | 60 | 120 | 'never';
+
 interface OnlineLudoOptions {
   playerCount: 2 | 3 | 4;
   humans: number;
   aiLevel: 'easy' | 'normal';
   fullRanking: boolean;
+  aiTakeover: AiTakeover;
 }
+
+const AI_TAKEOVER_CHOICES: readonly { value: AiTakeover; label: string }[] = [
+  { value: 30, label: 'Après 30 s' },
+  { value: 60, label: 'Après 1 min' },
+  { value: 120, label: 'Après 2 min' },
+  { value: 'never', label: 'Jamais' },
+];
 
 interface OnlineContext {
   session: OnlineSession;
@@ -226,6 +236,16 @@ function setupScreen(
     h('option', { value: 'easy' }, 'Ordinateur — facile'),
   );
   aiLevelSelect.value = settings.aiLevel;
+  // Joueur inactif à son tour : l'ordinateur joue pour lui après ce délai (il reprend la main à
+  // son retour). « Jamais » : on attend, et un absent depuis 2 min peut être confié à l'ordinateur.
+  const takeoverSelect = h(
+    'select',
+    { class: 'select', 'aria-label': 'Joueur inactif : l’ordinateur joue pour lui' },
+    ...AI_TAKEOVER_CHOICES.map((c) => h('option', { value: String(c.value) }, c.label)),
+  );
+  takeoverSelect.value = '60';
+  const readTakeover = (): AiTakeover =>
+    AI_TAKEOVER_CHOICES.find((c) => String(c.value) === takeoverSelect.value)?.value ?? 60;
   const codeInput = h('input', {
     class: 'code-input',
     type: 'text',
@@ -416,6 +436,13 @@ function setupScreen(
       aiLevelSelect,
     ),
     h(
+      'label',
+      { class: 'seat-row' },
+      h('span', {}, ''),
+      h('span', {}, 'Joueur absent à son tour : l’ordinateur joue pour lui'),
+      takeoverSelect,
+    ),
+    h(
       'button',
       {
         class: 'btn btn-primary',
@@ -428,6 +455,7 @@ function setupScreen(
             humans: Math.min(s.humans, s.playerCount),
             aiLevel: s.aiLevel,
             fullRanking: s.fullRanking,
+            aiTakeover: readTakeover(),
           });
         },
       },
