@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Maquette statique — refonte « verre liquide »</title>
+    <style>
+      /* Maquette statique (aucune logique de jeu). Les plateaux 3D sont simulés en CSS. */
+      :root {
+        --bg-0: #0b0e14;
+        --bg-1: #141a26;
+        --halo-a: rgb(227 194 126 / 16%);
+        --halo-b: rgb(70 96 170 / 22%);
+        --text: #e8ecf4;
+        --muted: #a4adbf;
+        --accent: #e3c27e;
+        --accent-ink: #1b1406;
+        --success: #7fd8a4;
+        --danger: #ff8a80;
+        --glass: rgb(255 255 255 / 6%);
+        --glass-edge: rgb(255 255 255 / 14%);
+        --solid: rgb(16 20 29 / 95%);
+        --pill: rgb(16 20 29 / 72%);
+        --track: rgb(255 255 255 / 10%);
+        --scene: #10141d;
+        --spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+        --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        color-scheme: dark;
+      }
+      [data-theme='light'] {
+        --bg-0: #eef0f5;
+        --bg-1: #dfe3ec;
+        --halo-a: rgb(227 194 126 / 30%);
+        --halo-b: rgb(120 140 210 / 22%);
+        --text: #151922;
+        --muted: #4c5566;
+        --accent: #8a5a00;
+        --accent-ink: #ffffff;
+        --success: #1d7a3e;
+        --danger: #b42318;
+        --glass: rgb(255 255 255 / 55%);
+        --glass-edge: rgb(255 255 255 / 80%);
+        --solid: rgb(250 251 253 / 96%);
+        --pill: rgb(255 255 255 / 80%);
+        --track: rgb(21 25 34 / 10%);
+        --scene: #e3e6ee;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: var(--font);
+        background: #05070b;
+        color: #e8ecf4;
+        line-height: 1.45;
+      }
+      [data-theme='light'] body {
+        background: #c9ced8;
+        color: #151922;
+      }
+      .doc {
+        max-width: 1700px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      .doc h1 {
+        font-size: 1.4rem;
+        font-weight: 600;
+        margin: 0 0 4px;
+      }
+      .doc h2 {
+        font-size: 1.05rem;
+        font-weight: 600;
+        margin: 36px 0 12px;
+      }
+      .doc p.note {
+        margin: 0 0 12px;
+        opacity: 0.8;
+        max-width: 900px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .toolbar button {
+        font: inherit;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid rgb(127 127 127 / 40%);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      .row {
+        display: flex;
+        gap: 28px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      .cap {
+        font-size: 0.85rem;
+        opacity: 0.8;
+        margin-top: 8px;
+        max-width: 390px;
+      }
+
+      /* --- Cadres d'appareil */
+      .phone {
+        width: 390px;
+        height: 844px;
+        border-radius: 44px;
+        overflow: hidden;
+        position: relative;
+        box-shadow:
+          0 0 0 10px #1a1d24,
+          0 24px 60px rgb(0 0 0 / 50%);
+        flex: none;
+      }
+      .desk-wrap {
+        width: 864px;
+        height: 540px;
+        overflow: hidden;
+        border-radius: 12px;
+        box-shadow:
+          0 0 0 8px #1a1d24,
+          0 24px 60px rgb(0 0 0 / 50%);
+        flex: none;
+      }
+      .desk {
+        width: 1440px;
+        height: 900px;
+        transform: scale(0.6);
+        transform-origin: 0 0;
+        position: relative;
+        overflow: hidden;
+      }
+
+      /* --- Écran */
+      .screen {
+        position: absolute;
+        inset: 0;
+        color: var(--text);
+        font-family: var(--font);
+        background:
+          radial-gradient(60% 45% at 15% 10%, var(--halo-a), transparent 70%),
+          radial-gradient(55% 50% at 90% 85%, var(--halo-b), transparent 70%),
+          linear-gradient(160deg, var(--bg-0), var(--bg-1));
+        background-size:
+          160% 160%,
+          160% 160%,
+          100% 100%;
+        overflow: hidden;
+      }
+      .screen.home {
+        animation: drift 60s ease-in-out infinite alternate;
+      }
+      @keyframes drift {
+        from {
+          background-position:
+            0% 0%,
+            100% 100%,
+            0 0;
+        }
+        to {
+          background-position:
+            60% 40%,
+            40% 60%,
+            0 0;
+        }
+      }
+      .screen.in-game {
+        background: var(--scene);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .screen.home {
+          animation: none;
+        }
+      }
+
+      .glass {
+        background: var(--glass);
+        backdrop-filter: blur(18px) saturate(140%);
+        -webkit-backdrop-filter: blur(18px) saturate(140%);
+        border: 1px solid var(--glass-edge);
+        border-radius: 20px;
+      }
+      .no-blur .glass {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        background: var(--solid);
+      }
+      /* Au-dessus du canvas 3D : jamais de flou. */
+      .solid {
+        background: var(--solid);
+        border: 1px solid var(--glass-edge);
+        border-radius: 20px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 14px;
+        border: 1px solid var(--glass-edge);
+        background: var(--glass);
+        color: var(--text);
+        font: inherit;
+        font-weight: 600;
+        transition: transform 180ms var(--spring);
+      }
+      .btn:active {
+        transform: scale(0.96);
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: transparent;
+      }
+      .btn-danger {
+        color: var(--danger);
+      }
+      .icon-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        font-size: 20px;
+        color: var(--text);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .lot {
+        display: none;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        padding: 1px 6px;
+        border-radius: 6px;
+        background: #6b4ee6;
+        color: #fff;
+        vertical-align: middle;
+        margin-left: 6px;
+      }
+      .show-lots .lot {
+        display: inline-block;
+      }
+
+      /* --- Accueil */
+      .home-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 56px 20px 0;
+      }
+      .chips {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, #3b4560, #1d2333);
+        box-shadow: 0 0 0 2px var(--accent);
+        font-size: 15px;
+      }
+      .home-title {
+        padding: 28px 20px 4px;
+      }
+      .home-title h1 {
+        margin: 0;
+        font-size: 34px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .home-title p {
+        margin: 6px 0 0;
+      }
+      .xp {
+        margin: 16px 20px 0;
+        padding: 12px 14px;
+      }
+      .xp-row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+      }
+      .bar {
+        height: 8px;
+        border-radius: 99px;
+        background: var(--track);
+        margin-top: 8px;
+        overflow: hidden;
+      }
+      .bar > i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--accent), #f3dca8);
+      }
+      .cards {
+        display: grid;
+        gap: 14px;
+        padding: 16px 20px 0;
+      }
+      .card {
+        position: relative;
+        padding: 18px;
+        min-height: 150px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        overflow: hidden;
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .card p {
+        margin: 4px 0 0;
+        font-size: 14px;
+      }
+      .card .art {
+        position: absolute;
+        right: -8px;
+        top: -6px;
+        font-size: 96px;
+        line-height: 1;
+        opacity: 0.9;
+        filter: drop-shadow(0 10px 20px rgb(0 0 0 / 35%));
+      }
+      .card .go {
+        position: absolute;
+        right: 16px;
+        bottom: 16px;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+      .quests {
+        margin: 14px 20px 0;
+        padding: 14px;
+      }
+      .quests h3 {
+        margin: 0 0 8px;
+        font-size: 15px;
+        font-weight: 600;
+        display: flex;
+        justify-content: space-between;
+      }
+      .quest {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2px 10px;
+        padding: 8px 0;
+        border-top: 1px solid var(--track);
+        font-size: 14px;
+      }
+      .quest .bar {
+        grid-column: 1 / -1;
+        height: 5px;
+        margin-top: 4px;
+      }
+      .quest .gain {
+        color: var(--accent);
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .quest.done .bar > i {
+        background: var(--success);
+      }
+
+      /* --- Partie */
+      .stage3d {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        perspective: 900px;
+        z-index: 0;
+        isolation: isolate;
+      }
+      .pill,
+      .menu-btn,
+      .die,
+      .die-hint {
+        z-index: 4;
+      }
+      .scrim,
+      .drawer,
+      .end {
+        z-index: 5;
+      }
+      .pill {
+        position: absolute;
+        top: 54px;
+        left: 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px 8px 10px;
+        border-radius: 999px;
+        background: var(--pill);
+        border: 1px solid var(--glass-edge);
+        font-weight: 600;
+        font-size: 15px;
+        animation: pop 220ms var(--spring);
+      }
+      /* Entrées : transform seulement, pour qu'une capture figée reste lisible. */
+      @keyframes pop {
+        from {
+          transform: scale(0.92);
+        }
+      }
+      .pill .dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #f4f1ea;
+        box-shadow: 0 0 0 2px rgb(0 0 0 / 30%);
+      }
+      .pill .clock {
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+        font-weight: 400;
+        margin-left: 4px;
+      }
+      .menu-btn {
+        position: absolute;
+        top: 50px;
+        right: 14px;
+        background: var(--pill);
+        border: 1px solid var(--glass-edge);
+      }
+
+      /* Échiquier simulé */
+      .chessboard {
+        width: 372px;
+        height: 372px;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        transform: rotateX(38deg);
+        border: 10px solid #2b2118;
+        border-radius: 6px;
+        box-shadow: 0 40px 60px rgb(0 0 0 / 45%);
+      }
+      .sq {
+        position: relative;
+        display: grid;
+        place-items: center;
+        font-size: 34px;
+        line-height: 1;
+      }
+      .sq.l {
+        background: #e7d6b7;
+      }
+      .sq.d {
+        background: #a87a52;
+      }
+      .sq.last {
+        box-shadow:
+          inset 0 0 0 3px rgb(255 236 170 / 95%),
+          inset 0 0 18px 6px rgb(255 220 120 / 55%);
+      }
+      .sq.last::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle, rgb(255 230 150 / 45%), transparent 70%);
+      }
+      .sq.check {
+        box-shadow:
+          inset 0 0 0 3px #fff,
+          inset 0 0 0 6px #e5484d,
+          inset 0 0 22px 8px rgb(229 72 77 / 70%);
+      }
+      .pc {
+        transform: rotateX(-38deg) translateY(-6px);
+        filter: drop-shadow(0 4px 2px rgb(0 0 0 / 45%));
+        z-index: 1;
+      }
+      .pc.w {
+        color: #fbf7ee;
+        -webkit-text-stroke: 1px #2a2a2a;
+      }
+      .pc.b {
+        color: #1d1d22;
+        -webkit-text-stroke: 0.5px #6a6a6a;
+      }
+
+      /* Ludo simulé */
+      .ludo {
+        width: 370px;
+        height: 370px;
+        display: grid;
+        grid-template-columns: repeat(15, 1fr);
+        grid-template-rows: repeat(15, 1fr);
+        transform: rotateX(34deg);
+        border: 9px solid #3a2a1f;
+        border-radius: 6px;
+        box-shadow: 0 40px 60px rgb(0 0 0 / 45%);
+        background: #f4efe4;
+        position: relative;
+      }
+      .ludo > div {
+        border: 0.5px solid rgb(0 0 0 / 12%);
+      }
+      .stable {
+        position: absolute;
+        width: 40%;
+        height: 40%;
+        border: none !important;
+        display: grid;
+        place-items: center;
+      }
+      .stable .yard {
+        width: 66%;
+        height: 66%;
+        background: #faf7f0;
+        border-radius: 10px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        place-items: center;
+        position: relative;
+      }
+      .stable .letter {
+        position: absolute;
+        font-weight: 600;
+        font-size: 13px;
+        color: rgb(0 0 0 / 45%);
+      }
+      .tok {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 10px;
+        font-weight: 600;
+        color: #fff;
+        box-shadow:
+          0 3px 0 rgb(0 0 0 / 35%),
+          inset 0 2px 0 rgb(255 255 255 / 35%);
+      }
+      .stable.active {
+        box-shadow:
+          0 0 0 3px rgb(255 255 255 / 85%),
+          0 0 28px 10px var(--halo);
+        z-index: 2;
+        border-radius: 4px;
+      }
+      .stable.absent {
+        filter: grayscale(1) opacity(0.45);
+      }
+      .die {
+        position: absolute;
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: #fbfaf6;
+        box-shadow:
+          0 8px 20px rgb(0 0 0 / 40%),
+          0 0 0 3px var(--halo-ring, #f4c430);
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        padding: 9px;
+        animation: pop 220ms var(--spring);
+      }
+      .die i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #1b1b1b;
+        place-self: center;
+      }
+      .die-hint {
+        position: absolute;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: var(--pill);
+        border: 1px solid var(--glass-edge);
+      }
+
+      /* Tiroir */
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: rgb(0 0 0 / 35%);
+      }
+      .drawer {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        padding: 10px 16px 18px;
+        max-height: 70%;
+        overflow: hidden;
+        animation: rise 240ms var(--spring);
+      }
+      @keyframes rise {
+        from {
+          transform: translateY(24px);
+        }
+      }
+      .grab {
+        width: 40px;
+        height: 5px;
+        border-radius: 99px;
+        background: var(--track);
+        margin: 0 auto 10px;
+      }
+      .drawer h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .sect {
+        border-top: 1px solid var(--track);
+        padding: 10px 0;
+        font-size: 14px;
+      }
+      .sect summary,
+      .sect .head {
+        font-weight: 600;
+        display: flex;
+        justify-content: space-between;
+      }
+      .moves {
+        display: grid;
+        grid-template-columns: 28px 1fr 1fr;
+        gap: 2px 8px;
+        margin-top: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .moves .hl {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .toggle {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 0;
+      }
+      .sw {
+        width: 42px;
+        height: 26px;
+        border-radius: 99px;
+        background: var(--track);
+        position: relative;
+      }
+      .sw::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #fff;
+      }
+      .sw.on {
+        background: var(--success);
+      }
+      .sw.on::after {
+        left: 19px;
+      }
+      .slider {
+        display: grid;
+        grid-template-columns: 90px 1fr;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 0;
+      }
+
+      /* Écran de fin */
+      .end {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        top: 50%;
+        transform: translateY(-50%);
+        padding: 22px 20px;
+        text-align: center;
+        animation: pop 240ms var(--spring);
+      }
+      .end h2 {
+        margin: 4px 0 2px;
+        font-size: 30px;
+        font-weight: 600;
+      }
+      .end .bar {
+        height: 10px;
+      }
+      .end .bar > i {
+        animation: fill 900ms ease-out;
+      }
+      @keyframes fill {
+        from {
+          width: 30% !important;
+        }
+      }
+      .end .item {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        text-align: left;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: var(--track);
+        margin-top: 10px;
+        font-size: 14px;
+      }
+      .end .item b {
+        display: block;
+      }
+      .badge {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        font-size: 20px;
+        background: linear-gradient(135deg, #3b3220, #6d5521);
+        flex: none;
+      }
+
+      /* Bureau */
+      .desk .home-top {
+        padding: 32px 64px 0;
+      }
+      .desk .home-main {
+        display: grid;
+        grid-template-columns: 1fr 380px;
+        gap: 28px;
+        padding: 28px 64px;
+        max-width: 1320px;
+        margin: 0 auto;
+      }
+      .desk .home-title {
+        padding: 0;
+      }
+      .desk .home-title h1 {
+        font-size: 48px;
+      }
+      .desk .cards {
+        grid-template-columns: 1fr 1fr;
+        padding: 24px 0 0;
+      }
+      .desk .card {
+        min-height: 300px;
+        padding: 28px;
+      }
+      .desk .card h2 {
+        font-size: 30px;
+      }
+      .desk .card .art {
+        font-size: 170px;
+      }
+      .desk .xp,
+      .desk .quests {
+        margin: 0 0 16px;
+      }
+      .desk .chessboard {
+        width: 620px;
+        height: 620px;
+      }
+      .desk .chessboard .sq {
+        font-size: 56px;
+      }
+      .desk .ludo {
+        width: 600px;
+        height: 600px;
+      }
+      .desk .pill {
+        top: 24px;
+        left: 24px;
+        font-size: 17px;
+      }
+      .desk .menu-btn {
+        top: 20px;
+        right: 24px;
+      }
+      .desk .drawer {
+        left: auto;
+        right: 16px;
+        top: 16px;
+        bottom: 16px;
+        width: 380px;
+        max-height: none;
+      }
+      .desk .tok {
+        width: 34px;
+        height: 34px;
+        font-size: 15px;
+      }
+      .desk .die {
+        width: 84px;
+        height: 84px;
+        padding: 14px;
+      }
+      .desk .die i {
+        width: 12px;
+        height: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="doc" id="doc">
+      <h1>Maquette statique — refonte « verre liquide »</h1>
+      <p class="note">
+        Maquette non interactive : les plateaux 3D sont simulés en CSS pour montrer la disposition,
+        pas le rendu Three.js final. Palette : neutre, accent or doux, succès vert. Police :
+        system-ui, graisses 400 et 600. En partie, aucun flou au-dessus du plateau (panneaux
+        semi-opaques).
+      </p>
+      <div class="toolbar">
+        <button type="button" id="t-theme">Basculer clair / sombre</button>
+        <button type="button" id="t-lots">Afficher les numéros de lot</button>
+        <button type="button" id="t-blur">Simuler un appareil sans flou</button>
+      </div>
+
+      <h2>Mobile 390×844</h2>
+      <div class="row" id="mobile"></div>
+
+      <h2>Bureau 1440×900 (réduit à 60 %)</h2>
+      <div class="row" id="desktop"></div>
+    </div>
+
+    <script>
+      // --- Fabriques d'écrans (HTML statique)
+      const lot = (n) => `<span class="lot">L${n}</span>`;
+
+      const homeScreen = (desk) => `
+        <div class="screen home">
+          <div class="home-top">
+            <div class="chips">
+              <span class="chip glass"><span class="avatar">♞</span>Niv. 7${lot(5)}</span>
+              <span class="chip glass">🔥 4 jours${lot(5)}</span>
+            </div>
+            <div class="chips">
+              <span class="chip glass">◈ 1 240</span>
+              <span class="icon-btn glass" aria-label="Menu">☰</span>
+            </div>
+          </div>
+          ${
+            desk
+              ? `<div class="home-main"><div>${titleBlock()}${cardsBlock()}</div><div>${xpBlock()}${questsBlock()}</div></div>`
+              : `${titleBlock()}${xpBlock()}${cardsBlock()}${questsBlock()}`
+          }
+        </div>`;
+      const titleBlock = () => `
+        <div class="home-title">
+          <h1>Salle de jeux 3D${lot(3)}</h1>
+          <p class="muted">Contre l’ordinateur, à deux ou en ligne.</p>
+        </div>`;
+      const xpBlock = () => `
+        <div class="xp glass">
+          <div class="xp-row"><strong>Niveau 7${lot(5)}</strong><span class="muted">420 / 500 XP</span></div>
+          <div class="bar"><i style="width:84%"></i></div>
+        </div>`;
+      const cardsBlock = () => `
+        <div class="cards">
+          <div class="card glass"><span class="art">♞</span><h2>Échecs</h2><p class="muted">Partie rapide ou classée</p><span class="go">→</span></div>
+          <div class="card glass"><span class="art">🎲</span><h2>Ludo</h2><p class="muted">2 à 4 joueurs</p><span class="go">→</span></div>
+        </div>`;
+      const questsBlock = () => `
+        <div class="quests glass">
+          <h3><span>Quêtes du jour${lot(5)}</span><span class="muted" style="font-weight:400;font-size:13px">fin à minuit</span></h3>
+          <div class="quest done"><span>Joue une partie de Ludo ✓</span><span class="gain">+30</span><div class="bar"><i style="width:100%"></i></div></div>
+          <div class="quest"><span>Gagne contre un humain</span><span class="gain">+60</span><div class="bar"><i style="width:0%"></i></div></div>
+          <div class="quest"><span>Gagne contre l’ordinateur</span><span class="gain">+25</span><div class="bar"><i style="width:0%"></i></div></div>
+        </div>`;
+
+      // Position après 1.e4 e5 2.Cf3 Cc6 3.Fc4 Cf6 (dernier coup g8-f6), Blancs au trait.
+      const FEN = 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R';
+      const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+      const chessBoard = ({ last = ['g8', 'f6'], check = null } = {}) => {
+        const rows = FEN.split('/');
+        let html = '';
+        rows.forEach((row, r) => {
+          let c = 0;
+          for (const ch of row) {
+            if (/\d/.test(ch)) {
+              for (let i = 0; i < Number(ch); i++) html += cell(r, c++, null);
+            } else html += cell(r, c++, ch);
+          }
+        });
+        return `<div class="chessboard">${html}</div>`;
+        function cell(r, c, p) {
+          const sq = 'abcdefgh'[c] + (8 - r);
+          const cls = ['sq', (r + c) % 2 ? 'd' : 'l'];
+          if (last.includes(sq)) cls.push('last');
+          if (check === sq) cls.push('check');
+          const piece = p
+            ? `<span class="pc ${p === p.toUpperCase() ? 'w' : 'b'}">${GLYPH[p.toLowerCase()]}</span>`
+            : '';
+          return `<div class="${cls.join(' ')}">${piece}</div>`;
+        }
+      };
+
+      const chessScreen = (desk, { drawer = false, end = false } = {}) => `
+        <div class="screen in-game">
+          <div class="stage3d">${chessBoard()}</div>
+          <div class="pill"><span class="dot"></span>À toi${lot(2)}<span class="clock">· 4:32</span></div>
+          <span class="icon-btn menu-btn" aria-label="Menu de la partie">☰</span>
+          ${drawer ? chessDrawer() : ''}
+          ${end ? endCard() : ''}
+        </div>`;
+      const chessDrawer = () => `
+        <div class="scrim"></div>
+        <div class="drawer solid">
+          <div class="grab"></div>
+          <h2>Échecs — contre l’IA${lot(1)}</h2>
+          <div class="muted" style="font-size:14px">Niveau 4 · partie arbitrée · tu joues les Blancs</div>
+          <div class="grid2">
+            <span class="btn">Annuler le coup</span>
+            <span class="btn btn-danger">Abandonner</span>
+            <span class="btn">⟲ Recentrer</span>
+            <span class="btn">⛶ Plein écran${lot(2)}</span>
+          </div>
+          <div class="sect">
+            <div class="head"><span>Historique</span><span class="muted" style="font-weight:400">Copier le PGN</span></div>
+            <div class="moves"><span class="muted">1.</span><span>e4</span><span>e5</span><span class="muted">2.</span><span>Cf3</span><span>Cc6</span><span class="muted">3.</span><span>Fc4</span><span class="hl">Cf6</span></div>
+          </div>
+          <div class="sect">
+            <div class="head"><span>Son${lot(4)}</span></div>
+            <div class="slider"><span class="muted">Musique</span><div class="bar"><i style="width:0%"></i></div></div>
+            <div class="slider"><span class="muted">Effets</span><div class="bar"><i style="width:70%"></i></div></div>
+          </div>
+          <div class="sect"><div class="toggle"><span>Afficher les coordonnées</span><span class="sw on"></span></div></div>
+          <div class="sect"><span class="btn" style="width:100%">Accueil</span></div>
+        </div>`;
+      const endCard = () => `
+        <div class="scrim"></div>
+        <div class="end solid">
+          <div class="muted" style="font-size:14px">Échec et mat · 31 coups</div>
+          <h2>Victoire !</h2>
+          <div class="xp-row" style="margin-top:14px"><strong>+80 XP${lot(5)}</strong><span class="muted">Niveau 7 · 420 / 500</span></div>
+          <div class="bar"><i style="width:84%"></i></div>
+          <div class="item"><span class="badge">🎯</span><span><b>Quête terminée</b><span class="muted">Gagne contre un humain · +60 Jetons</span></span></div>
+          <div class="item"><span class="badge">🏆</span><span><b>Succès débloqué</b><span class="muted">Premier mat en moins de 40 coups</span></span></div>
+          <div class="grid2" style="margin-bottom:0"><span class="btn">Revoir</span><span class="btn btn-primary">Rejouer</span></div>
+        </div>`;
+
+      // Plateau de Ludo 15×15 simulé (Rouge, Vert, Jaune, Bleu), 2 joueurs : Rouge et Jaune.
+      const LUDO = { red: '#d64545', green: '#3e9b5a', yellow: '#e2b21a', blue: '#3d6fd1' };
+      const ludoBoard = (desk) => {
+        let cells = '';
+        for (let r = 0; r < 15; r++)
+          for (let c = 0; c < 15; c++) {
+            let bg = '';
+            if (r === 7 && c >= 1 && c <= 5) bg = LUDO.red;
+            if (c === 7 && r >= 1 && r <= 5) bg = LUDO.green;
+            if (r === 7 && c >= 9 && c <= 13) bg = LUDO.yellow;
+            if (c === 7 && r >= 9 && r <= 13) bg = LUDO.blue;
+            if (r >= 6 && r <= 8 && c >= 6 && c <= 8) bg = '#2a2a2a';
+            const inStable = (r < 6 || r > 8) && (c < 6 || c > 8);
+            cells += `<div style="${bg ? `background:${bg}` : ''}${inStable ? ';border:none' : ''}"></div>`;
+          }
+        const stable = (color, letter, pos, opts = {}) => `
+          <div class="stable ${opts.active ? 'active' : ''} ${opts.absent ? 'absent' : ''}"
+               style="${pos};background:${LUDO[color]};--halo:${LUDO[color]}">
+            <div class="yard">
+              ${opts.absent ? '' : `<span class="letter">${letter}</span>`}
+              ${[0, 1, 2, 3].map((i) => ((opts.tokens ?? 4) > i ? `<span class="tok" style="background:${LUDO[color]}">${letter}</span>` : '<span></span>')).join('')}
+            </div>
+          </div>`;
+        return `
+          <div class="ludo">${cells}
+            ${stable('red', 'R', 'left:0;top:0', { tokens: 3 })}
+            ${stable('green', 'V', 'right:0;top:0', { absent: true, tokens: 0 })}
+            ${stable('yellow', 'J', 'right:0;bottom:0', { active: true })}
+            ${stable('blue', 'B', 'left:0;bottom:0', { absent: true, tokens: 0 })}
+            <span class="tok" style="position:absolute;left:${(8 / 15) * 100}%;top:${(1 / 15) * 100}%;background:${LUDO.red};transform:translate(10%,0)">R</span>
+          </div>`;
+      };
+      const ludoScreen = (desk) => `
+        <div class="screen in-game">
+          <div class="stage3d">${ludoBoard(desk)}</div>
+          <div class="pill"><span class="dot" style="background:${LUDO.yellow}"></span>À toi, Jaune${lot(2)}</div>
+          <span class="icon-btn menu-btn" aria-label="Menu de la partie">☰</span>
+          <div class="die" style="--halo-ring:${LUDO.yellow};${desk ? 'right:330px;bottom:120px' : 'right:26px;bottom:250px'}">
+            <i style="grid-area:1/1"></i><i style="grid-area:1/3"></i><i style="grid-area:2/2"></i><i style="grid-area:3/1"></i><i style="grid-area:3/3"></i>
+          </div>
+          <span class="die-hint" style="${desk ? 'right:318px;bottom:86px' : 'right:16px;bottom:222px'}">Touche le dé${lot(2)}</span>
+        </div>`;
+
+      // --- Montage
+      const phone = (html, caption) =>
+        `<div><div class="phone">${html}</div><div class="cap">${caption}</div></div>`;
+      const desk = (html, caption) =>
+        `<div><div class="desk-wrap"><div class="desk">${html}</div></div><div class="cap" style="max-width:864px">${caption}</div></div>`;
+
+      document.getElementById('mobile').innerHTML = [
+        phone(
+          homeScreen(false),
+          'Accueil : niveau et série en haut, deux cartes, quêtes du jour. Fond animé très lentement (accueil seulement).',
+        ),
+        phone(
+          chessScreen(false),
+          'Échecs en partie : seulement la pastille d’état et ☰. Dernier coup éclairé et entouré (contour pour qui distingue mal les couleurs).',
+        ),
+        phone(
+          chessScreen(false, { drawer: true }),
+          'Tiroir ouvert (fermé par défaut) : tout le reste. Panneau semi-opaque, sans flou au-dessus du plateau.',
+        ),
+        phone(
+          ludoScreen(false),
+          'Ludo : dé en surimpression près de l’écurie active (Jaune), halo de couleur sur l’écurie. Écuries absentes grisées, sans lettre.',
+        ),
+        phone(
+          chessScreen(false, { end: true }),
+          'Écran de fin (lot 5) : résultat, barre d’XP qui se remplit, quête avancée, succès débloqué.',
+        ),
+      ].join('');
+
+      document.getElementById('desktop').innerHTML = [
+        desk(
+          homeScreen(true),
+          'Accueil bureau : colonne principale (titre, cartes) et colonne de progression (niveau, quêtes).',
+        ),
+        desk(
+          chessScreen(true, { drawer: true }),
+          'Échecs bureau : le tiroir s’ouvre en panneau latéral (ici ouvert pour la démonstration ; fermé par défaut).',
+        ),
+        desk(ludoScreen(true), 'Ludo bureau : même principe, dé près de l’écurie active.'),
+      ].join('');
+
+      // --- Bascules
+      const root = document.documentElement;
+      const doc = document.getElementById('doc');
+      document.getElementById('t-theme').onclick = () =>
+        (root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark');
+      document.getElementById('t-lots').onclick = () => doc.classList.toggle('show-lots');
+      document.getElementById('t-blur').onclick = () => doc.classList.toggle('no-blur');
+      const q = new URLSearchParams(location.search);
+      if (q.get('theme') === 'light') root.dataset.theme = 'light';
+      if (q.get('lots') === '1') doc.classList.add('show-lots');
+      if (q.get('blur') === '0') doc.classList.add('no-blur');
+      // Capture : ?only=m3 (3e écran mobile) ou ?only=d2 (2e écran bureau), sans habillage.
+      const only = q.get('only');
+      if (only) {
+        const list = only[0] === 'm' ? 'mobile' : 'desktop';
+        const frame = document.getElementById(list).children[Number(only.slice(1)) - 1];
+        const device = frame.firstElementChild;
+        if (device.classList.contains('desk-wrap')) {
+          const inner = device.firstElementChild;
+          inner.style.transform = 'none';
+          device.replaceWith(inner);
+          doc.replaceChildren(inner);
+        } else {
+          device.style.boxShadow = 'none';
+          device.style.borderRadius = '0';
+          doc.replaceChildren(device);
+        }
+        doc.style.padding = '0';
+        doc.style.maxWidth = 'none';
+      }
+    </script>
+  </body>
+</html>
