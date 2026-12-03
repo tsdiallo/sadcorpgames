@@ -1,5 +1,11 @@
 import { piecesOnBoard, type MoveRecord } from '@jeux/chess-core';
-import { COLOR_LETTERS, tokensAfter, type LudoColor, type LudoEvent } from '@jeux/ludo-core';
+import {
+  COLOR_LETTERS,
+  COLOR_NAMES_FR,
+  tokensAfter,
+  type LudoColor,
+  type LudoEvent,
+} from '@jeux/ludo-core';
 import { describeMove, sanToFrench } from '../chess/notation';
 import { LUDO_COLORS, drawLudoBoard } from '../ludo/board-texture';
 import { describeEvent } from '../ludo/describe';
@@ -182,7 +188,8 @@ export const replayScreen: ScreenFactory = (root, ctx) => {
 
 function seatLabel(kind: 'chess' | 'ludo', seat: string): string {
   if (kind === 'chess') return seat === 'w' ? 'Blancs' : 'Noirs';
-  return { red: 'Rouge', green: 'Vert', yellow: 'Jaune', blue: 'Bleu' }[seat] ?? seat;
+  // Mêmes noms que le jeu et son aide (source unique : ludo-core).
+  return COLOR_NAMES_FR[seat as LudoColor] ?? seat;
 }
 
 // --- Échecs : plateau 2D ---------------------------------------------------------------------
