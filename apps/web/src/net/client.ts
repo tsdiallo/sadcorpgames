@@ -56,6 +56,8 @@ export async function ticketedServerUrl(): Promise<string> {
 
 export class NetClient {
   private ws: WebSocket | null = null;
+  /** Décalage de l'horloge locale sur celle du serveur (ms, local − serveur), estimé par lui. */
+  clockOffset: number | null = null;
   private status: NetStatus = 'closed';
   private attempt = 0;
   /** Début de la série de tentatives de reconnexion en cours. */
@@ -162,7 +164,8 @@ export class NetClient {
       const parsed = parseServerMessage(ev.data);
       if (!parsed.ok) return;
       if (parsed.message.type === 'ping') {
-        this.send({ type: 'pong', t: parsed.message.t });
+        if (parsed.message.off !== undefined) this.clockOffset = parsed.message.off;
+        this.send({ type: 'pong', t: parsed.message.t, c: Date.now() });
         return;
       }
       for (const fn of this.messageListeners) fn(parsed.message);

@@ -121,7 +121,11 @@ export const createRoomSchema = z.discriminatedUnion('game', [
  * coupure avec le même identifiant n'est pas appliquée deux fois ; le serveur répond `ack`.
  */
 export const actionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
-const action = { actionId: actionIdSchema.optional() };
+const action = {
+  actionId: actionIdSchema.optional(),
+  /** Mesure de latence : heure d'envoi selon l'horloge du client (ms). */
+  sentAt: z.number().finite().nonnegative().optional(),
+};
 
 const otherClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -172,7 +176,8 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resume_control'), ...action }),
   /** Ludo (option « jamais ») : confier à l'ordinateur le siège d'un joueur absent depuis 2 min. */
   z.object({ type: z.literal('hand_to_ai'), seat: ludoColor, ...action }),
-  z.object({ type: z.literal('pong'), t: z.number() }),
+  /** `c` : horloge du client à la réponse, pour estimer son décalage avec le serveur. */
+  z.object({ type: z.literal('pong'), t: z.number(), c: z.number().finite().optional() }),
 ]);
 
 export const clientMessageSchema = z.union([createRoomSchema, otherClientMessageSchema]);
@@ -275,6 +280,14 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     code: roomCodeSchema,
     game: z.enum(['chess', 'ludo']),
     state: z.unknown(),
+    /**
+     * Mesure de latence de l'action qui a produit cet état, en heure du serveur (ms) : envoi chez
+     * le joueur (t0, converti), réception (t1) et diffusion (t2) par le serveur. Le temps de
+     * réflexion n'y entre pas : la mesure commence à l'envoi.
+     */
+    trace: z
+      .object({ seat: seatSchema, t0: z.number(), t1: z.number(), t2: z.number() })
+      .optional(),
   }),
   z.object({
     type: z.literal('invalid_action'),
@@ -317,7 +330,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     secondsLeft: z.number().int().min(0),
   }),
   z.object({ type: z.literal('error'), code: errorCodeSchema, message: z.string() }),
-  z.object({ type: z.literal('ping'), t: z.number() }),
+  /** `off` : décalage estimé de l'horloge du client sur celle du serveur (ms, client − serveur). */
+  z.object({ type: z.literal('ping'), t: z.number(), off: z.number().finite().optional() }),
   /** Phase 3 (G3) : statut d'un ami, tel que la confidentialité de cet ami permet de le voir. */
   z.object({
     type: z.literal('presence'),

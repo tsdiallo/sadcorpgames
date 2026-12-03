@@ -1,6 +1,7 @@
 import type { ClientMessage, Seat, SeatInfo, ServerMessage } from '@jeux/protocol';
 import { NetClient, type NetStatus } from './client';
 import { clearIdentity, loadIdentity, releaseIdentity, saveIdentity } from './identity';
+import { recordLatency } from './latency';
 import { loadGuestName, loadShareLocalTime, localUtcOffset, saveShareLocalTime } from './profile';
 
 /**
@@ -157,7 +158,7 @@ export class OnlineSession {
   send(message: ClientMessage): boolean {
     if (ACTIONS.has(message.type) && !('actionId' in message && message.actionId)) {
       const actionId = newActionId();
-      const withId = { ...message, actionId } as ClientMessage;
+      const withId = { ...message, actionId, sentAt: Date.now() } as ClientMessage;
       this.pending.set(actionId, withId);
       return this.client.send(withId);
     }
@@ -213,6 +214,7 @@ export class OnlineSession {
     } else if (m.type === 'game_state') {
       this.state = m.state;
       this.emit({ kind: 'state', state: m.state });
+      if (m.trace && m.trace.seat !== this.mySeat) this.measure(m.trace);
     } else if (m.type === 'error' && m.code === 'room-not-found') {
       clearIdentity(this.code);
       this.emit({ kind: 'lost' });
@@ -223,6 +225,20 @@ export class OnlineSession {
       this.emit({ kind: 'moved' });
     }
     this.emit({ kind: 'message', message: m });
+  }
+
+  /**
+   * Coup d'un autre joueur : l'écran vient d'appliquer le nouvel état ; l'image est à l'écran au
+   * début de l'image suivante (deux rafraîchissements). Heure ramenée à celle du serveur.
+   */
+  private measure(trace: { t0: number; t1: number; t2: number }): void {
+    const off = this.client.clockOffset;
+    if (off === null || typeof requestAnimationFrame !== 'function') return;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        recordLatency(trace, Date.now() - off);
+      }),
+    );
   }
 
   private emit(e: SessionEvent): void {

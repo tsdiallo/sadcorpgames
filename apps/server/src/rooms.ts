@@ -38,6 +38,8 @@ export interface Connection {
   } | null;
   /** Qualité réseau mesurée sur cette connexion (null : pas encore mesurée). */
   netLevel?(): NetLevel | null;
+  /** Décalage estimé de l'horloge du client (ms, client − serveur), ou null. */
+  clockOffset?(): number | null;
   send(message: ServerMessage): void;
   /** Le siège a été repris par un autre onglet du même compte. */
   movedElsewhere(): void;
@@ -88,6 +90,8 @@ export abstract class Room {
   private departed = new Map<Seat, string>();
   /** Diffusion groupée d'un changement mineur (réseau, heure locale). */
   private softTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Mesure de latence de l'action en cours de traitement (jointe à l'état diffusé). */
+  private trace: { seat: Seat; t0: number; t1: number } | null = null;
   private recorded = false;
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
@@ -769,7 +773,14 @@ export abstract class Room {
   protected broadcastState(): void {
     const state = this.gameState();
     if (state === null) return;
-    this.broadcast({ type: 'game_state', code: this.code, game: this.game, state });
+    const trace = this.trace ? { ...this.trace, t2: Date.now() } : undefined;
+    this.broadcast({
+      type: 'game_state',
+      code: this.code,
+      game: this.game,
+      state,
+      ...(trace ? { trace } : {}),
+    });
   }
 
   protected sendState(member: Member): void {
@@ -799,7 +810,17 @@ export abstract class Room {
       member.actions.push(id);
       if (member.actions.length > RECENT_ACTIONS) member.actions.shift();
     }
-    this.handle(member, message);
+    const off = member.conn?.clockOffset?.() ?? null;
+    const sentAt = 'sentAt' in message ? message.sentAt : undefined;
+    this.trace =
+      sentAt !== undefined && off !== null
+        ? { seat: member.seat, t0: sentAt - off, t1: Date.now() }
+        : null;
+    try {
+      this.handle(member, message);
+    } finally {
+      this.trace = null;
+    }
     if (id) member.conn?.send({ type: 'ack', actionId: id });
   }
 

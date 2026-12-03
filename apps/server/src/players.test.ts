@@ -192,3 +192,41 @@ describe('heure locale', () => {
     expect(b.socket.last('error')?.code).toBe('bad-message');
   });
 });
+
+describe('mesure de latence', () => {
+  it('l’état diffusé porte l’envoi (heure du serveur), la réception et la diffusion', () => {
+    const { client } = harness();
+    const a = client();
+    a.send({ type: 'create_room', game: 'chess', options: { hostColor: 'w' } });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const b = client();
+    b.send({ type: 'join_room', code });
+    // Horloge de A en avance de 5 s : le ping la mesure (aller-retour de 40 ms).
+    const t = Date.now();
+    vi.advanceTimersByTime(20);
+    const clientAt = Date.now() + 5000;
+    vi.advanceTimersByTime(20);
+    a.send({ type: 'pong', t, c: clientAt });
+    expect(a.conn.clockOffset()).toBe(5000);
+
+    vi.advanceTimersByTime(1000);
+    const sentAt = Date.now() + 5000 - 15; // envoyé 15 ms avant d'arriver
+    a.send({ type: 'chess_move', from: 'e2', to: 'e4', actionId: 'move0001', sentAt });
+    const state = b.socket.last('game_state');
+    expect(state?.trace).toMatchObject({ seat: 'w' });
+    const tr = state?.trace ?? { t0: 0, t1: 0, t2: 0 };
+    expect(tr.t1 - tr.t0).toBe(15);
+    expect(tr.t2).toBeGreaterThanOrEqual(tr.t1);
+  });
+
+  it('sans estimation d’horloge, aucune trace (jamais de chiffre faux)', () => {
+    const { client } = harness();
+    const a = client();
+    a.send({ type: 'create_room', game: 'chess', options: { hostColor: 'w' } });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const b = client();
+    b.send({ type: 'join_room', code });
+    a.send({ type: 'chess_move', from: 'e2', to: 'e4', actionId: 'move0001', sentAt: 1 });
+    expect(b.socket.last('game_state')?.trace).toBeUndefined();
+  });
+});

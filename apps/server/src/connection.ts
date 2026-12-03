@@ -51,6 +51,8 @@ export class ClientConnection implements Connection {
   /** Aller-retour moyen du ping (ms), ou null avant la première mesure. */
   private rtt: number | null = null;
   private net: NetLevel | null = null;
+  /** Décalage d'horloge (client − serveur) tiré des derniers aller-retours les plus courts. */
+  private offsets: { rtt: number; off: number }[] = [];
 
   constructor(
     private readonly socket: Socket,
@@ -131,7 +133,18 @@ export class ClientConnection implements Connection {
     }
     // Un pong manqué : le réseau est au moins « faible » tant qu'il ne revient pas.
     if (this.rtt !== null && now - this.lastPong > TIMINGS.pingInterval * 1.5) this.setNet('poor');
-    this.send({ type: 'ping', t: now });
+    const off = this.clockOffset();
+    this.send(off === null ? { type: 'ping', t: now } : { type: 'ping', t: now, off });
+  }
+
+  /**
+   * Décalage estimé de l'horloge du client (ms, client − serveur), ou null sans mesure : pris sur
+   * l'aller-retour le plus court des derniers pings (le moins brouillé par l'attente réseau).
+   */
+  clockOffset(): number | null {
+    let best: { rtt: number; off: number } | null = null;
+    for (const o of this.offsets) if (!best || o.rtt < best.rtt) best = o;
+    return best ? Math.round(best.off) : null;
   }
 
   /** Qualité réseau de cette connexion (trois niveaux), ou null avant la première mesure. */
@@ -140,9 +153,13 @@ export class ClientConnection implements Connection {
   }
 
   /** Mesure d'aller-retour : `t` est l'heure du serveur renvoyée par le client. */
-  private measured(t: number, now: number): void {
+  private measured(t: number, now: number, clientAt?: number): void {
     const sample = now - t;
     if (!Number.isFinite(sample) || sample < 0 || sample > 60_000) return;
+    if (clientAt !== undefined) {
+      this.offsets.push({ rtt: sample, off: clientAt - (t + now) / 2 });
+      if (this.offsets.length > 8) this.offsets.shift();
+    }
     this.rtt = this.rtt === null ? sample : this.rtt * 0.7 + sample * 0.3;
     this.setNet(netLevelFor(this.rtt, this.net));
   }
@@ -162,7 +179,7 @@ export class ClientConnection implements Connection {
     const message = parsed.message;
     if (message.type === 'pong') {
       this.lastPong = Date.now();
-      this.measured(message.t, this.lastPong);
+      this.measured(message.t, this.lastPong, message.c);
       return;
     }
     const outdated = this.outdated();

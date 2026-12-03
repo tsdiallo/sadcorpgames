@@ -23,11 +23,19 @@ export async function initDebugOverlay(): Promise<void> {
   document.body.append(box);
   const { currentFps, rendererStats } = await import('./renderer');
   const { fxStats, MAX_SYSTEMS } = await import('./effects');
+  const { latencySummary } = await import('../net/latency');
   window.setInterval(() => {
     const stats = rendererStats();
     const fps = currentFps();
     box.textContent = stats
       ? `FPS (animation) : ${fps ? fps.toFixed(0) : '–'} · densité ${stats.pixelRatio}${stats.degraded ? ' (plafonnée)' : ''} · géométries ${stats.geometries} · textures ${stats.textures} · appels ${stats.calls} · effets ${fxStats.running}/${MAX_SYSTEMS} (pic ${fxStats.peak}, ignorés ${fxStats.dropped}, particules ${fxStats.particles})`
       : 'Rendu 3D non démarré';
+    // En ligne : latence de bout en bout des coups des autres joueurs (p50 et p95, en ms).
+    const lat = latencySummary();
+    if (lat) {
+      const f = (s: { total: number; up: number; server: number; down: number }): string =>
+        `${s.total.toFixed(0)} (montée ${s.up.toFixed(0)}, serveur ${s.server.toFixed(0)}, descente+affichage ${s.down.toFixed(0)})`;
+      box.textContent += ` · latence n=${lat.n} p50 ${f(lat.p50)} · p95 ${f(lat.p95)} ms`;
+    }
   }, 500);
 }
