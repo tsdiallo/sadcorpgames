@@ -6,6 +6,7 @@ import { startAccounts } from './accounts/index.js';
 import { ChessRoom } from './chess-room.js';
 import { consumeTicket, sweepTickets } from './accounts/tickets.js';
 import { ConfigError, clientIp, isOriginAllowed, loadAuthConfig, loadConfig } from './config.js';
+import { createChatReportStore } from './chat/reports.js';
 import { createGameStore } from './games/record.js';
 import { restoreActiveGames } from './games/restore.js';
 import { createWaitingStore, restoreWaitingRooms } from './games/waiting.js';
@@ -93,6 +94,17 @@ const registry = new RoomRegistry(
   (userIds) => presence.changed(userIds),
   waitingStore,
 );
+// Chat (lot 4) : signalements gardés 30 jours au plus, purgés au démarrage puis toutes les 6 h.
+const chatReports = createChatReportStore(accounts.pool);
+registry.chatReports = chatReports;
+const purgeReports = (): void => {
+  chatReports.purge().then(
+    (n) => n && console.log(`[signalements] ${n} signalement(s) expiré(s) effacé(s).`),
+    (err: unknown) => console.error(`[signalements] purge impossible : ${(err as Error).message}`),
+  );
+};
+purgeReports();
+setInterval(purgeReports, 6 * 60 * 60_000).unref();
 hooks.friends = createFriendsRoutes({ service: friendsService, presence });
 hooks.onUserUpdated = (userId) => presence.changed([userId]);
 // Parties entre amis (G4).

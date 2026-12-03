@@ -18,6 +18,7 @@
  * 008 : inventaire, équipement, dépenses en boutique (G7).
  * 009 : paiements ; 010 : administration.
  * 011 : expérience et niveaux (refonte, lot 5a).
+ * 012 : salles d'attente ; 013 : signalements du chat (en ligne, lot 4).
  */
 export interface Migration {
   id: string;
@@ -446,6 +447,28 @@ create table waiting_rooms (
   members jsonb not null,
   updated_at timestamptz not null default now()
 );
+`,
+  },
+  {
+    id: '013_chat_reports',
+    sql: `
+-- Signalements du chat (en ligne, lot 4). Le chat n'est jamais gardé, sauf l'extrait minimal
+-- joint à un signalement (derniers messages de la personne signalée), effacé après 30 jours
+-- (voir chat/reports.ts). Un invité n'est connu que par son jeton d'onglet, aléatoire.
+create table chat_reports (
+  id bigserial primary key,
+  room_code text not null,
+  game text not null check (game in ('chess', 'ludo')),
+  reason text not null check (reason in ('insulte', 'spam', 'autre')),
+  reporter_user_id text references "user" ("id") on delete set null,
+  reporter_player_id text not null,
+  reported_user_id text references "user" ("id") on delete set null,
+  reported_player_id text not null,
+  reported_name text not null,
+  messages jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index chat_reports_created on chat_reports (created_at);
 `,
   },
 ];
