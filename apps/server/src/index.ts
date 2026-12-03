@@ -8,6 +8,7 @@ import { consumeTicket, sweepTickets } from './accounts/tickets.js';
 import { ConfigError, clientIp, isOriginAllowed, loadAuthConfig, loadConfig } from './config.js';
 import { createGameStore } from './games/record.js';
 import { restoreActiveGames } from './games/restore.js';
+import { createWaitingStore, restoreWaitingRooms } from './games/waiting.js';
 import { createGamesRoutes } from './games/routes.js';
 import { createRewardsRoutes } from './rewards/routes.js';
 import { createCosmeticsRoutes } from './cosmetics/routes.js';
@@ -83,11 +84,13 @@ const friendsService = new FriendsService(accounts.pool);
 const presence: PresenceHub = new PresenceHub(accounts.pool, friendsService, (userId) =>
   registry.activeGameOf(userId),
 );
+const waitingStore = createWaitingStore(accounts.pool);
 const registry = new RoomRegistry(
   (code, game, options) =>
     game === 'chess' ? new ChessRoom(code, options) : new LudoRoom(code, options),
   gameStore,
   (userIds) => presence.changed(userIds),
+  waitingStore,
 );
 hooks.friends = createFriendsRoutes({ service: friendsService, presence });
 hooks.onUserUpdated = (userId) => presence.changed([userId]);
@@ -138,6 +141,9 @@ if (restored.restored || restored.closed) {
     `[parties] ${restored.restored} partie(s) en cours reprise(s), ${restored.closed} close(s) (plus de 24 h).`,
   );
 }
+// Salles d'attente (lot en ligne 1) : le lien partagé reste valable après un redémarrage.
+const waitingRestored = await restoreWaitingRooms(accounts.pool, registry);
+if (waitingRestored) console.log(`[salles] ${waitingRestored} salle(s) d'attente reprise(s).`);
 const limits = { game: createGameLimiter(), rooms: createRoomLimiter() };
 const serveStatic = config.webDist ? createStaticHandler(config.webDist) : null;
 const startedAt = Date.now();
@@ -215,6 +221,9 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
     return refuse(socket, '403 Forbidden');
   }
   const ticket = url.searchParams.get('ticket');
+  // Version du protocole du client : absente pour un client d'avant le versionnage.
+  const v = url.searchParams.get('v');
+  const protocol = v !== null && /^\d{1,4}$/.test(v) ? Number(v) : null;
   let account: {
     userId: string;
     pseudo: string;
@@ -228,7 +237,7 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
     const ip = clientIp(req, config.trustProxy);
-    const conn = new ClientConnection(ws, ip, registry, limits, account);
+    const conn = new ClientConnection(ws, ip, registry, limits, account, protocol);
     connections.add(conn);
     if (account) presence.add(account.userId, conn);
     ws.on('message', (data, isBinary) => {
@@ -261,14 +270,21 @@ server.listen(config.port, config.host, () => {
     console.log('WEB_DIST non défini : seul le WebSocket est servi (mode développement).');
 });
 
+let shuttingDown = false;
 function shutdown(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
   clearInterval(pingTimer);
   clearInterval(sweepTimer);
+  // Mise à jour : chacun est prévenu, et son client se reconnectera seul au nouveau serveur.
+  for (const c of connections) c.restarting(Math.round(TIMINGS.restartEta / 1000));
   registry.disposeAll();
   invites.dispose();
   wss.close();
   // Dernières positions écrites avant de fermer la base : les parties reprendront au redémarrage.
-  void gameStore.flush().finally(() => void accounts.pool.end());
+  void Promise.all([gameStore.flush(), waitingStore.flush()]).finally(
+    () => void accounts.pool.end(),
+  );
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();
 }

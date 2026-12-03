@@ -1,4 +1,10 @@
-import { TIMINGS, parseClientMessage, type ServerMessage } from '@jeux/protocol';
+import {
+  MIN_CLIENT_PROTOCOL,
+  PROTOCOL_VERSION,
+  TIMINGS,
+  parseClientMessage,
+  type ServerMessage,
+} from '@jeux/protocol';
 import type { RateLimiter } from './rate-limit.js';
 import type { Connection, Member, Room, RoomRegistry } from './rooms.js';
 
@@ -37,7 +43,37 @@ export class ClientConnection implements Connection {
       pseudo: string;
       cosmetics?: { chessSet?: string; ludoTokens?: string };
     } | null = null,
+    /**
+     * Version du protocole annoncée par le client (`?v=`), ou null pour un client d'avant le
+     * versionnage. Un client trop ancien ne rejoint aucune salle : il est invité à recharger la
+     * page, et son siège reste gardé comme pour une coupure.
+     */
+    readonly protocol: number | null = PROTOCOL_VERSION,
   ) {}
+
+  /** Erreur à renvoyer à un client trop ancien, ou null s'il est à jour. */
+  private outdated(): ServerMessage | null {
+    // Un ancien client ne connaît pas le code `outdated-client` : il reçoit une erreur générique.
+    if (this.protocol === null)
+      return {
+        type: 'error',
+        code: 'server-error',
+        message: 'Nouvelle version, recharge la page.',
+      };
+    if (this.protocol < MIN_CLIENT_PROTOCOL) {
+      return {
+        type: 'error',
+        code: 'outdated-client',
+        message: 'Une nouvelle version du jeu est disponible : recharge la page.',
+      };
+    }
+    return null;
+  }
+
+  /** Le serveur va redémarrer (mise à jour) : la partie reprendra seule. */
+  restarting(etaSeconds: number): void {
+    this.send({ type: 'server_restarting', etaSeconds });
+  }
 
   /**
    * Clé des limites de débit : le compte s'il y en a un (plusieurs joueurs peuvent partager une
@@ -86,6 +122,8 @@ export class ClientConnection implements Connection {
       this.lastPong = Date.now();
       return;
     }
+    const outdated = this.outdated();
+    if (outdated) return this.send(outdated);
 
     if (message.type === 'create_room' || message.type === 'join_room') {
       if (!this.limits.rooms.take(this.rateKey)) {

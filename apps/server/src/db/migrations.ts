@@ -433,4 +433,19 @@ create table user_progress (
 );
 `,
   },
+  {
+    id: '012_waiting_rooms',
+    sql: `
+-- Salles d'attente (partie pas encore commencée) : gardées pendant un redémarrage du serveur,
+-- pour que le lien partagé reste valable et que chacun retrouve sa place. Aucune donnée
+-- personnelle : code, options, sièges et pseudos affichés.
+create table waiting_rooms (
+  code text primary key,
+  game text not null check (game in ('chess', 'ludo')),
+  options jsonb not null,
+  members jsonb not null,
+  updated_at timestamptz not null default now()
+);
+`,
+  },
 ];

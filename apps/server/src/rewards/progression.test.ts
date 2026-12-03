@@ -191,7 +191,8 @@ describe.skipIf(!dbAvailable)('migration 011_progression', () => {
       );
       await pool.query('INSERT INTO balances (user_id, jetons) VALUES ($1, 40)', [w]);
 
-      expect(await migrate(pool)).toEqual(['011_progression']);
+      // 011 est appliquée en premier (les suivantes peuvent suivre).
+      expect((await migrate(pool))[0]).toBe('011_progression');
       const row = await pool.query('SELECT jetons, xp FROM game_rewards WHERE user_id = $1', [w]);
       expect(row.rows).toEqual([{ jetons: 40, xp: 0 }]);
       expect((await pool.query('SELECT count(*)::int AS n FROM user_progress')).rows[0]).toEqual({

@@ -435,6 +435,88 @@ describe('salle de Ludo', () => {
   });
 });
 
+// --- Salle d'attente, version du protocole -----------------------------------------------------
+
+describe('salle d’attente et version du client', () => {
+  it('salle d’attente : un joueur coupé garde sa place 1 min, puis la libère', () => {
+    const h = harness();
+    const host = h.client('10.0.3.1');
+    host.send({ type: 'create_room', game: 'ludo', options: { playerCount: 4, humans: 3 } });
+    const code = host.socket.last('room_created')?.code ?? '';
+    const guest = h.client('10.0.3.2');
+    guest.send({ type: 'join_room', code });
+    const playerId = guest.socket.last('room_state')?.you.playerId;
+    guest.conn.closed();
+    expect(host.socket.last('room_state')?.seats.filter((x) => x.kind === 'human')).toHaveLength(2);
+    // Rechargement dans la minute : même place.
+    vi.advanceTimersByTime(TIMINGS.waitingGrace - 1000);
+    const back = h.client('10.0.3.2');
+    back.send({ type: 'join_room', code, playerId });
+    expect(back.socket.last('room_state')?.you.seat).toBe('green');
+    back.conn.closed();
+    vi.advanceTimersByTime(TIMINGS.waitingGrace + 10);
+    const room = host.socket.last('room_state');
+    expect(room?.seats.find((x) => x.seat === 'green')?.kind).not.toBe('human');
+  });
+
+  it('la partie commence avec un joueur coupé en salle d’attente : il garde son siège', () => {
+    const h = harness();
+    const host = h.client('10.0.3.1');
+    host.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = host.socket.last('room_created')?.code ?? '';
+    host.conn.closed();
+    const guest = h.client('10.0.3.2');
+    guest.send({ type: 'join_room', code });
+    expect(guest.socket.last('game_started')).toBeDefined();
+    expect(guest.socket.last('opponent_disconnected')?.seat).toBe('w');
+  });
+
+  it('client d’avant le versionnage : invité à recharger, sans rejoindre', () => {
+    const h = harness();
+    const host = h.client('10.0.3.1');
+    host.send({ type: 'create_room', game: 'chess', options: {} });
+    const code = host.socket.last('room_created')?.code ?? '';
+    const socket = new FakeSocket();
+    const old = new ClientConnection(
+      socket,
+      '10.0.3.9',
+      h.registry,
+      { game: createGameLimiter(), rooms: createRoomLimiter() },
+      null,
+      null,
+    );
+    old.receive(JSON.stringify({ type: 'join_room', code }));
+    expect(socket.last('error')).toMatchObject({
+      code: 'server-error',
+      message: 'Nouvelle version, recharge la page.',
+    });
+    expect(socket.last('room_state')).toBeUndefined();
+    expect(host.socket.last('game_started')).toBeUndefined();
+  });
+
+  it('client trop ancien (v=1) : code outdated-client', () => {
+    const h = harness();
+    const socket = new FakeSocket();
+    const old = new ClientConnection(
+      socket,
+      '10.0.3.9',
+      h.registry,
+      { game: createGameLimiter(), rooms: createRoomLimiter() },
+      null,
+      1,
+    );
+    old.receive(JSON.stringify({ type: 'create_room', game: 'chess', options: {} }));
+    expect(socket.last('error')?.code).toBe('outdated-client');
+  });
+
+  it('annonce de redémarrage', () => {
+    const h = harness();
+    const c = h.client('10.0.3.1');
+    c.conn.restarting(60);
+    expect(c.socket.last('server_restarting')?.etaSeconds).toBe(60);
+  });
+});
+
 // --- Registre, limites, origine ---------------------------------------------------------------
 
 describe('registre et sécurité', () => {

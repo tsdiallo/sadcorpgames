@@ -388,6 +388,8 @@ export const TIMINGS = {
    * reprise par le compte, même après un redémarrage du serveur). À calibrer.
    */
   accountResume: 24 * 60 * 60_000,
+  /** Salle d'attente : un membre déconnecté avant le début garde sa place ce temps. */
+  waitingGrace: 60_000,
   /** Salle vide ou inactive détruite après ce délai. */
   roomExpiry: 15 * 60_000,
   /** Inactivité d'un joueur au trait : avertissement puis abandon. */

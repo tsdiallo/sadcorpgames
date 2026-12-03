@@ -13,6 +13,7 @@ import {
 } from '@jeux/protocol';
 
 import type { GameRecord, GameStore, RoomSnapshot } from './games/record.js';
+import type { WaitingRecord, WaitingStore } from './games/waiting.js';
 
 /**
  * Salles en mémoire (éphémères). Une salle garde ses membres par `playerId` (aléatoire, attribué
@@ -77,6 +78,8 @@ export abstract class Room {
   private recorded = false;
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
+  /** Persistance de la salle tant que la partie n'a pas commencé (redémarrage du serveur). */
+  waiting: WaitingStore | null = null;
   /** Partie abandonnée par tous (24 h sans personne) : terminée « aborted ». */
   private abandoned = false;
   /** Les comptes de cette salle ont peut-être changé de statut (en partie / plus en partie). */
@@ -231,7 +234,15 @@ export abstract class Room {
       this.broadcastRoomState();
       this.broadcastState();
       this.armTurnTimer();
+      // Un joueur coupé juste avant le début garde sa place, comme en cours de partie.
+      for (const m of this.members) {
+        if (m.conn !== null) continue;
+        if (m.graceTimer) clearTimeout(m.graceTimer);
+        m.graceTimer = null;
+        this.startGrace(m);
+      }
     }
+    this.persistWaiting();
     return { ok: true, member };
   }
 
@@ -243,7 +254,7 @@ export abstract class Room {
     member.conn = conn;
     const wasAway = member.awaySince !== null;
     member.awaySince = null;
-    if (reconnect || wasAway)
+    if (this.started && (reconnect || wasAway))
       this.broadcast({ type: 'opponent_reconnected', seat: member.seat }, member);
     if (this.started && !this.isOver()) this.onMemberBack(member);
     this.broadcastRoomState();
@@ -260,6 +271,7 @@ export abstract class Room {
     if (!this.started || this.isOver()) {
       this.removeMember(member);
       this.broadcastRoomState();
+      this.persistWaiting();
       return;
     }
     this.broadcast({ type: 'opponent_disconnected', seat: member.seat }, member);
@@ -276,7 +288,8 @@ export abstract class Room {
     if (conn && member.conn !== conn) return;
     member.conn = null;
     if (!this.started) {
-      this.removeMember(member);
+      // Salle d'attente : la place est gardée une minute (rechargement, réseau mobile).
+      this.startWaitingGrace(member, TIMINGS.waitingGrace);
       this.broadcastRoomState();
       return;
     }
@@ -285,6 +298,71 @@ export abstract class Room {
       return;
     }
     this.startGrace(member);
+  }
+
+  private startWaitingGrace(member: Member, ms: number): void {
+    if (member.graceTimer) clearTimeout(member.graceTimer);
+    member.graceTimer = setTimeout(() => {
+      member.graceTimer = null;
+      if (member.conn !== null || this.disposed || this.started) return;
+      this.removeMember(member);
+      this.broadcastRoomState();
+      this.persistWaiting();
+    }, ms);
+  }
+
+  /** Salle d'attente : écrite en base pour survivre à un redémarrage ; oubliée au début. */
+  protected persistWaiting(): void {
+    if (!this.waiting || this.disposed) return;
+    if (this.started || this.members.length === 0) {
+      this.waiting.remove(this.code);
+      return;
+    }
+    this.waiting.save(this.waitingRecord());
+  }
+
+  waitingRecord(): WaitingRecord {
+    return {
+      code: this.code,
+      game: this.game,
+      options: this.snapshotOptions(),
+      members: this.members.map((m) => ({
+        seat: m.seat,
+        userId: m.userId,
+        playerId: m.playerId,
+        displayName: m.displayName,
+      })),
+    };
+  }
+
+  /**
+   * Recrée une salle d'attente après un redémarrage : ses membres sont absents et gardent leur
+   * place le temps de revenir (délai d'un siège en partie, le redémarrage lui-même en prend).
+   */
+  restoreWaiting(record: WaitingRecord): boolean {
+    const seats = new Set(this.humanSeats());
+    for (const m of record.members) {
+      if (!seats.has(m.seat as Seat) || this.members.some((x) => x.seat === m.seat)) return false;
+      const member: Member = {
+        playerId: m.playerId,
+        userId: m.userId,
+        seat: m.seat as Seat,
+        displayName: m.displayName,
+        conn: null,
+        graceTimer: null,
+        awaySince: null,
+        actions: [],
+      };
+      this.members.push(member);
+      this.startWaitingGrace(member, TIMINGS.seatGrace);
+    }
+    this.touch();
+    return this.members.length > 0;
+  }
+
+  /** La salle disparaît (balayage) : plus rien à reprendre. */
+  forgetWaiting(): void {
+    if (!this.started) this.waiting?.remove(this.code);
   }
 
   private graceFor(member: Member): number {
@@ -615,6 +693,7 @@ export class RoomRegistry {
     private readonly factory: (code: string, game: 'chess' | 'ludo', options: unknown) => Room,
     private readonly store: GameStore | null = null,
     private readonly onPresence: ((userIds: string[]) => void) | null = null,
+    private readonly waiting: WaitingStore | null = null,
   ) {}
 
   /** Jeu d'une partie commencée et non terminée où ce compte a un siège, sinon null. */
@@ -635,8 +714,29 @@ export class RoomRegistry {
     while (this.rooms.has(code)) code = generateCode();
     const room = this.factory(code, game, options);
     room.store = this.store;
+    room.waiting = this.waiting;
     room.onPresence = this.onPresence;
     this.rooms.set(code, room);
+    return room;
+  }
+
+  /** Recrée au démarrage une salle d'attente persistée. */
+  restoreWaiting(record: WaitingRecord): Room | null {
+    if (this.rooms.has(record.code)) return null;
+    let room: Room;
+    try {
+      room = this.factory(record.code, record.game, record.options);
+    } catch {
+      return null;
+    }
+    room.store = this.store;
+    room.waiting = this.waiting;
+    room.onPresence = this.onPresence;
+    if (!room.restoreWaiting(record)) {
+      room.dispose();
+      return null;
+    }
+    this.rooms.set(record.code, room);
     return room;
   }
 
@@ -654,6 +754,7 @@ export class RoomRegistry {
       return null;
     }
     room.store = this.store;
+    room.waiting = this.waiting;
     room.onPresence = this.onPresence;
     if (!room.restore(snapshot, info)) return null;
     this.rooms.set(code, room);
@@ -681,6 +782,7 @@ export class RoomRegistry {
       if (idle || room.members.length === 0) {
         const ids = room.userIds();
         room.abandon();
+        room.forgetWaiting();
         room.dispose();
         this.rooms.delete(code);
         if (ids.length) this.onPresence?.(ids);
