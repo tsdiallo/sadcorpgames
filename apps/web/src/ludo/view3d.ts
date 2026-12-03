@@ -135,6 +135,7 @@ export class LudoView {
     // Peut lever RendererUnavailableError (WebGL indisponible).
     this.stage = new BoardStage(container, {
       boardRadius: 9.4,
+      halfExtent: BOARD_EXTENT / 2,
       phi: DEFAULT_PHI,
       target: new Vector3(0, -0.6, 0.3),
       reducedMotion: options.reducedMotion,

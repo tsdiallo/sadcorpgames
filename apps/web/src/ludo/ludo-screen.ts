@@ -25,6 +25,7 @@ import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from
 import { RendererUnavailableError } from '../scene/renderer';
 import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
+import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { OnlineSession, describeOnlineError } from '../net/session';
@@ -520,7 +521,6 @@ function gameScreen(
   // --- Structure
   const stage = h('div', { class: 'stage' });
   const turnPill = h('div', { class: 'turn-pill' });
-  stage.append(h('div', { class: 'stage-overlay' }, turnPill));
 
   const handoff = h('div', { class: 'result', hidden: true });
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
@@ -533,51 +533,43 @@ function gameScreen(
   // Recentrer la caméra : utile seulement après un geste (deux doigts, molette, clic droit).
   const btnView = h(
     'button',
-    { class: 'btn btn-icon stage-recenter', type: 'button', hidden: true },
-    'Recentrer la caméra',
+    { class: 'btn', type: 'button', hidden: true, 'aria-label': 'Recentrer la caméra' },
+    '⟲ Recentrer',
   );
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
-  const btnHome = h('button', { class: 'btn', type: 'button' }, 'Accueil');
+  const btnHome = h('button', { class: 'btn', type: 'button' }, 'Quitter');
 
-  const side = h(
-    'aside',
-    { class: 'side', 'aria-label': 'Commandes de la partie' },
-    h(
-      'div',
-      { class: 'side-header' },
-      h(
-        'h1',
-        {},
+  replace(
+    root,
+    gameLayout({
+      title: online
+        ? `Ludo en ligne — ${initial.playerCount} joueurs`
+        : `Ludo — ${initial.playerCount} joueurs`,
+      stage,
+      overlay: [turnPill],
+      recenter: btnView,
+      info: [
+        banner?.element ?? null,
+        handoff,
+        resultBox,
+        h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, dieInfo)),
+        moveList,
+      ],
+      actions: [btnRoll, btnHome],
+      menu: [
         online
-          ? `Ludo en ligne — ${initial.playerCount} joueurs`
-          : `Ludo — ${initial.playerCount} joueurs`,
-      ),
-    ),
-    online
-      ? h(
-          'p',
-          { class: 'muted', style: 'margin:0' },
-          `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
-        )
-      : null,
-    banner?.element ?? null,
-    handoff,
-    resultBox,
-    h('div', { class: 'die-box' }, dieValue, h('div', { class: 'die-actions' }, dieInfo)),
-    moveList,
-    // Actions essentielles : en haut du panneau sur bureau, épinglées en bas (zone du pouce) sur mobile.
-    h(
-      'div',
-      { class: 'action-bar action-bar-3', role: 'toolbar', 'aria-label': 'Actions principales' },
-      btnRoll,
-      btnView,
-      btnHome,
-    ),
-    h('div', { class: 'btn-row' }, btnNew),
-    h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
-    h('details', { open: true }, h('summary', {}, 'Historique'), history),
+          ? h(
+              'p',
+              { class: 'muted', style: 'margin:0' },
+              `Salle ${online.session.code}. Tu joues ${COLOR_NAMES_FR[online.color]}.`,
+            )
+          : null,
+        online ? null : h('div', { class: 'btn-row' }, btnNew),
+        h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
+        h('details', { open: true }, h('summary', {}, 'Historique'), history),
+      ],
+    }),
   );
-  replace(root, h('div', { class: 'game' }, stage, side));
 
   // --- Vue 3D
   let view: LudoView;

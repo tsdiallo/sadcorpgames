@@ -19,6 +19,7 @@ import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from
 import { RendererUnavailableError } from '../scene/renderer';
 import { choiceDialog, confirmDialog, textDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
+import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { OnlineSession, describeOnlineError } from '../net/session';
@@ -270,15 +271,14 @@ function gameScreen(
   // --- Structure
   const stage = h('div', { class: 'stage' });
   const turnPill = h('div', { class: 'turn-pill' });
-  stage.append(h('div', { class: 'stage-overlay' }, turnPill));
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
   const historyList = h('ol', { class: 'history', 'aria-label': 'Coups joués' });
 
   // Recentrer la caméra : utile seulement après un geste (deux doigts, molette, clic droit).
   const btnView = h(
     'button',
-    { class: 'btn btn-icon stage-recenter', type: 'button', hidden: true },
-    'Recentrer la caméra',
+    { class: 'btn', type: 'button', hidden: true, 'aria-label': 'Recentrer la caméra' },
+    '⟲ Recentrer',
   );
   const btnReplay = h('button', { class: 'btn', type: 'button' }, 'Revoir le dernier coup');
   const btnUndo = h('button', { class: 'btn', type: 'button' }, 'Annuler le coup');
@@ -311,44 +311,40 @@ function gameScreen(
         )
       : null;
 
-  const side = h(
-    'aside',
-    { class: 'side', 'aria-label': 'Commandes de la partie' },
-    h('div', { class: 'side-header' }, h('h1', {}, title)),
-    subtitle,
-    banner?.element ?? null,
-    resultBox,
-    // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
-    h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
-    // Actions essentielles : en haut du panneau sur bureau, épinglées en bas (zone du pouce) sur mobile.
-    h(
-      'div',
-      { class: 'action-bar action-bar-4', role: 'toolbar', 'aria-label': 'Actions principales' },
-      btnView,
-      // En ligne : pas d'annulation sans l'accord de l'adversaire, ni de nouvelle partie locale.
-      online ? btnDraw : btnUndo,
-      btnResign,
-      btnHome,
-    ),
-    h('div', { class: 'btn-row' }, btnReplay, online ? null : btnDraw, online ? null : btnNew),
-    h(
-      'details',
-      { open: window.matchMedia('(min-width: 1024px)').matches },
-      h('summary', {}, 'Historique'),
-      historyList,
-      h('div', { class: 'btn-row', style: 'margin-top:8px' }, btnPgn),
-    ),
-    h(
-      'details',
-      {},
-      h('summary', {}, 'Options'),
-      ai || online
-        ? null
-        : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
-      h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
-    ),
+  replace(
+    root,
+    gameLayout({
+      title,
+      stage,
+      overlay: [turnPill],
+      recenter: btnView,
+      info: [banner?.element ?? null, resultBox],
+      // Au plus 3 actions : « Annuler le coup » contre l'ordinateur seulement, jamais en ligne.
+      actions: [ai ? btnUndo : null, btnResign],
+      menu: [
+        subtitle,
+        // Emplacement réservé aux horloges (absentes au MVP, jamais affichées).
+        h('div', { class: 'clock-slot', hidden: true, 'data-slot': 'clocks' }),
+        h('div', { class: 'btn-row' }, btnReplay, btnDraw, online ? null : btnNew, btnHome),
+        h(
+          'details',
+          { open: window.matchMedia('(min-width: 1024px)').matches },
+          h('summary', {}, 'Historique et PGN'),
+          historyList,
+          h('div', { class: 'btn-row', style: 'margin-top:8px' }, btnPgn),
+        ),
+        h(
+          'details',
+          {},
+          h('summary', {}, 'Options'),
+          ai || online
+            ? null
+            : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
+          h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
+        ),
+      ],
+    }),
   );
-  replace(root, h('div', { class: 'game' }, stage, side));
 
   // --- Vue 3D
   let view: ChessView;

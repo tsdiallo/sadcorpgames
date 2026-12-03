@@ -136,6 +136,7 @@ export class ChessView {
     // Peut lever RendererUnavailableError (WebGL indisponible).
     this.stage = new BoardStage(container, {
       boardRadius: 5.3,
+      halfExtent: BOARD_EXTENT / 2,
       phi: DEFAULT_PHI,
       theta: thetaFor(this.orientation),
       target: new Vector3(0, -0.4, 0),

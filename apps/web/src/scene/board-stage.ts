@@ -38,6 +38,12 @@ import {
 export interface StageOptions {
   /** Rayon (unités monde) à faire tenir dans le cadre, quel que soit le format d'écran. */
   boardRadius: number;
+  /**
+   * Demi-côté du plateau (carré, centré sur la cible). Sur un écran haut et étroit, le bord proche
+   * paraît plus large que le cercle de `boardRadius` : la caméra recule alors assez pour que les
+   * quatre coins restent dans le cadre.
+   */
+  halfExtent?: number;
   /** Angle de la caméra depuis la verticale. */
   phi: number;
   /** Azimut initial (0 = caméra du côté +Z). */
@@ -104,6 +110,12 @@ export class BoardStage {
       this.dirty = true;
     });
     this.detach = attachRenderer(container, (w, hgt) => this.resize(w, hgt));
+    // Taille connue tout de suite (le ResizeObserver ne répond qu'au rendu suivant) : l'entrée
+    // en scène se cadre ainsi sur le vrai format de l'écran.
+    if (container.clientWidth > 0 && container.clientHeight > 0) {
+      renderer.setSize(container.clientWidth, container.clientHeight, false);
+      this.resize(container.clientWidth, container.clientHeight);
+    }
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
@@ -177,7 +189,14 @@ export class BoardStage {
     return Promise.all([
       this.flyTo(start, end, INTRO_MS, easeOutCubic),
       this.fade(0, 1, INTRO_MS * 0.45),
-    ]).then(() => undefined);
+    ]).then(() => this.refit());
+  }
+
+  /** Recadre sur le format actuel (il a pu changer pendant une transition). */
+  private refit(): void {
+    if (this.userView || this.disposed) return;
+    this.radius = this.fitRadius();
+    this.placeCamera();
   }
 
   /** Transition de sortie : le plateau s'éloigne et s'efface. */
@@ -307,7 +326,32 @@ export class BoardStage {
   private fitRadius(): number {
     const vfov = (this.camera.fov * Math.PI) / 180;
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
-    return this.options.boardRadius / Math.sin(Math.min(vfov, hfov) / 2);
+    const sphere = this.options.boardRadius / Math.sin(Math.min(vfov, hfov) / 2);
+    const half = this.options.halfExtent;
+    if (!half) return sphere;
+    // Recul jusqu'à ce que les quatre coins tiennent dans le cadre (marge de 4 %).
+    const probe = this.camera.clone();
+    const corner = new Vector3();
+    const fits = (r: number): boolean => {
+      probe.position
+        .setFromSphericalCoords(r, this.options.phi, this.homeTheta)
+        .add(this.options.target);
+      probe.lookAt(this.options.target);
+      probe.updateMatrixWorld();
+      for (const [x, z] of [
+        [-half, -half],
+        [half, -half],
+        [half, half],
+        [-half, half],
+      ] as const) {
+        corner.set(this.options.target.x + x, 0, this.options.target.z + z).project(probe);
+        if (Math.abs(corner.x) > 0.96 || Math.abs(corner.y) > 0.96) return false;
+      }
+      return true;
+    };
+    let r = sphere;
+    for (let i = 0; i < 40 && !fits(r); i++) r *= 1.04;
+    return r;
   }
 
   private placeCamera(): void {
