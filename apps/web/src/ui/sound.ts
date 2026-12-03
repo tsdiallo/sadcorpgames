@@ -1,9 +1,11 @@
+import { loadAudioSettings } from '../persist/audio-settings';
 import { readJson, writeJson } from '../persist/storage';
 
 /**
  * Sons du jeu (bonus), synthétisés avec WebAudio : aucun fichier audio, donc aucune question de
  * licence. Le contexte audio n'est créé qu'après un geste de l'utilisateur (politique autoplay) ;
- * aucune musique ne démarre seule.
+ * aucune musique ne démarre seule. Le même contexte sert à la musique de fond (ui/music.ts) ; les
+ * effets passent par leur propre bus de volume.
  *
  * Sourdine : bouton sur l'accueil, choix mémorisé. Par défaut, son actif sur ordinateur et coupé
  * sur mobile (appareils tactiles).
@@ -12,7 +14,11 @@ export type SoundName = 'place' | 'capture' | 'dice' | 'step' | 'finish' | 'chec
 
 const KEY = 'settings:sound';
 let ctx: AudioContext | null = null;
+let sfxBus: GainNode | null = null;
+let sfxVolume = 0.8;
 let enabled: boolean | null = null;
+const gestureListeners = new Set<() => void>();
+let gestured = false;
 
 export function isSoundEnabled(): boolean {
   if (enabled === null) {
@@ -28,21 +34,65 @@ export function setSoundEnabled(on: boolean): void {
   if (on) unlock();
 }
 
-/** À appeler sur un geste utilisateur : crée ou réveille le contexte audio. */
-export function unlock(): void {
-  if (!isSoundEnabled()) return;
+/**
+ * Contexte audio partagé (effets et musique). À n'appeler que sur un geste de l'utilisateur ou
+ * après : sinon le navigateur le laisse suspendu. Retourne null si WebAudio est indisponible.
+ */
+export function audioContext(): AudioContext | null {
   try {
     ctx ??= new AudioContext();
     if (ctx.state === 'suspended') void ctx.resume();
   } catch {
     ctx = null; // WebAudio indisponible : le jeu reste silencieux
   }
+  return ctx;
+}
+
+/** À appeler sur un geste utilisateur : crée ou réveille le contexte audio des effets. */
+export function unlock(): void {
+  if (!isSoundEnabled()) return;
+  audioContext();
+}
+
+/** Volume des effets, de 0 à 1 (réglage mémorisé dans audio-settings). */
+export function setSfxVolume(volume: number): void {
+  sfxVolume = Math.min(1, Math.max(0, volume));
+  if (sfxBus && ctx) sfxBus.gain.setTargetAtTime(sfxVolume, ctx.currentTime, 0.05);
+}
+
+function output(): AudioNode | null {
+  if (!ctx) return null;
+  if (!sfxBus) {
+    sfxBus = ctx.createGain();
+    sfxBus.gain.value = sfxVolume;
+    sfxBus.connect(ctx.destination);
+  }
+  return sfxBus;
+}
+
+/** Un geste a-t-il déjà eu lieu ? (La musique n'a le droit de démarrer qu'après.) */
+export function hasGestured(): boolean {
+  return gestured;
+}
+
+/** Appelé au premier geste de l'utilisateur (immédiatement s'il a déjà eu lieu). */
+export function onFirstGesture(listener: () => void): () => void {
+  if (gestured) {
+    listener();
+    return () => undefined;
+  }
+  gestureListeners.add(listener);
+  return () => gestureListeners.delete(listener);
 }
 
 // Le premier geste de l'utilisateur débloque l'audio.
 if (typeof window !== 'undefined') {
+  sfxVolume = loadAudioSettings().sfxVolume;
   const once = (): void => {
+    gestured = true;
     unlock();
+    for (const listener of gestureListeners) listener();
+    gestureListeners.clear();
     window.removeEventListener('pointerdown', once);
     window.removeEventListener('keydown', once);
   };
@@ -103,7 +153,8 @@ export function play(name: SoundName, delaySeconds = 0): void {
 }
 
 function thud(t: number, freq: number, gain: number, duration: number): void {
-  if (!ctx) return;
+  const out = output();
+  if (!ctx || !out) return;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
   osc.type = 'sine';
@@ -111,13 +162,14 @@ function thud(t: number, freq: number, gain: number, duration: number): void {
   osc.frequency.exponentialRampToValueAtTime(freq * pack.pitch * 0.5, t + duration);
   g.gain.setValueAtTime(gain, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(g).connect(ctx.destination);
+  osc.connect(g).connect(out);
   osc.start(t);
   osc.stop(t + duration + 0.02);
 }
 
 function click(t: number, gain: number, cutoff: number): void {
-  if (!ctx) return;
+  const out = output();
+  if (!ctx || !out) return;
   const length = Math.floor(ctx.sampleRate * 0.03);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -129,12 +181,13 @@ function click(t: number, gain: number, cutoff: number): void {
   filter.frequency.value = cutoff;
   const g = ctx.createGain();
   g.gain.value = gain;
-  src.connect(filter).connect(g).connect(ctx.destination);
+  src.connect(filter).connect(g).connect(out);
   src.start(t);
 }
 
 function tone(t: number, freq: number, gain: number, duration: number): void {
-  if (!ctx) return;
+  const out = output();
+  if (!ctx || !out) return;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
   osc.type = pack.wave;
@@ -142,7 +195,7 @@ function tone(t: number, freq: number, gain: number, duration: number): void {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(g).connect(ctx.destination);
+  osc.connect(g).connect(out);
   osc.start(t);
   osc.stop(t + duration + 0.02);
 }
