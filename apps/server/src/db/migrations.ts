@@ -16,6 +16,8 @@
  * 006 : instantanés de partie pour la reprise et le revisionnage (G5).
  * 007 : soldes, grand livre, gains par partie et succès (G6).
  * 008 : inventaire, équipement, dépenses en boutique (G7).
+ * 009 : paiements ; 010 : administration.
+ * 011 : expérience et niveaux (refonte, lot 5a).
  */
 export interface Migration {
   id: string;
@@ -411,6 +413,24 @@ create table admin_actions (
   created_at timestamptz not null default now()
 );
 create index admin_actions_recent on admin_actions (created_at desc);
+`,
+  },
+  {
+    id: '011_progression',
+    sql: `
+-- Expérience (lot 5a). Seules les parties éligibles en rapportent ; l'XP gagnée par partie est
+-- inscrite sur la ligne de game_rewards (clé compte + partie), ce qui rend le crédit idempotent.
+-- Les parties traitées avant cette migration gardent 0 XP : pas d'attribution rétroactive.
+alter table game_rewards add column xp integer not null default 0 check (xp >= 0);
+
+-- Total d'XP par compte, version incrémentée à chaque crédit comme pour balances. La ligne sert
+-- aussi de verrou : le traitement d'une partie la verrouille avant de lire les totaux du jour.
+create table user_progress (
+  user_id text primary key references "user" ("id") on delete cascade,
+  xp integer not null default 0 check (xp >= 0),
+  version integer not null default 0,
+  updated_at timestamptz not null default now()
+);
 `,
   },
 ];

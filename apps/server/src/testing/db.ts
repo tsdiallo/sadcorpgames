@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { Pool } from 'pg';
 import { migrate } from '../db/migrate.js';
+import { MIGRATIONS, type Migration } from '../db/migrations.js';
 
 /**
  * Base PostgreSQL TEMPORAIRE pour les tests d'intégration : créée sur le serveur de DATABASE_URL
@@ -24,7 +25,8 @@ export async function databaseAvailable(): Promise<boolean> {
   }
 }
 
-export async function createTestDb(): Promise<{
+/** `migrations` : sous-ensemble à appliquer (base « d'avant » pour tester une migration). */
+export async function createTestDb(migrations: readonly Migration[] = MIGRATIONS): Promise<{
   pool: Pool;
   url: string;
   drop: () => Promise<void>;
@@ -35,7 +37,7 @@ export async function createTestDb(): Promise<{
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
   const pool = new Pool({ connectionString: url.toString() });
-  await migrate(pool);
+  await migrate(pool, migrations);
   return {
     pool,
     url: url.toString(),
