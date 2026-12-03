@@ -102,13 +102,18 @@ export class BoardStage {
 
   /** Premier objet touché sous un point de l'écran. */
   raycast(clientX: number, clientY: number, objects: Object3D[]): Intersection | undefined {
+    return this.raycastAll(clientX, clientY, objects)[0];
+  }
+
+  /** Tous les objets touchés sous un point de l’écran, du plus proche au plus lointain. */
+  raycastAll(clientX: number, clientY: number, objects: Object3D[]): Intersection[] {
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(ndc, this.camera);
-    return this.raycaster.intersectObjects(objects, false)[0];
+    return this.raycaster.intersectObjects(objects, false);
   }
 
   /** Tourne la caméra autour du plateau (orientation de jeu). Ignoré en vue libre, mémorisé. */

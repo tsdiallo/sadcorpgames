@@ -13,6 +13,7 @@ import {
   type BufferGeometry,
   type CanvasTexture,
   type Material,
+  type Object3D,
 } from 'three';
 import {
   piecesOnBoard,
@@ -30,6 +31,7 @@ import { FxLayer } from '../scene/effects';
 import { play } from '../ui/sound';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
 import { createPieceGeometries } from './pieces';
+import { pickSquare } from './pick';
 
 /**
  * Vue 3D de l'échiquier. Elle n'applique aucune règle : elle affiche un état déjà validé
@@ -550,11 +552,17 @@ export class ChessView {
   // -------------------------------------------------------------------------
   // Entrées : le stage détecte taps et glissements ; on les traduit en cases.
 
+  /** Case sous un point de l’écran : cases logiques des pièces touchées, puis le plan du plateau. */
   private pick(clientX: number, clientY: number): Square | null {
-    const pieceHit = this.stage.raycast(clientX, clientY, [...this.pieces.values()]);
-    if (pieceHit) return (pieceHit.object.userData as PieceData).square;
-    const boardHit = this.stage.raycast(clientX, clientY, [this.boardTop]);
-    return boardHit ? worldToSquare(boardHit.point.x, boardHit.point.z) : null;
+    const squareOf = new Map<Object3D, Square>();
+    for (const [square, mesh] of this.pieces) squareOf.set(mesh, square);
+    const hitSquares: Square[] = [];
+    for (const hit of this.stage.raycastAll(clientX, clientY, [...squareOf.keys()])) {
+      const square = squareOf.get(hit.object);
+      if (square && !hitSquares.includes(square)) hitSquares.push(square);
+    }
+    const p = this.stage.pointOnBoard(clientX, clientY);
+    return pickSquare(hitSquares, p ? worldToSquare(p.x, p.z) : null);
   }
 }
 
