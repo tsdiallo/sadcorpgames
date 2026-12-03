@@ -1,6 +1,7 @@
 import type { SeatInfo } from '@jeux/protocol';
 import { h, replace } from '../ui/dom';
 import type { OnlineSession } from './session';
+import type { ChatUi } from './chat';
 import { canKick, kickButton, lockControl } from './host-controls';
 import {
   NET_LABEL,
@@ -16,7 +17,10 @@ import {
  * (en ligne, reconnexion, parti), qualité réseau en trois niveaux, et l'heure locale de ceux qui
  * la partagent. Une bande discrète sur le plateau, le détail dans le menu.
  */
-export function playersPanel(session: OnlineSession): {
+export function playersPanel(
+  session: OnlineSession,
+  chat: ChatUi | null = null,
+): {
   strip: HTMLElement;
   details: HTMLElement;
   dispose: () => void;
@@ -109,6 +113,7 @@ export function playersPanel(session: OnlineSession): {
           s.utcOffset !== undefined && !isMe(s)
             ? h('span', { class: 'p-time', 'aria-hidden': 'true' }, remoteTime(s.utcOffset))
             : null,
+          chat?.bubbleFor(s.seat) ?? null,
         ),
       ),
     );
@@ -142,6 +147,7 @@ export function playersPanel(session: OnlineSession): {
             h('span', { class: 'muted small' }, lines.join(' · ')),
           ),
           netBars(s),
+          chat?.rowActions(s, nameOf(s)) ?? null,
           canKick(session, s) ? kickButton(session, s, nameOf(s)) : null,
         );
       }),
@@ -153,6 +159,7 @@ export function playersPanel(session: OnlineSession): {
   const off = session.on((e) => {
     if (e.kind === 'room') render();
   });
+  const offBubbles = chat?.onBubbles(render);
   // L'heure des autres avance : rafraîchie chaque minute.
   const clock = window.setInterval(render, 30_000);
   return {
@@ -160,6 +167,7 @@ export function playersPanel(session: OnlineSession): {
     details,
     dispose: () => {
       off();
+      offBubbles?.();
       window.clearInterval(clock);
     },
   };

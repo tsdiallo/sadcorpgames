@@ -1,4 +1,4 @@
-import type { ClientMessage, Seat, SeatInfo, ServerMessage } from '@jeux/protocol';
+import type { ChatEntry, ClientMessage, Seat, SeatInfo, ServerMessage } from '@jeux/protocol';
 import { NetClient, type NetStatus } from './client';
 import { clearIdentity, loadIdentity, releaseIdentity, saveIdentity } from './identity';
 import { recordLatency } from './latency';
@@ -61,6 +61,10 @@ export class OnlineSession {
   clock: ClockState | null = null;
   /** Dernier minuteur de tour au Ludo (lot 3), null sans minuteur. */
   turnTimer: TurnTimerState | null = null;
+  /** Lot 4 : messages récents de la salle (en mémoire seulement, jamais enregistrés). */
+  chatLog: ChatEntry[] = [];
+  /** Dernier message lu (identifiant), pour le badge des non-lus. */
+  chatSeen = 0;
   private readonly listeners = new Set<(e: SessionEvent) => void>();
   private readonly offs: (() => void)[] = [];
   private disposed = false;
@@ -228,6 +232,10 @@ export class OnlineSession {
       this.clock = { ...m, at: performance.now() };
     } else if (m.type === 'turn_timer') {
       this.turnTimer = { ...m, at: performance.now() };
+    } else if (m.type === 'chat_history') {
+      this.chatLog = m.entries;
+    } else if (m.type === 'chat') {
+      this.chatLog = [...this.chatLog, m.entry].slice(-100);
     } else if (m.type === 'error' && m.code === 'room-not-found') {
       clearIdentity(this.code);
       this.emit({ kind: 'lost' });

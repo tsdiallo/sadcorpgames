@@ -31,6 +31,7 @@ import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
+import { chatUi } from '../net/chat';
 import { turnAlert } from '../net/turn-alert';
 import { endPanel, watchRounds } from '../net/endgame';
 import { ludoTurnTimer } from '../net/timers';
@@ -609,7 +610,9 @@ function gameScreen(
     ? [online.color]
     : initial.players.filter((p) => p.type === 'human').map((p) => p.color);
   const banner = online ? onlineBanner(online.session) : null;
-  const players = online ? playersPanel(online.session) : null;
+  // Chat de salle (lot 4) : tiroir fermé par défaut, bulles près des avatars.
+  const chat = online ? chatUi(online.session) : null;
+  const players = online ? playersPanel(online.session, chat) : null;
   const alerts = online ? turnAlert(online.session) : null;
   const end = online ? endPanel(online.session) : null;
   const timers = online ? ludoTurnTimer(online.session) : null;
@@ -724,7 +727,7 @@ function gameScreen(
     status: players
       ? h('div', { class: 'status-stack' }, turnPill, timers?.element ?? null, players.strip)
       : turnPill,
-    overlay: [btnRoll, liveShake],
+    overlay: [btnRoll, liveShake, chat?.fab ?? null],
     float: [banner?.element ?? null, arrival, handoff, resultBox, moveList],
     recenter: btnView,
     actions: [online ? btnResign : btnNew],
@@ -780,6 +783,7 @@ function gameScreen(
     ],
     home: btnHome,
   });
+  if (chat) layout.element.append(chat.dialog);
   replace(root, layout.element);
 
   // --- Vue 3D
@@ -1288,6 +1292,7 @@ function gameScreen(
       offSession?.();
       banner?.dispose();
       players?.dispose();
+      chat?.dispose();
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();

@@ -24,6 +24,7 @@ import { gameLayout } from '../ui/game-layout';
 import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
+import { chatUi } from '../net/chat';
 import { turnAlert } from '../net/turn-alert';
 import { endPanel, watchRounds } from '../net/endgame';
 import { chessClocks } from '../net/timers';
@@ -340,7 +341,9 @@ function gameScreen(
   // L'adresse /chess/room/… donne « Échecs en ligne » : une partie arbitrée est « contre l'IA ».
   if (mode === 'arbitrated') document.title = 'Échecs contre l’IA — Salle de jeux 3D';
   const banner = online ? onlineBanner(online.session) : null;
-  const players = online ? playersPanel(online.session) : null;
+  // Chat de salle (lot 4) : tiroir fermé par défaut, bulles près des avatars.
+  const chat = online ? chatUi(online.session) : null;
+  const players = online ? playersPanel(online.session, chat) : null;
   const alerts = online ? turnAlert(online.session) : null;
   const timers = online ? chessClocks(online.session) : null;
   // Présence vivante (lot 3) : coupée par défaut, active si les deux joueurs l'acceptent.
@@ -374,6 +377,7 @@ function gameScreen(
     status: players
       ? h('div', { class: 'status-stack' }, turnPill, timers?.element ?? null, players.strip)
       : turnPill,
+    overlay: [chat?.fab ?? null],
     float: [banner?.element ?? null, resultBox],
     recenter: btnView,
     // « Annuler le coup » en local seulement (en ligne, le serveur fait foi).
@@ -401,6 +405,7 @@ function gameScreen(
     ],
     home: btnHome,
   });
+  if (chat) layout.element.append(chat.dialog);
   replace(root, layout.element);
 
   // --- Vue 3D
@@ -1060,6 +1065,7 @@ function gameScreen(
       offOffers?.();
       banner?.dispose();
       players?.dispose();
+      chat?.dispose();
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();
