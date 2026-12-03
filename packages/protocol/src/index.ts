@@ -48,6 +48,13 @@ export const aiLevelSchema = z.enum([
 ]);
 export type AiLevel = z.infer<typeof aiLevelSchema>;
 
+/**
+ * En ligne v2 (lot 3) : démarrage de la partie. `auto` (ancien comportement, gardé pour les pages
+ * en cache) : dès que la salle est complète. `host` : le créateur lance la partie avec le bouton
+ * « Lancer la partie » ; les sièges encore vides sont alors tenus par l'ordinateur.
+ */
+export const startModeSchema = z.enum(['auto', 'host']).default('auto');
+
 export const chessRoomOptionsSchema = z.object({
   /** Couleur de l'hôte (Blancs par défaut). */
   hostColor: z.enum(['w', 'b', 'random']).default('w'),
@@ -57,6 +64,7 @@ export const chessRoomOptionsSchema = z.object({
    * coup. Seule une partie ainsi arbitrée peut rapporter succès et Jetons.
    */
   ai: z.object({ level: aiLevelSchema }).optional(),
+  startMode: startModeSchema,
 });
 
 export const ludoRoomOptionsSchema = z
@@ -75,6 +83,7 @@ export const ludoRoomOptionsSchema = z
     aiTakeover: z
       .union([z.literal(30), z.literal(60), z.literal(120), z.literal('never')])
       .default(60),
+    startMode: startModeSchema,
   })
   .refine((o) => o.humans <= o.playerCount, { message: 'Plus d’humains que de places' });
 
@@ -107,6 +116,10 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     playerId: playerIdSchema.optional(),
   }),
   z.object({ type: z.literal('leave_room') }),
+  /** Salle d'attente : prendre une autre place libre (couleur). */
+  z.object({ type: z.literal('choose_seat'), seat: z.union([chessColor, ludoColor]) }),
+  /** Salle d'attente, créateur seulement (mode `host`) : lancer la partie. */
+  z.object({ type: z.literal('start_game') }),
   z.object({
     type: z.literal('chess_move'),
     from: square,
@@ -210,7 +223,16 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('room_state'),
     code: roomCodeSchema,
     game: z.enum(['chess', 'ludo']),
-    you: z.object({ playerId: playerIdSchema, seat: seatSchema }),
+    you: z.object({
+      playerId: playerIdSchema,
+      seat: seatSchema,
+      /** Créateur de la salle (ou son remplaçant s'il est parti avant le lancement). */
+      host: z.boolean().optional(),
+    }),
+    /** Mode de démarrage (absent : `auto`). */
+    startMode: z.enum(['auto', 'host']).optional(),
+    /** Places libres qu'un joueur peut prendre avant le lancement. */
+    freeSeats: z.array(seatSchema).optional(),
     seats: z.array(seatInfoSchema),
     started: z.boolean(),
     /** Humains encore attendus avant le démarrage. */

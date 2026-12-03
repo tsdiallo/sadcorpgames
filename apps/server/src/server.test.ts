@@ -568,7 +568,7 @@ describe('registre et sécurité', () => {
   it('message invalide refusé', () => {
     const h = harness();
     const c = h.client();
-    c.conn.receive('{"type":"start_game"}');
+    c.conn.receive('{"type":"launch_rockets"}');
     expect(c.socket.last('error')?.code).toBe('bad-message');
   });
 

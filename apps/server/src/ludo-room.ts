@@ -38,6 +38,11 @@ const AI_DELAY_MS = 1300;
 export class LudoRoom extends Room {
   private readonly colors: LudoColor[];
   private readonly humanColors: LudoColor[];
+  /** Lot 3 : lancement par le créateur ; chacun choisit librement sa couleur avant. */
+  private readonly mode: 'auto' | 'host';
+  private readonly humans: number;
+  /** Couleurs tenues par des humains au lancement (mode `host`). */
+  private launched: LudoColor[] = [];
   private readonly aiLevel: LudoAiLevel;
   private readonly fullRanking: boolean;
   private match: LudoGameState | null = null;
@@ -61,14 +66,33 @@ export class LudoRoom extends Room {
     this.aiLevel = options.aiLevel;
     this.fullRanking = options.fullRanking;
     this.takeoverAfter = options.aiTakeover === 'never' ? null : options.aiTakeover * 1000;
+    this.mode = options.startMode;
+    this.humans = options.humans;
   }
 
   protected humanSeats(): Seat[] {
-    return this.humanColors;
+    if (this.mode === 'auto') return this.humanColors;
+    // Avant le lancement, toutes les couleurs peuvent être prises ; après, celles des humains.
+    return this.started ? this.launched : this.colors;
+  }
+
+  protected override capacity(): number {
+    return this.humans;
+  }
+
+  protected override startMode(): 'auto' | 'host' {
+    return this.mode;
+  }
+
+  /** Couleurs humaines de la partie (au lancement, selon le mode). */
+  private humanSet(): LudoColor[] {
+    return this.mode === 'auto' ? this.humanColors : this.launched;
   }
 
   protected override aiSeats(): Seat[] {
-    if (!this.match) return this.colors.filter((c) => !this.humanColors.includes(c));
+    if (!this.match) {
+      return this.mode === 'auto' ? this.colors.filter((c) => !this.humanColors.includes(c)) : [];
+    }
     return this.match.players.filter((p) => p.type === 'ai').map((p) => p.color);
   }
 
@@ -77,8 +101,13 @@ export class LudoRoom extends Room {
   }
 
   protected start(): void {
+    if (this.mode === 'host') {
+      const taken = new Set(this.members.map((m) => m.seat));
+      this.launched = this.colors.filter((c) => taken.has(c));
+    }
+    const humans = this.humanSet();
     const seats: SeatConfig[] = this.colors.map((color) =>
-      this.humanColors.includes(color)
+      humans.includes(color)
         ? { color, type: 'remote' }
         : { color, type: 'ai', aiLevel: this.aiLevel },
     );
@@ -103,7 +132,7 @@ export class LudoRoom extends Room {
 
   protected override resultMeta(): Record<string, unknown> {
     // Seul contre l'IA (un seul humain) : gains « contre l'ordinateur » (G6).
-    return { playerCount: this.colors.length, vsAi: this.humanColors.length === 1 };
+    return { playerCount: this.colors.length, vsAi: this.humanSet().length === 1 };
   }
 
   protected override fullEvents(): unknown[] {
@@ -116,6 +145,7 @@ export class LudoRoom extends Room {
     this.match = game;
     // Un humain encore membre mais joué par l'ordinateur était en reprise automatique.
     const humans = new Set(snapshot.members.map((m) => m.seat));
+    if (this.mode === 'host') this.launched = this.colors.filter((c) => humans.has(c));
     for (const p of game.players)
       if (p.type === 'ai' && humans.has(p.color)) this.autoplay.add(p.color);
     this.allEvents = Array.isArray(snapshot.events)

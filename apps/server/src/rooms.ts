@@ -99,6 +99,16 @@ export abstract class Room {
 
   /** Sièges que des humains peuvent occuper, dans l'ordre d'attribution. */
   protected abstract humanSeats(): Seat[];
+  /** Nombre de joueurs humains attendus (Ludo en mode `host` : moins que de couleurs). */
+  protected capacity(): number {
+    return this.humanSeats().length;
+  }
+  /** Mode de démarrage : complet → partie (`auto`), ou bouton du créateur (`host`). */
+  protected startMode(): 'auto' | 'host' {
+    return 'auto';
+  }
+  /** Juste avant le lancement par le créateur : les sièges vides passent à l'ordinateur. */
+  protected beforeLaunch(): void {}
   protected abstract seatName(seat: Seat): string;
   /** Appelé quand tous les humains attendus sont là. */
   protected abstract start(): void;
@@ -186,11 +196,15 @@ export abstract class Room {
         return { ok: true, member: existing };
       }
     }
-    const taken = new Set(this.members.map((m) => m.seat));
-    const free = this.humanSeats().find((s) => !taken.has(s));
+    const free = this.freeSeats()[0];
     const mine = conn.account ? this.reservations.get(conn.account.userId) : undefined;
     // Sans réservation à son nom, on ne prend pas une place réservée à un ami invité.
-    if (!free || this.started || (!mine && this.seatsLeft() <= 0)) {
+    if (
+      !free ||
+      this.started ||
+      this.members.length >= this.capacity() ||
+      (!mine && this.seatsLeft() <= 0)
+    ) {
       return { ok: false, error: 'room-full' };
     }
     if (mine && conn.account) {
@@ -210,40 +224,87 @@ export abstract class Room {
     };
     this.members.push(member);
     this.attach(member, conn);
-    if (!this.started && this.members.length === this.humanSeats().length) {
-      this.started = true;
-      this.gameId = randomUUID();
-      this.startedAt = new Date();
-      for (const m of this.members) {
-        this.participants.set(m.seat, {
-          kind: m.userId ? 'human' : 'guest',
-          userId: m.userId,
-        });
-      }
-      this.start();
-      this.store?.started({
-        id: this.gameId,
-        kind: this.game,
-        roomCode: this.code,
-        startedAt: this.startedAt,
-        players: this.playersRecord(),
-        snapshot: this.snapshot(),
-      });
-      this.presenceChanged();
-      this.broadcast({ type: 'game_started', code: this.code });
-      this.broadcastRoomState();
-      this.broadcastState();
-      this.armTurnTimer();
-      // Un joueur coupé juste avant le début garde sa place, comme en cours de partie.
-      for (const m of this.members) {
-        if (m.conn !== null) continue;
-        if (m.graceTimer) clearTimeout(m.graceTimer);
-        m.graceTimer = null;
-        this.startGrace(m);
-      }
-    }
+    // Mode `host` : le créateur lance la partie, sauf seul contre l'ordinateur (rien à attendre).
+    const auto = this.startMode() === 'auto' || this.capacity() === 1;
+    if (!this.started && auto && this.members.length === this.capacity()) this.launch();
     this.persistWaiting();
     return { ok: true, member };
+  }
+
+  /** Sièges humains encore libres (avant le lancement), dans l'ordre d'attribution. */
+  freeSeats(): Seat[] {
+    if (this.started) return [];
+    const taken = new Set(this.members.map((m) => m.seat));
+    return this.humanSeats().filter((s) => !taken.has(s));
+  }
+
+  /** Créateur de la salle : le premier membre (s'il part avant le lancement, le suivant). */
+  isHost(member: Member): boolean {
+    return this.members[0] === member;
+  }
+
+  /** Démarre la partie avec les joueurs présents. */
+  private launch(): void {
+    this.started = true;
+    this.gameId = randomUUID();
+    this.startedAt = new Date();
+    for (const m of this.members) {
+      this.participants.set(m.seat, {
+        kind: m.userId ? 'human' : 'guest',
+        userId: m.userId,
+      });
+    }
+    this.start();
+    this.store?.started({
+      id: this.gameId,
+      kind: this.game,
+      roomCode: this.code,
+      startedAt: this.startedAt,
+      players: this.playersRecord(),
+      snapshot: this.snapshot(),
+    });
+    this.presenceChanged();
+    this.broadcast({ type: 'game_started', code: this.code });
+    this.broadcastRoomState();
+    this.broadcastState();
+    this.armTurnTimer();
+    // Un joueur coupé juste avant le début garde sa place, comme en cours de partie.
+    for (const m of this.members) {
+      if (m.conn !== null) continue;
+      if (m.graceTimer) clearTimeout(m.graceTimer);
+      m.graceTimer = null;
+      this.startGrace(m);
+    }
+  }
+
+  /** Salle d'attente : changer de place, ou lancer la partie (créateur, mode `host`). */
+  private lobbyAction(member: Member, message: GameMessage): void {
+    if (this.started) return this.reject(member, 'not-allowed', 'La partie a déjà commencé.');
+    if (message.type === 'choose_seat') {
+      if (!this.freeSeats().includes(message.seat)) {
+        return this.reject(member, 'not-allowed', 'Cette place n’est pas libre.');
+      }
+      member.seat = message.seat;
+      this.touch();
+      this.broadcastRoomState();
+      this.persistWaiting();
+      return;
+    }
+    if (message.type === 'start_game') {
+      if (!this.isHost(member)) {
+        return this.reject(member, 'not-allowed', 'Seul le créateur de la salle lance la partie.');
+      }
+      // Les places réservées à des amis qui ne sont pas encore arrivés reviennent à l'ordinateur.
+      for (const [userId, t] of this.reservations) {
+        clearTimeout(t);
+        this.reservations.delete(userId);
+        this.onReservationLost?.(userId);
+      }
+      this.touch();
+      this.beforeLaunch();
+      this.launch();
+      this.persistWaiting();
+    }
   }
 
   private attach(member: Member, conn: Connection): void {
@@ -512,7 +573,7 @@ export abstract class Room {
   /** Places humaines encore libres, places réservées déduites. */
   seatsLeft(): number {
     if (this.started) return 0;
-    return this.humanSeats().length - this.members.length - this.reservations.size;
+    return this.capacity() - this.members.length - this.reservations.size;
   }
 
   get isStarted(): boolean {
@@ -582,16 +643,20 @@ export abstract class Room {
           displayName: `${this.seatName(seat)} (IA)`,
         })),
     ];
-    const waitingFor = this.started ? 0 : this.humanSeats().length - this.members.length;
+    const waitingFor = this.started ? 0 : Math.max(0, this.capacity() - this.members.length);
+    const mode = this.startMode();
+    const free = this.freeSeats();
     for (const m of this.members) {
       m.conn?.send({
         type: 'room_state',
         code: this.code,
         game: this.game,
-        you: { playerId: m.playerId, seat: m.seat },
+        you: { playerId: m.playerId, seat: m.seat, ...(this.isHost(m) ? { host: true } : {}) },
         seats,
         started: this.started,
         waitingFor,
+        ...(mode === 'host' ? { startMode: mode } : {}),
+        ...(free.length ? { freeSeats: free } : {}),
         ...this.roomExtras(),
       });
     }
@@ -614,6 +679,9 @@ export abstract class Room {
    * après une coupure) n'est pas rejouée — le serveur confirme (`ack`) et renvoie l'état officiel.
    */
   dispatch(member: Member, message: GameMessage): void {
+    if (message.type === 'choose_seat' || message.type === 'start_game') {
+      return this.lobbyAction(member, message);
+    }
     const id = 'actionId' in message ? message.actionId : undefined;
     if (id && member.actions.includes(id)) {
       member.conn?.send({ type: 'ack', actionId: id });

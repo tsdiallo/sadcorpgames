@@ -15,6 +15,9 @@ import { TIMINGS, chessRoomOptionsSchema, type Seat } from '@jeux/protocol';
 import type { RoomSnapshot } from './games/record.js';
 import { Room, type GameMessage, type Member } from './rooms.js';
 
+/** Niveau de l'ordinateur qui prend une place restée vide au lancement. */
+const LAUNCH_AI_LEVEL: AiLevelId = 'intermediate';
+
 /**
  * Salle d'échecs : deux humains. L'hôte prend la couleur choisie (Blancs par défaut, ou au
  * hasard) ; la partie démarre dès que le second joueur rejoint, sans bouton « lancer ».
@@ -26,7 +29,9 @@ export class ChessRoom extends Room {
   private readonly seats: [Color, Color];
   private match: ChessGameState | null = null;
   /** G6 : partie arbitrée contre Stockfish (siège et niveau de l'ordinateur). */
-  private readonly ai: { color: Color; level: AiLevelId } | null;
+  private ai: { color: Color; level: AiLevelId } | null;
+  /** Lot 3 : lancement par le créateur (`host`) ou dès que la salle est complète (`auto`). */
+  private readonly mode: 'auto' | 'host';
   /** Proposition de nulle en attente : expire après 30 s sans réponse. */
   private drawTimer: ReturnType<typeof setTimeout> | null = null;
   /** Demi-coup de la dernière proposition de chaque camp (au plus une tous les 5 coups). */
@@ -41,11 +46,25 @@ export class ChessRoom extends Room {
       options.hostColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : options.hostColor;
     this.seats = [host, host === 'w' ? 'b' : 'w'];
     this.ai = options.ai ? { color: this.seats[1], level: options.ai.level } : null;
+    this.mode = options.startMode;
   }
 
   protected humanSeats(): Seat[] {
     // Contre Stockfish : un seul humain, la partie commence dès son arrivée.
-    return this.ai ? [this.seats[0]] : this.seats;
+    const ai = this.ai;
+    return ai ? this.seats.filter((c) => c !== ai.color) : this.seats;
+  }
+
+  protected override startMode(): 'auto' | 'host' {
+    return this.mode;
+  }
+
+  /** Lancée seul : l'ordinateur (Stockfish, dans le navigateur du joueur) prend la place vide. */
+  protected override beforeLaunch(): void {
+    if (this.ai) return;
+    const taken = new Set(this.members.map((m) => m.seat));
+    const free = this.seats.find((c) => !taken.has(c));
+    if (free) this.ai = { color: free, level: LAUNCH_AI_LEVEL };
   }
 
   protected override aiSeats(): Seat[] {
@@ -97,9 +116,11 @@ export class ChessRoom extends Room {
   }
 
   protected snapshotOptions(): unknown {
-    return this.ai
-      ? { hostColor: this.seats[0], ai: { level: this.ai.level } }
-      : { hostColor: this.seats[0] };
+    const ai = this.ai;
+    // Couleur de l'humain en premier : à la relecture, l'ordinateur reprend l'autre couleur.
+    return ai
+      ? { hostColor: ai.color === 'w' ? 'b' : 'w', ai: { level: ai.level }, startMode: this.mode }
+      : { hostColor: this.seats[0], startMode: this.mode };
   }
 
   protected restoreState(snapshot: RoomSnapshot): boolean {
