@@ -53,6 +53,8 @@ export function restoreGame(raw: unknown): ChessGameState | null {
     if (state.status === 'playing') {
       if (status === 'resigned' && (winner === 'w' || winner === 'b')) {
         state = { ...state, status: 'resigned', winner };
+        if (raw['endReason'] === 'opponent-absent')
+          state = { ...state, endReason: 'opponent-absent' };
       } else if (status === 'draw-agreement') {
         state = { ...state, status: 'draw-agreement', winner: null };
       } else if (status === 'aborted') {

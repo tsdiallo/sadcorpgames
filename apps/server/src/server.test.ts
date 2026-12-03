@@ -205,6 +205,8 @@ describe('salle d’échecs', () => {
     vi.advanceTimersByTime(TIMINGS.claimVictoryAfter + 10);
     host.send({ type: 'claim_victory' });
     expect(chessState(host.socket)?.winner).toBe('w');
+    // Jamais présenté comme un abandon : la fin est notée « adversaire absent ».
+    expect(chessState(host.socket)?.endReason).toBe('opponent-absent');
     expect(host.socket.last('game_over')?.summary).toMatch(/pas revenu à temps/);
   });
 

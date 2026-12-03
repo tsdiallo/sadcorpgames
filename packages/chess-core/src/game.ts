@@ -136,9 +136,23 @@ export function applyMove(
   return { ok: true, value: { state: next, move: record } };
 }
 
-export function resign(state: ChessGameState, color: Color): ChessGameState {
+/**
+ * Fin de partie au profit de l'adversaire de `color`. `reason: 'opponent-absent'` : `color` ne
+ * s'est pas reconnecté à temps (victoire réclamée), ce n'est pas un abandon volontaire.
+ */
+export function resign(
+  state: ChessGameState,
+  color: Color,
+  reason?: 'opponent-absent',
+): ChessGameState {
   if (state.status !== 'playing') return state;
-  return { ...state, status: 'resigned', winner: opposite(color), drawOfferBy: null };
+  return {
+    ...state,
+    status: 'resigned',
+    winner: opposite(color),
+    drawOfferBy: null,
+    ...(reason ? { endReason: reason } : {}),
+  };
 }
 
 export function offerDraw(state: ChessGameState, color: Color): ChessGameState {

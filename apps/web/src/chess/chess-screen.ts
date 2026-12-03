@@ -553,7 +553,7 @@ function gameScreen(
     if (playing) {
       resultBox.hidden = true;
     } else {
-      const r = describeResult(game.status, game.winner);
+      const r = describeResult(game.status, game.winner, game.endReason);
       replace(resultBox, h('strong', {}, r.title), r.detail, resultActions);
       resultBox.hidden = false;
     }
@@ -628,7 +628,7 @@ function gameScreen(
       const movePlayed = game.moves.length === prev.moves.length + 1 && game.lastMove;
       let message = movePlayed && game.lastMove ? describeMove(game.lastMove) : '';
       if (game.status !== 'playing') {
-        const r = describeResult(game.status, game.winner);
+        const r = describeResult(game.status, game.winner, game.endReason);
         message += ` ${r.title}. ${r.detail}`;
       } else {
         if (game.inCheck) message += ' Échec !';

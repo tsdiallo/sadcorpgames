@@ -108,6 +108,11 @@ export interface ChessGameState {
   inCheck: boolean;
   /** Camp ayant proposé la nulle, en attente de réponse. */
   drawOfferBy: Color | null;
+  /**
+   * Fin par absence (partie en ligne) : l'adversaire n'est pas revenu après une coupure et le
+   * gagnant a réclamé la victoire. Une coupure n'est jamais présentée comme un abandon.
+   */
+  endReason?: 'opponent-absent';
   /** Présent uniquement en mode 'ai'. */
   engine?: EngineInfo;
   /** Prévu pour plus tard (horloges), absent au MVP et jamais affiché. */

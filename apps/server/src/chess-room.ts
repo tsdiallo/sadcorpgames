@@ -193,7 +193,7 @@ export class ChessRoom extends Room {
           );
         }
         this.claimedBy = color;
-        this.update(resign(game, other));
+        this.update(resign(game, other, 'opponent-absent'));
         return;
       }
       case 'offer_draw':

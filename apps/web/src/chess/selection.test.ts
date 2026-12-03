@@ -86,6 +86,10 @@ describe('notation française', () => {
   it('décrit chaque fin de partie', () => {
     expect(describeResult('checkmate', 'w').detail).toBe('Les Blancs gagnent.');
     expect(describeResult('resigned', 'b').detail).toContain('Les Blancs abandonnent');
+    // Coupure : jamais présentée comme un abandon.
+    const absent = describeResult('resigned', 'b', 'opponent-absent');
+    expect(absent.title).toBe('Victoire par absence');
+    expect(absent.detail).not.toContain('abandon');
     expect(describeResult('stalemate', null).title).toBe('Pat');
   });
 });

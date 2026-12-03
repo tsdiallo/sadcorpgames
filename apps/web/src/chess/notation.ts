@@ -41,7 +41,14 @@ export function describeMove(move: MoveRecord): string {
 export function describeResult(
   status: GameStatus,
   winner: Color | null,
+  endReason?: 'opponent-absent',
 ): { title: string; detail: string } {
+  if (status === 'resigned' && endReason === 'opponent-absent') {
+    return {
+      title: 'Victoire par absence',
+      detail: `Les ${COLOR_NAME[winner === 'w' ? 'b' : 'w']} ne sont pas revenus à temps : les ${COLOR_NAME[winner ?? 'w']} gagnent.`,
+    };
+  }
   switch (status) {
     case 'checkmate':
       return { title: 'Échec et mat', detail: `Les ${COLOR_NAME[winner ?? 'w']} gagnent.` };

@@ -490,7 +490,11 @@ export function onlineBanner(session: OnlineSession): {
         'Cette salle n’existe plus (le serveur a sans doute redémarré). Reviens à l’accueil pour créer une nouvelle salle.';
     } else if (e.kind === 'message') {
       const m = e.message;
-      if (m.type === 'server_restarting') {
+      if (m.type === 'game_over') {
+        // Partie finie : plus personne à attendre.
+        away = null;
+        autoplayMine = false;
+      } else if (m.type === 'server_restarting') {
         restarting = true;
         override = `Mise à jour dans ${formatWait(m.etaSeconds)}, la partie reprendra seule.`;
       } else if (
