@@ -3,6 +3,13 @@ import { confirmDialog } from '../ui/dialogs';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
 import { formatPrice, STATE_LABEL } from '../payments/api';
+import {
+  EMPTY_TEXT,
+  LOADING_TEXT,
+  listStatus,
+  type AdminList,
+  type ListStatus,
+} from './list-state';
 
 /**
  * Administration (/admin). Le serveur décide de tout : ce module affiche et transmet.
@@ -88,6 +95,26 @@ export const adminScreen: ScreenFactory = (root) => {
     replace(root, h('div', { class: 'page account admin' }, header, ...body));
   shell(h('p', {}, 'Chargement…'));
 
+  /** Ligne d'état d'une liste : chargement, erreur (avec « Réessayer ») ou liste vide. */
+  const statusRow = (
+    status: Exclude<ListStatus, 'ready'>,
+    which: AdminList,
+    retry: () => void,
+    message = '',
+  ): HTMLElement =>
+    status === 'error'
+      ? h(
+          'li',
+          { class: 'form-error', role: 'alert' },
+          `${message} `,
+          h('button', { class: 'btn btn-small', type: 'button', onclick: retry }, 'Réessayer'),
+        )
+      : h(
+          'li',
+          { class: 'muted', role: 'status' },
+          status === 'loading' ? LOADING_TEXT : EMPTY_TEXT[which],
+        );
+
   // --- Jeton d'administration -----------------------------------------------------------------
   const claimForm = (): HTMLElement => {
     const input = h('input', {
@@ -132,16 +159,17 @@ export const adminScreen: ScreenFactory = (root) => {
     }) as HTMLInputElement;
     const list = h('ul', { class: 'plain-list game-list' });
     const load = async (): Promise<void> => {
+      replace(list, statusRow('loading', 'users', load));
       const r = await call<{ users: AdminUser[] }>(
         `/api/admin/users?q=${encodeURIComponent(search.value)}`,
       );
       if (disposed) return;
-      if (!r.ok) return replace(list, h('li', { class: 'form-error' }, r.message));
+      if (!r.ok) return replace(list, statusRow('error', 'users', load, r.message));
       replace(
         list,
         ...(r.data.users.length
           ? r.data.users.map((u) => userRow(u, load))
-          : [h('li', { class: 'muted' }, 'Aucun compte.')]),
+          : [statusRow('empty', 'users', load)]),
       );
     };
     let timer: number | undefined;
@@ -240,9 +268,10 @@ export const adminScreen: ScreenFactory = (root) => {
   const purchasesTab = (): HTMLElement => {
     const list = h('ul', { class: 'plain-list game-list' });
     const load = async (): Promise<void> => {
+      replace(list, statusRow('loading', 'purchases', load));
       const r = await call<{ purchases: AdminPurchase[] }>('/api/admin/purchases');
       if (disposed) return;
-      if (!r.ok) return replace(list, h('li', { class: 'form-error' }, r.message));
+      if (!r.ok) return replace(list, statusRow('error', 'purchases', load, r.message));
       replace(
         list,
         ...(r.data.purchases.length
@@ -288,7 +317,7 @@ export const adminScreen: ScreenFactory = (root) => {
                   : null,
               ),
             )
-          : [h('li', { class: 'muted' }, 'Aucun achat.')]),
+          : [statusRow('empty', 'purchases', load)]),
       );
     };
     void load();
@@ -298,9 +327,14 @@ export const adminScreen: ScreenFactory = (root) => {
   // --- Journal ----------------------------------------------------------------------------------
   const actionsTab = (): HTMLElement => {
     const list = h('ul', { class: 'plain-list game-list' });
-    void call<{ actions: AdminAction[] }>('/api/admin/actions').then((r) => {
+    const load = async (): Promise<void> => {
+      replace(list, statusRow('loading', 'actions', load));
+      const r = await call<{ actions: AdminAction[] }>('/api/admin/actions');
       if (disposed) return;
-      if (!r.ok) return replace(list, h('li', { class: 'form-error' }, r.message));
+      if (!r.ok) return replace(list, statusRow('error', 'actions', load, r.message));
+      if (listStatus(r, r.data.actions.length) === 'empty') {
+        return replace(list, statusRow('empty', 'actions', load));
+      }
       replace(
         list,
         ...r.data.actions.map((a) =>
@@ -315,7 +349,8 @@ export const adminScreen: ScreenFactory = (root) => {
           ),
         ),
       );
-    });
+    };
+    void load();
     return h('section', { class: 'panel-box' }, list);
   };
 
