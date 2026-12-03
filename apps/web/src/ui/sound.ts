@@ -50,6 +50,18 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', once);
 }
 
+/**
+ * Pack de sons équipé (G7, cosmétique) : hauteur et timbre des sons tonals. Sons des AUTRES
+ * joueurs : jamais appliqués (chacun n'entend que son propre pack).
+ */
+let pack: { pitch: number; wave: OscillatorType } = { pitch: 1, wave: 'triangle' };
+
+export function setSoundPack(next: { pitch: number; wave: OscillatorType } | null): void {
+  pack = next
+    ? { pitch: Math.min(2, Math.max(0.5, next.pitch)), wave: next.wave }
+    : { pitch: 1, wave: 'triangle' };
+}
+
 /** Joue un son (silencieux si coupé ou si l'audio n'est pas encore débloqué). */
 export function play(name: SoundName, delaySeconds = 0): void {
   if (!isSoundEnabled() || !ctx || ctx.state !== 'running') return;
@@ -95,8 +107,8 @@ function thud(t: number, freq: number, gain: number, duration: number): void {
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
   osc.type = 'sine';
-  osc.frequency.setValueAtTime(freq, t);
-  osc.frequency.exponentialRampToValueAtTime(freq * 0.5, t + duration);
+  osc.frequency.setValueAtTime(freq * pack.pitch, t);
+  osc.frequency.exponentialRampToValueAtTime(freq * pack.pitch * 0.5, t + duration);
   g.gain.setValueAtTime(gain, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
   osc.connect(g).connect(ctx.destination);
@@ -125,8 +137,8 @@ function tone(t: number, freq: number, gain: number, duration: number): void {
   if (!ctx) return;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.value = freq;
+  osc.type = pack.wave;
+  osc.frequency.value = freq * pack.pitch;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);

@@ -120,6 +120,14 @@ export const seatInfoSchema = z.object({
   kind: z.enum(['human', 'ai', 'open']),
   connected: z.boolean(),
   displayName: z.string().max(40),
+  /**
+   * Phase 3 (G7) : apparence de ce joueur que voient les AUTRES — seulement son set d'échecs ou
+   * ses pions (matériaux), jamais ses particules, traînées, finishers ni sons. Possession vérifiée
+   * par le serveur.
+   */
+  cosmetics: z
+    .object({ chessSet: z.string().max(60).optional(), ludoTokens: z.string().max(60).optional() })
+    .optional(),
 });
 export type SeatInfo = z.infer<typeof seatInfoSchema>;
 

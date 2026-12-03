@@ -1,0 +1,373 @@
+import type { ScreenFactory } from '../router';
+import { h, replace } from '../ui/dom';
+import { play, setSoundPack, unlock } from '../ui/sound';
+import { toast } from '../ui/toast';
+import { applyMySounds } from './looks';
+import {
+  RARITY_LABEL,
+  SLOT_LABEL,
+  applyEquip,
+  loadCosmetics,
+  type CatalogItem,
+  type CosmeticsState,
+  type Slot,
+  type Style,
+} from './store';
+
+/**
+ * Boutique (/boutique), phase 3 G7 : catalogue versionné de toutes les saisons (les saisons
+ * passées restent visibles, leurs objets limités ne sont plus en vente), achat en Jetons ou en
+ * Éclats gagnés (aucun argent réel ici), équipement par emplacement.
+ *
+ * Le client n'a aucune autorité : il affiche ce que le serveur renvoie et lui soumet chaque achat
+ * ou équipement ; le serveur refuse un objet non possédé, une monnaie non acceptée, un solde
+ * insuffisant. Purement cosmétique : aucun objet ne change les règles ni les chances.
+ */
+const SLOT_ORDER: Slot[] = [
+  'chess-board',
+  'chess-set',
+  'ludo-board',
+  'ludo-tokens',
+  'dice',
+  'aura',
+  'trail',
+  'finisher',
+  'sounds',
+  'frame',
+];
+
+const AVAILABILITY_LABEL: Record<CatalogItem['availability'], string> = {
+  available: 'En vente',
+  past: 'Saison passée — plus en vente',
+  upcoming: 'À venir',
+  default: 'Inclus',
+};
+
+export const shopScreen: ScreenFactory = (root) => {
+  let disposed = false;
+  let slot: Slot = 'chess-board';
+  let season = 'all';
+  let busy = false;
+
+  const header = h(
+    'header',
+    { class: 'page-header' },
+    h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
+    h('h1', {}, 'Boutique'),
+  );
+  replace(root, h('div', { class: 'page' }, header, h('p', { class: 'muted' }, 'Chargement…')));
+
+  const render = (state: CosmeticsState): void => {
+    if (disposed) return;
+    const balances = state.balance
+      ? h(
+          'div',
+          { class: 'balances', 'aria-label': 'Soldes' },
+          h('span', { class: 'balance' }, `${state.balance.jetons} Jetons`),
+          h('span', { class: 'balance' }, `${state.balance.eclats} Éclats`),
+        )
+      : h(
+          'p',
+          { class: 'panel-box' },
+          'Le catalogue est visible par tous. Pour acheter et équiper, ',
+          h('a', { href: '/compte', 'data-link': true }, 'connecte-toi'),
+          '.',
+        );
+
+    const tabs = h(
+      'div',
+      { class: 'shop-tabs', role: 'tablist', 'aria-label': 'Emplacements' },
+      ...SLOT_ORDER.map((s) =>
+        h(
+          'button',
+          {
+            class: `btn btn-small${s === slot ? ' btn-primary' : ''}`,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(s === slot),
+            onclick: () => {
+              slot = s;
+              render(state);
+            },
+          },
+          SLOT_LABEL[s],
+        ),
+      ),
+    );
+
+    const seasonSelect = h(
+      'select',
+      { class: 'select', 'aria-label': 'Saison' },
+      h('option', { value: 'all' }, 'Toutes les saisons'),
+      ...state.seasons.map((s) =>
+        h('option', { value: s.id, selected: s.id === season }, seasonLabel(s, state)),
+      ),
+    );
+    seasonSelect.value = season;
+    seasonSelect.addEventListener('change', () => {
+      season = seasonSelect.value;
+      render(state);
+    });
+
+    const items = state.items.filter(
+      (i) => i.slot === slot && (season === 'all' || i.season === season),
+    );
+    const equipped =
+      state.loadout[slot] ?? state.items.find((i) => i.slot === slot && i.isDefault)?.id;
+
+    const card = (item: CatalogItem): HTMLElement => {
+      const isEquipped = item.id === equipped;
+      const owned = item.owned || item.isDefault === true;
+      const actions: HTMLElement[] = [];
+      if (state.signedIn && owned) {
+        actions.push(
+          h(
+            'button',
+            {
+              class: `btn btn-small${isEquipped ? '' : ' btn-primary'}`,
+              type: 'button',
+              disabled: isEquipped,
+              onclick: () => void equip(item),
+            },
+            isEquipped ? 'Équipé' : 'Équiper',
+          ),
+        );
+      } else if (state.signedIn && item.availability === 'available') {
+        if (item.priceJetons !== null) {
+          actions.push(
+            h(
+              'button',
+              {
+                class: 'btn btn-small btn-primary',
+                type: 'button',
+                onclick: () => void buy(item, 'jetons'),
+              },
+              `Acheter — ${item.priceJetons} Jetons`,
+            ),
+          );
+        }
+        if (item.priceEclats !== null) {
+          actions.push(
+            h(
+              'button',
+              { class: 'btn btn-small', type: 'button', onclick: () => void buy(item, 'eclats') },
+              `Acheter — ${item.priceEclats} Éclats`,
+            ),
+          );
+        }
+      }
+      if (item.style.slot === 'sounds') {
+        const st = item.style;
+        actions.push(
+          h(
+            'button',
+            {
+              class: 'btn btn-small',
+              type: 'button',
+              onclick: () => {
+                unlock();
+                setSoundPack({ pitch: st.pitch, wave: st.wave });
+                play('capture');
+                play('finish', 0.25);
+                // Remet mon propre pack une fois l'aperçu joué (sons planifiés à l'avance).
+                setTimeout(applyMySounds, 50);
+              },
+            },
+            '▶ Écouter',
+          ),
+        );
+      }
+      const prices = [
+        item.priceJetons ? `${item.priceJetons} Jetons` : null,
+        item.priceEclats ? `${item.priceEclats} Éclats` : null,
+      ].filter(Boolean);
+      return h(
+        'li',
+        { class: `shop-item rarity-${item.rarity}${isEquipped ? ' is-equipped' : ''}` },
+        preview(item.style),
+        h('h3', {}, item.name),
+        h(
+          'p',
+          { class: 'shop-badges' },
+          h('span', { class: `badge rarity-${item.rarity}` }, RARITY_LABEL[item.rarity]),
+          h('span', { class: 'badge' }, seasonName(item.season, state)),
+          item.payingOnly ? h('span', { class: 'badge' }, 'Éclats uniquement') : null,
+          item.limited ? h('span', { class: 'badge' }, 'Édition limitée') : null,
+        ),
+        h('p', { class: 'muted' }, item.description),
+        h(
+          'p',
+          {},
+          owned ? 'Possédé' : AVAILABILITY_LABEL[item.availability],
+          !owned && prices.length ? ` · ${prices.join(' ou ')}` : '',
+        ),
+        actions.length ? h('div', { class: 'btn-row' }, ...actions) : null,
+      );
+    };
+
+    replace(
+      root,
+      h(
+        'div',
+        { class: 'page account shop' },
+        header,
+        balances,
+        h(
+          'p',
+          { class: 'muted' },
+          'Purement cosmétique : rien ici ne change les règles, les dés ou l’ordinateur. Pas de tirage au sort : chaque objet a un prix affiché. Jetons et Éclats ne se convertissent pas.',
+        ),
+        tabs,
+        h('label', { class: 'check' }, 'Saison : ', seasonSelect),
+        items.length
+          ? h('ul', { class: 'shop-grid', 'aria-label': SLOT_LABEL[slot] }, ...items.map(card))
+          : h('p', { class: 'muted' }, 'Aucun objet de cette saison dans cet emplacement.'),
+        h(
+          'p',
+          { class: 'muted' },
+          'Ce que voient les autres : ton set d’échecs et tes pions de Ludo. Tes effets (aura, traînée, finisher) et tes sons ne sont visibles et audibles que pour toi.',
+        ),
+      ),
+    );
+  };
+
+  const post = async (path: string, body: object) => {
+    const res = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    return { ok: res.ok, data };
+  };
+
+  const refresh = async (): Promise<void> => {
+    const state = await loadCosmetics(true);
+    if (state) render(state);
+  };
+
+  const buy = async (item: CatalogItem, currency: 'jetons' | 'eclats'): Promise<void> => {
+    if (busy) return;
+    busy = true;
+    try {
+      const { ok, data } = await post('/api/cosmetics/buy', { itemId: item.id, currency });
+      toast(ok ? `${item.name} : acheté.` : (data.message ?? 'Achat refusé.'));
+      await refresh();
+    } finally {
+      busy = false;
+    }
+  };
+
+  const equip = async (item: CatalogItem): Promise<void> => {
+    if (busy) return;
+    busy = true;
+    try {
+      const { ok, data } = await post('/api/cosmetics/equip', { slot: item.slot, itemId: item.id });
+      if (ok) {
+        applyEquip((data as { loadout: Partial<Record<Slot, string>> }).loadout);
+        applyMySounds();
+        toast(`${item.name} : équipé.`);
+      } else {
+        toast(data.message ?? 'Impossible d’équiper cet objet.');
+      }
+      await refresh();
+    } finally {
+      busy = false;
+    }
+  };
+
+  void (async () => {
+    const state = await loadCosmetics(true);
+    if (disposed) return;
+    if (!state) {
+      replace(
+        root,
+        h(
+          'div',
+          { class: 'page' },
+          header,
+          h('p', { class: 'panel-box' }, 'Boutique indisponible : serveur injoignable.'),
+        ),
+      );
+      return;
+    }
+    render(state);
+  })();
+
+  return {
+    unmount() {
+      disposed = true;
+    },
+  };
+};
+
+function seasonName(id: string, state: CosmeticsState): string {
+  return state.seasons.find((s) => s.id === id)?.name ?? id;
+}
+
+function seasonLabel(s: CosmeticsState['seasons'][number], state: CosmeticsState): string {
+  const now = Date.now();
+  const past = s.until && Date.parse(s.until) < now;
+  const upcoming = s.from && Date.parse(s.from) > now;
+  void state;
+  return `${s.name}${past ? ' (passée)' : upcoming ? ' (à venir)' : ''}`;
+}
+
+/** Aperçu dessiné en CSS (aucune image) : on voit ce qu'on achète. */
+function preview(style: Style): HTMLElement {
+  const box = h('div', { class: 'shop-preview', 'aria-hidden': 'true' });
+  switch (style.slot) {
+    case 'chess-board':
+      box.style.background = `repeating-conic-gradient(${style.light} 0 25%, ${style.dark} 0 50%) 0 0 / 24px 24px`;
+      box.style.border = `6px solid ${style.frame}`;
+      break;
+    case 'chess-set':
+      box.append(
+        dot(style.white.color ?? '#efe6d2', style.white.metalness, style.white.emissive),
+        dot(style.black.color ?? '#2b2622', style.black.metalness, style.black.emissive),
+      );
+      break;
+    case 'ludo-board':
+      box.style.background = style.paper;
+      box.style.border = `6px solid ${style.base}`;
+      break;
+    case 'ludo-tokens':
+      for (const c of ['#d64541', '#2f9e5b', '#e2b43a', '#2f6fd6']) {
+        box.append(dot(c, style.mat.metalness, style.mat.emissive));
+      }
+      break;
+    case 'dice': {
+      const die = h('span', { class: 'shop-die' }, '⚅');
+      die.style.background = style.body;
+      die.style.color = style.pip;
+      if (style.edge) die.style.border = `3px solid ${style.edge}`;
+      box.append(die);
+      break;
+    }
+    case 'aura':
+    case 'trail':
+    case 'finisher': {
+      const p = style.particles;
+      box.style.background = `radial-gradient(circle, ${p.color} 0 2px, transparent 3px) 0 0 / ${Math.max(8, 40 - p.count / 6)}px ${Math.max(8, 40 - p.count / 6)}px, #1d1f25`;
+      break;
+    }
+    case 'sounds':
+      box.textContent = style.wave === 'square' ? '♪ ⊓⊔' : style.wave === 'sine' ? '♪ ∿' : '♪ ⋀⋁';
+      break;
+    case 'frame':
+      box.append(h('span', { class: 'shop-frame' }, '♟'));
+      (box.lastElementChild as HTMLElement).style.boxShadow =
+        `0 0 0 ${style.width}px ${style.color}`;
+      break;
+  }
+  return box;
+}
+
+function dot(color: string, metalness: number, emissive?: string): HTMLElement {
+  const d = h('span', { class: 'shop-dot' });
+  const shine = metalness > 0.4 ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)';
+  d.style.background = `radial-gradient(circle at 35% 30%, ${shine}, ${color} 55%)`;
+  if (emissive) d.style.boxShadow = `0 0 10px ${emissive}`;
+  return d;
+}

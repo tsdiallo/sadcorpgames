@@ -40,8 +40,14 @@ const SIZE = 1024;
  */
 export function drawBoard(
   canvas: HTMLCanvasElement,
-  options: { showCoordinates: boolean; viewFrom: Color },
+  options: {
+    showCoordinates: boolean;
+    viewFrom: Color;
+    /** G7 : couleurs du plateau équipé (cosmétique). */
+    colors?: { light: string; dark: string; frame: string } | null;
+  },
 ): void {
+  const colors = options.colors ?? BOARD_COLORS;
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
@@ -49,12 +55,12 @@ export function drawBoard(
   const unit = SIZE / BOARD_EXTENT;
   const origin = BORDER * unit;
 
-  ctx.fillStyle = BOARD_COLORS.frame;
+  ctx.fillStyle = colors.frame;
   ctx.fillRect(0, 0, SIZE, SIZE);
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
       // row 0 = rangée 8 ; a8 est une case claire.
-      ctx.fillStyle = (row + col) % 2 === 0 ? BOARD_COLORS.light : BOARD_COLORS.dark;
+      ctx.fillStyle = (row + col) % 2 === 0 ? colors.light : colors.dark;
       ctx.fillRect(origin + col * unit, origin + row * unit, unit + 0.5, unit + 0.5);
     }
   }

@@ -41,6 +41,8 @@ export function drawLudoBoard(
   canvas: HTMLCanvasElement,
   present: readonly LudoColor[],
   active: LudoColor | null = null,
+  /** G7 : couleur du papier du plateau équipé (cosmétique). */
+  paper: string = PAPER,
 ): void {
   const size = 1024;
   canvas.width = size;
@@ -54,7 +56,7 @@ export function drawLudoBoard(
     return c === active ? LUDO_COLORS_ACTIVE[c] : LUDO_COLORS_IDLE[c];
   };
 
-  ctx.fillStyle = PAPER;
+  ctx.fillStyle = paper;
   ctx.fillRect(0, 0, size, size);
 
   // Écuries : quartier coloré, cour claire, quatre emplacements et la lettre de la couleur.
@@ -62,7 +64,7 @@ export function drawLudoBoard(
     const [ox, oy] = YARD_ORIGIN[c];
     ctx.fillStyle = colorOf(c);
     ctx.fillRect(ox * u, oy * u, 6 * u, 6 * u);
-    ctx.fillStyle = PAPER;
+    ctx.fillStyle = paper;
     roundRect(ctx, (ox + 0.75) * u, (oy + 0.75) * u, 4.5 * u, 4.5 * u, u * 0.4);
     ctx.fill();
     for (const [sx, sy] of [
@@ -101,7 +103,7 @@ export function drawLudoBoard(
   }
 
   // Anneau.
-  TRACK_CELLS.forEach(([x, y]) => cell(ctx, x, y, u, PAPER));
+  TRACK_CELLS.forEach(([x, y]) => cell(ctx, x, y, u, paper));
   // Départs colorés.
   for (const c of COLORS) {
     const start = TRACK_CELLS[START_SQUARE[c]];
@@ -117,7 +119,7 @@ export function drawLudoBoard(
   // Une étoile claire sur les départs aussi (ils sont sûrs).
   for (const c of COLORS) {
     const at = TRACK_CELLS[START_SQUARE[c]];
-    if (at) star(ctx, (at[0] + 0.5) * u, (at[1] + 0.5) * u, u * 0.3, u * 0.12, PAPER);
+    if (at) star(ctx, (at[0] + 0.5) * u, (at[1] + 0.5) * u, u * 0.3, u * 0.12, paper);
   }
 
   // Centre : quatre triangles d'arrivée.
@@ -189,14 +191,24 @@ function roundRect(
 }
 
 /** Texture de face de dé : points noirs sur fond clair. */
-export function drawDieFace(canvas: HTMLCanvasElement, value: number): void {
+export function drawDieFace(
+  canvas: HTMLCanvasElement,
+  value: number,
+  /** G7 : dé équipé (cosmétique) ; la valeur affichée est toujours celle du serveur. */
+  style: { body: string; pip: string; edge?: string; glow?: string } | null = null,
+): void {
   const size = 128;
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.fillStyle = '#fbf8f1';
+  ctx.fillStyle = style?.body ?? '#fbf8f1';
   ctx.fillRect(0, 0, size, size);
+  if (style?.edge) {
+    ctx.strokeStyle = style.edge;
+    ctx.lineWidth = size * 0.07;
+    ctx.strokeRect(size * 0.035, size * 0.035, size * 0.93, size * 0.93);
+  }
   const pips: Record<number, [number, number][]> = {
     1: [[0.5, 0.5]],
     2: [
@@ -230,7 +242,7 @@ export function drawDieFace(canvas: HTMLCanvasElement, value: number): void {
       [0.75, 0.78],
     ],
   };
-  ctx.fillStyle = '#1d1b18';
+  ctx.fillStyle = style?.pip ?? '#1d1b18';
   for (const [px, py] of pips[value] ?? []) {
     ctx.beginPath();
     ctx.arc(px * size, py * size, size * 0.09, 0, Math.PI * 2);

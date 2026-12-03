@@ -1,6 +1,7 @@
 import type { createFriendsRoutes } from '../friends/routes.js';
 import type { createGamesRoutes } from '../games/routes.js';
 import type { createInvitesRoutes } from '../invites/routes.js';
+import type { createCosmeticsRoutes } from '../cosmetics/routes.js';
 import type { createRewardsRoutes } from '../rewards/routes.js';
 
 /**
@@ -16,6 +17,10 @@ export interface AccountHooks {
   games?: ReturnType<typeof createGamesRoutes>;
   /** Routes /api/rewards (G6 : soldes, succès). */
   rewards?: ReturnType<typeof createRewardsRoutes>;
+  /** Routes /api/cosmetics (G7 : boutique, inventaire, équipement). */
+  cosmetics?: ReturnType<typeof createCosmeticsRoutes>;
+  /** Catalogue public (sans compte) : GET /api/catalog. */
+  publicCatalog?: () => Promise<unknown>;
   /** Un compte a modifié son profil (par ex. la visibilité de son statut). */
   onUserUpdated?: (userId: string) => void;
 }

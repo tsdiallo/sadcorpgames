@@ -22,11 +22,12 @@ export async function initDebugOverlay(): Promise<void> {
   const box = h('div', { class: 'debug-overlay', 'aria-hidden': 'true' });
   document.body.append(box);
   const { currentFps, rendererStats } = await import('./renderer');
+  const { fxStats, MAX_SYSTEMS } = await import('./effects');
   window.setInterval(() => {
     const stats = rendererStats();
     const fps = currentFps();
     box.textContent = stats
-      ? `FPS (animation) : ${fps ? fps.toFixed(0) : '–'} · densité ${stats.pixelRatio}${stats.degraded ? ' (plafonnée)' : ''} · géométries ${stats.geometries} · textures ${stats.textures} · appels ${stats.calls}`
+      ? `FPS (animation) : ${fps ? fps.toFixed(0) : '–'} · densité ${stats.pixelRatio}${stats.degraded ? ' (plafonnée)' : ''} · géométries ${stats.geometries} · textures ${stats.textures} · appels ${stats.calls} · effets ${fxStats.running}/${MAX_SYSTEMS} (pic ${fxStats.peak}, ignorés ${fxStats.dropped}, particules ${fxStats.particles})`
       : 'Rendu 3D non démarré';
   }, 500);
 }

@@ -1,3 +1,4 @@
+import { loadCosmetics, myStyle } from '../cosmetics/store';
 import { setAccountReducedMotion } from '../a11y/live';
 import { presence } from '../net/presence';
 import type { ScreenContext, ScreenFactory } from '../router';
@@ -357,6 +358,18 @@ function signedOut(
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const formatDate = (iso: string): string => dateFormat.format(new Date(iso));
 
+/** Avatar avec le cadre de profil équipé (G7, cosmétique). */
+function framedAvatar(icon: string): HTMLElement {
+  const el = h('span', { class: 'avatar', 'aria-hidden': 'true' }, icon);
+  const apply = (): void => {
+    const frame = myStyle('frame');
+    el.style.boxShadow = frame ? `0 0 0 ${frame.width}px ${frame.color}` : '';
+  };
+  apply();
+  void loadCosmetics(true).then(apply);
+  return el;
+}
+
 function signedIn(
   user: AccountUser,
   refresh: () => Promise<void>,
@@ -372,7 +385,7 @@ function signedIn(
     h(
       'h2',
       { id: 'profile-title', class: 'profile-title' },
-      h('span', { class: 'avatar', 'aria-hidden': 'true' }, avatarIcon),
+      framedAvatar(avatarIcon),
       user.displayUsername,
     ),
     h(

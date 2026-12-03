@@ -10,6 +10,8 @@ import { createGameStore } from './games/record.js';
 import { restoreActiveGames } from './games/restore.js';
 import { createGamesRoutes } from './games/routes.js';
 import { createRewardsRoutes } from './rewards/routes.js';
+import { createCosmeticsRoutes } from './cosmetics/routes.js';
+import { CosmeticsService } from './cosmetics/service.js';
 import { RewardsService } from './rewards/service.js';
 import { PresenceHub } from './friends/presence.js';
 import { createFriendsRoutes } from './friends/routes.js';
@@ -76,6 +78,10 @@ const invites = new InvitesService(accounts.pool, registry, presence, friendsSer
 hooks.invites = createInvitesRoutes(invites);
 hooks.games = createGamesRoutes(accounts.pool, registry);
 hooks.rewards = createRewardsRoutes(rewards);
+// Cosmétiques (G7) : boutique contre Jetons et Éclats gagnés, inventaire, équipement.
+const cosmetics = new CosmeticsService(accounts.pool);
+hooks.cosmetics = createCosmeticsRoutes(cosmetics, (userId) => rewards.balance(userId));
+hooks.publicCatalog = () => cosmetics.catalog(null);
 // Reprise (G5) : les parties en cours persistées sont recréées ; leurs joueurs y reviennent.
 const restored = await restoreActiveGames(accounts.pool, registry);
 if (restored.restored || restored.closed) {
@@ -149,10 +155,16 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
     return refuse(socket, '403 Forbidden');
   }
   const ticket = url.searchParams.get('ticket');
-  let account: { userId: string; pseudo: string } | null = null;
+  let account: {
+    userId: string;
+    pseudo: string;
+    cosmetics?: { chessSet?: string; ludoTokens?: string };
+  } | null = null;
   if (ticket !== null) {
-    account = await consumeTicket(accounts.pool, ticket);
-    if (!account) return refuse(socket, '401 Unauthorized');
+    const owner = await consumeTicket(accounts.pool, ticket);
+    if (!owner) return refuse(socket, '401 Unauthorized');
+    // G7 : ce que les autres joueurs verront de lui (set, pions), lu une fois à la connexion.
+    account = { ...owner, cosmetics: await cosmetics.publicCosmetics(owner.userId) };
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
     const ip = clientIp(req, config.trustProxy);

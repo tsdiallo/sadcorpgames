@@ -895,6 +895,84 @@ côté serveur** à partir de la partie arbitrée et de l'historique éligible d
 - **Suppression de compte** : les succès sont effacés ; le grand livre est conservé, comme les
   écritures d'achat.
 
+## Phase 3 — G7 : cosmétiques et boutique
+
+Purement cosmétique : aucun objet ne change une règle, un dé, l'ordinateur ou une chance. Pas de
+tirage au sort (pas de « loot box ») : chaque objet a un prix affiché. Pas d'argent réel à ce
+stade : la boutique accepte les Jetons gagnés en jouant et les Éclats gagnés par les succès (les
+paiements arrivent en G8).
+
+### Catalogue
+
+- **Versionné** (`CATALOG_VERSION`), défini dans le code du serveur
+  (`apps/server/src/cosmetics/catalog.ts`), servi par `GET /api/catalog` (sans compte) et
+  `GET /api/cosmetics` (avec possession, équipement et soldes).
+- **Emplacements** : échiquier, pièces d'échecs, plateau de Ludo, pions, dé, aura de prise,
+  traînée, finisher (mat ou arrivée d'un pion), pack de sons, cadre de profil. Un objet de base
+  gratuit par emplacement de jeu ; aucun effet par défaut.
+- **Raretés** : commun, rare, épique, légendaire.
+- **Saisons** : « Fondation » (permanente), « Été 2026 » (passée) et « Hiver 2027 » (à venir).
+  Les objets limités d'une saison passée **restent visibles** au catalogue, marqués « Saison
+  passée — plus en vente » ; ceux d'une saison à venir sont marqués « À venir ».
+- **Assets** : aucun. Tout est procédural (couleurs, matériaux, nuages de points, oscillateurs
+  Web Audio), donc aucune licence tierce à suivre.
+
+### Prix de départ (à calibrer)
+
+| Rareté     | Jetons | Éclats | Payant uniquement (Éclats) |
+| ---------- | ------ | ------ | -------------------------- |
+| Commun     | 100    | —      | —                          |
+| Rare       | 250    | —      | 150                        |
+| Épique     | 1200   | 300    | 400                        |
+| Légendaire | 3000   | 700    | 900                        |
+
+Avec le barème de G6 (40 Jetons par victoire en ligne, plafond de 600 par jour), un commun
+s'obtient en une soirée, un légendaire en deux à trois semaines de jeu régulier. Tout objet
+standard s'obtient avec des Jetons (joueur gratuit) ; seuls quelques objets « payant uniquement »
+demandent des Éclats.
+
+### Achat et équipement : le serveur décide
+
+- `POST /api/cosmetics/buy { itemId, currency }` : dans une transaction, débit conditionnel du
+  solde (jamais négatif), écriture « spent » au grand livre (montant négatif, objet référencé,
+  index unique : un objet ne se paie qu'une fois), ajout à l'inventaire. Refus : objet introuvable,
+  objet de base, hors saison, déjà possédé, monnaie non acceptée, solde insuffisant.
+- `POST /api/cosmetics/equip { slot, itemId | null }` : refus d'un objet **non possédé** (même si
+  le client l'affiche) ou du mauvais emplacement ; `null` revient à l'objet de base.
+- Limite : 20 demandes par minute et par compte. L'export « Mes données » contient l'inventaire
+  et l'équipement.
+
+### Ce que voient les autres (choix documenté)
+
+- **Soi-même** : tous ses cosmétiques (plateau, set, pions, dé, sons, aura, traînée, finisher).
+- **Les autres joueurs** : seulement le **set d'échecs** ou les **pions** de chacun (le matériau ;
+  au Ludo la couleur du joueur reste toujours la sienne, pour la lisibilité). Jamais leurs
+  particules ni leurs sons : chacun garde ses images par seconde et son ambiance sonore. Le
+  serveur ne transmet d'ailleurs que ces deux identifiants dans l'état de la salle.
+- À deux sur un appareil, les cosmétiques du compte s'appliquent aux deux camps ; contre
+  l'ordinateur, seulement au camp humain.
+
+### Effets et performance
+
+- **Aura de prise** à mes prises, **traînée** derrière mes pièces et pions, **finisher** au mat ou à
+  l'arrivée d'un pion : des nuages de points (un appel de dessin par effet), chargés à la demande
+  avec la scène (le module de la boutique et les styles n'alourdissent pas l'accueil).
+- **Durée plafonnée à 700 ms**, la plus longue animation de la v2 hors lancer de dé : un finisher
+  ne retarde jamais la fin de partie (rien ne l'attend).
+- **Plafond de particules** : deux effets simultanés au plus ; au-delà, l'effet est ignoré (jamais
+  mis en file).
+- **Niveau de détail mobile** : 40 % des particules, jamais plus de 60 par effet (un légendaire
+  est ramené au niveau d'un épique).
+- **« Réduire les animations »** (système ou compte) : aucun effet animé ; les skins statiques
+  restent.
+- **Banc d'essai** : `?fxbench=legendary&debug=1` équipe localement (aperçu, jamais côté serveur)
+  l'objet le plus rare de chaque emplacement et déclenche aura, traînée et finisher toutes les
+  250 ms ; l'overlay affiche FPS, effets en cours, pic, effets ignorés et particules. Mesure sur
+  la machine de développement : 144 FPS (plafond de l'écran) aux échecs et au Ludo, pic de
+  2 effets, environ 40 effets ignorés en 10 s ; en émulation mobile, 14 particules par effet
+  au lieu de 36, géométries stables (aucune fuite). Sur un mobile d'entrée de gamme, viser
+  ≥ 30 FPS avec ce même banc.
+
 ## Script de test manuel (≈ 15 minutes)
 
 À faire sur bureau (Chrome, Firefox, Safari ou Edge récents) puis sur un téléphone en portrait
@@ -1034,6 +1112,17 @@ performance (Android 2022 d'entrée ou milieu de gamme, iPhone récent) concerne
 98. **Ludo seul contre l'ordinateur** : Ludo → En ligne → « Seul contre l'ordinateur » : la partie démarre aussitôt ; à la fin, les gains « contre l'ordinateur » s'affichent.
 99. **Une seule fois** : recharger, revenir sur l'écran « Succès » : aucun gain en double ; l'export « Mes données » liste chaque mouvement du grand livre.
 100.  **Aucune conversion** : aucun écran ni aucune route ne permet d'échanger des Jetons contre des Éclats ou l'inverse.
+
+**Phase 3 — G7 (cosmétiques) : compte A avec au moins 100 Jetons :**
+
+101. **Catalogue public** : sans compte, ouvrir « 🛍 Boutique » : le catalogue s'affiche par emplacement, avec raretés, saisons et prix ; un lien invite à se connecter pour acheter.
+102. **Saison passée** : filtre « Été 2026 (passée) » : « Sable d'été » est visible, marqué « Saison passée — plus en vente », sans bouton d'achat ; « Hiver 2027 (à venir) » : « Solstice » marqué « À venir ».
+103. **Achat** : avec A, acheter « Bois sombre » (100 Jetons) : « acheté », solde diminué de 100 ; « Possédé » et « Équiper » apparaissent. Un objet trop cher affiche « Solde insuffisant » au clic.
+104. **Équiper** : « Équiper » ; ouvrir une partie d'échecs : l'échiquier a les couleurs de l'objet. Rien d'autre ne change (règles, IA, chronologie).
+105. **Refus serveur** : dans la console du navigateur, `fetch('/api/cosmetics/equip', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({slot:'chess-set', itemId:'set-obsidienne'})})` : réponse 409 « Tu ne possèdes pas cet objet. », équipement inchangé.
+106. **Ce que voient les autres** : A équipe un set ; B rejoint une partie d'échecs en ligne de A : B voit les pièces de A avec ce set, mais aucune aura ni traînée quand A joue.
+107. **Banc d'essai** : `/chess?fxbench=legendary&debug=1`, partie à deux : effets en boucle ; l'overlay indique au plus « effets 2/2 » et des effets ignorés ; même chose sur `/ludo?fxbench=legendary&debug=1`. En émulation mobile, moins de particules par effet.
+108. **Réduire les animations** : activer l'option (compte ou système) puis relancer le banc : aucun effet, les skins restent.
 
 ## Critères de l'étape A
 
@@ -1187,6 +1276,19 @@ le signalent.
 | Aucune conversion entre Jetons et Éclats                                                                               | aucune route ni écran ; étape 100                                                                                                                  |
 | Test de charge complet (ledger compris)                                                                                | [`docs/charge-g2.md`](docs/charge-g2.md), « Relance en G6 » : 150 écritures, p95 43,6 ms, 0 %                                                      |
 | Tests                                                                                                                  | 244 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 97 serveur (dont 49 sur PostgreSQL réel), 35 web                                        |
+
+## Critères de G7 (phase 3)
+
+| Critère                                                    | Vérification                                                                                                                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Le serveur refuse d'équiper un objet non possédé           | test « équiper : refus si non possédé » (PostgreSQL) ; vérifié dans le navigateur (409) ; étape 105                                                         |
+| Catalogue de la saison passée visible                      | test « saison passée : visible au catalogue, mais plus en vente » ; étape 102                                                                               |
+| Aura de prise affichée, règles inchangées                  | test « même partie avec les skins de base et avec des légendaires : même résultat » ; aura déclenchée seulement par mes prises ; étape 107                  |
+| Finisher dans la durée v2                                  | test catalogue (≤ 700 ms) ; plafond `FX_MAX_MS` dans `scene/effects.ts` (test) ; rien n'attend le finisher                                                  |
+| 30 FPS avec des légendaires partout, LOD et plafond actifs | banc `?fxbench=legendary&debug=1` : 144 FPS, pic 2 effets, effets en trop ignorés ; mobile : 14 particules par effet au lieu de 36 ; tests `particleBudget` |
+| Choix de ce que voient les adversaires documenté           | section « Ce que voient les autres » ; seuls set et pions transmis dans l'état de la salle                                                                  |
+| Pas d'argent réel, pas de tirage, pas d'avantage           | Jetons et Éclats gagnés uniquement ; prix affichés ; aucune route de conversion                                                                             |
+| Tests                                                      | 258 tests : 39 `chess-core`, 65 `ludo-core`, 8 `protocol`, 108 serveur (dont 55 sur PostgreSQL réel), 38 web                                                |
 
 ## Licence
 

@@ -25,6 +25,8 @@ import {
 import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
 import { delay, easeOutCubic } from '../scene/tween';
+import type { MatStyle, ParticleStyle } from '../cosmetics/store';
+import { FxLayer } from '../scene/effects';
 import { play } from '../ui/sound';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
 import { createPieceGeometries } from './pieces';
@@ -49,9 +51,37 @@ export interface ChessViewOptions {
   orientation: Color;
   showCoordinates: boolean;
   reducedMotion: boolean;
+  /** G7 : apparence équipée (cosmétique). */
+  look?: ChessLook;
 }
 
 const PIECE_COLORS: Record<Color, number> = { w: 0xf6efe2, b: 0x26282e };
+
+/**
+ * Apparence (G7, cosmétique) : aucune incidence sur les coups. `ownColors` : camps de CE joueur ;
+ * seuls leurs coups déclenchent ses effets (aura, traînée, finisher). Les sets des autres joueurs
+ * sont affichés (matériaux), jamais leurs effets.
+ */
+export interface ChessLook {
+  board?: { light: string; dark: string; frame: string; base: string } | null;
+  sets?: Partial<Record<Color, MatStyle | null>>;
+  ownColors: Color[];
+  aura?: ParticleStyle | null;
+  trail?: ParticleStyle | null;
+  finisher?: ParticleStyle | null;
+}
+
+function materialOf(style: MatStyle | null | undefined, fallback: number): MeshStandardMaterial {
+  if (!style) return new MeshStandardMaterial({ color: fallback, roughness: 0.4, metalness: 0.08 });
+  return new MeshStandardMaterial({
+    color: style.color ?? fallback,
+    roughness: style.roughness,
+    metalness: style.metalness,
+    ...(style.emissive
+      ? { emissive: style.emissive, emissiveIntensity: style.emissiveIntensity ?? 0.3 }
+      : {}),
+  });
+}
 const DEFAULT_PHI = 0.74; // angle depuis la verticale (~42°)
 const MOVE_MS = 300;
 const CAPTURE_MS = 320;
@@ -93,10 +123,14 @@ export class ChessView {
   private orientation: Color;
   private showCoordinates: boolean;
   private disposed = false;
+  private readonly look: ChessLook;
+  private readonly fx: FxLayer;
+  private benchTimer: number | undefined;
 
   constructor(container: HTMLElement, options: ChessViewOptions) {
     this.orientation = options.orientation;
     this.showCoordinates = options.showCoordinates;
+    this.look = options.look ?? { ownColors: [] };
     // Peut lever RendererUnavailableError (WebGL indisponible).
     this.stage = new BoardStage(container, {
       boardRadius: 5.3,
@@ -137,6 +171,7 @@ export class ChessView {
     drawBoard(this.boardCanvas, {
       showCoordinates: this.showCoordinates,
       viewFrom: this.orientation,
+      colors: this.look.board ?? null,
     });
     this.boardTexture = createBoardTexture(this.boardCanvas);
     this.boardTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -145,15 +180,22 @@ export class ChessView {
     this.boardTop = new Mesh(topGeo, topMat);
     this.boardTop.receiveShadow = this.stage.shadows;
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.195, 0);
-    const baseMat = new MeshStandardMaterial({ color: 0x2e2119, roughness: 0.8 });
+    const baseMat = new MeshStandardMaterial({
+      color: this.look.board?.base ?? 0x2e2119,
+      roughness: 0.8,
+    });
     this.stage.scene.add(new Mesh(baseGeo, baseMat), this.boardTop);
     this.owned.push(topGeo, topMat, baseGeo, baseMat, this.boardTexture);
 
     // Pièces.
     this.geometries = createPieceGeometries();
     this.pieceMaterials = {
-      w: new MeshStandardMaterial({ color: PIECE_COLORS.w, roughness: 0.45, metalness: 0.05 }),
-      b: new MeshStandardMaterial({ color: PIECE_COLORS.b, roughness: 0.35, metalness: 0.1 }),
+      w: this.look.sets?.w
+        ? materialOf(this.look.sets.w, PIECE_COLORS.w)
+        : new MeshStandardMaterial({ color: PIECE_COLORS.w, roughness: 0.45, metalness: 0.05 }),
+      b: this.look.sets?.b
+        ? materialOf(this.look.sets.b, PIECE_COLORS.b)
+        : new MeshStandardMaterial({ color: PIECE_COLORS.b, roughness: 0.35, metalness: 0.1 }),
     };
     this.owned.push(...Object.values(this.geometries), ...Object.values(this.pieceMaterials));
 
@@ -175,6 +217,7 @@ export class ChessView {
     this.owned.push(...Object.values(this.markerGeo), ...Object.values(this.markerMat));
 
     this.stage.scene.add(this.piecesGroup, this.markersGroup);
+    this.fx = new FxLayer(this.stage.scene, this.stage.tweens, () => this.stage.reducedMotion);
   }
 
   /** Transition d'entrée de phase (travelling + fondu). */
@@ -201,7 +244,8 @@ export class ChessView {
       state.moves.length === prev.moves.length + 1 &&
       prev.lastMove?.fenAfter === state.moves.at(-2)?.fenAfter;
     const move = state.lastMove;
-    if (isNextMove && move) this.enqueue(() => this.animateMove(move));
+    const finish = state.status === 'checkmate' && state.winner !== null;
+    if (isNextMove && move) this.enqueue(() => this.animateMove(move, finish));
     else this.enqueue(() => this.sync(state.fen));
   }
 
@@ -271,6 +315,7 @@ export class ChessView {
   }
 
   dispose(): void {
+    if (this.benchTimer !== undefined) window.clearInterval(this.benchTimer);
     if (this.disposed) return;
     this.disposed = true;
     this.stage.dispose();
@@ -337,7 +382,35 @@ export class ChessView {
     this.stage.markDirty();
   }
 
-  private async animateMove(move: MoveRecord): Promise<void> {
+  /**
+   * Banc d'essai (`?fxbench=legendary`) : déclenche en boucle aura, traînée et finisher, au-delà
+   * du plafond (les effets en trop sont ignorés), pour mesurer les FPS dans le pire cas.
+   */
+  startFxBench(): void {
+    if (this.benchTimer !== undefined) return;
+    let tick = 0;
+    this.benchTimer = window.setInterval(() => {
+      tick++;
+      // Lu à chaque tour : les pièces sont posées après la construction de la vue.
+      const squares = [...this.pieces.keys()];
+      const sq = squares[tick % squares.length];
+      if (!sq) return;
+      const at = squareToWorld(sq);
+      const runner = new Vector3(at.x, 0.2, at.z);
+      this.fx.trail(
+        () => runner.set(runner.x + 0.03, runner.y, runner.z - 0.02),
+        this.look.trail ?? null,
+        MOVE_MS,
+      );
+      this.fx.burst(
+        { x: at.x, y: 0, z: at.z },
+        (tick % 3 === 0 ? this.look.finisher : this.look.aura) ?? null,
+      );
+      this.stage.markDirty();
+    }, 250);
+  }
+
+  private async animateMove(move: MoveRecord, finish = false): Promise<void> {
     const mover = this.pieces.get(move.from);
     if (!mover) {
       this.sync(move.fenAfter);
@@ -348,6 +421,9 @@ export class ChessView {
     if (captureSquare) this.pieces.delete(captureSquare);
     this.pieces.delete(move.from);
 
+    const mine = this.look.ownColors.includes(move.color);
+    // Traînée (cosmétique) : seulement derrière MES pièces.
+    if (mine) this.fx.trail(() => mover.position.clone(), this.look.trail ?? null, MOVE_MS);
     const jobs: Promise<void>[] = [
       this.slide(mover, move.from, move.to, move.piece === 'n' ? 0.55 : 0.22),
     ];
@@ -359,12 +435,22 @@ export class ChessView {
         this.pieces.set(move.castleRook.to, rook);
       }
     }
+    if (captured && mine && captureSquare) {
+      // Aura de prise (cosmétique) : les règles de prise sont inchangées.
+      const at = squareToWorld(captureSquare);
+      this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
+    }
     if (captured) {
       jobs.push(
         delay(this.stage.reducedMotion ? 0 : MOVE_MS * 0.5).then(() => this.vanish(captured)),
       );
     }
     await Promise.all(jobs);
+    if (finish && mine) {
+      // Finisher (cosmétique) au mat : il ne retarde pas la fin de partie (rien n'attend).
+      const at = squareToWorld(move.to);
+      this.fx.burst({ x: at.x, y: 0.2, z: at.z }, this.look.finisher ?? null);
+    }
     play(captured ? 'capture' : 'place');
     if (move.check) play('check', 0.08);
     this.pieces.set(move.to, mover);

@@ -2,6 +2,7 @@ import './styles/main.css';
 import { hubScreen } from './hub/hub';
 import { notFoundScreen } from './hub/not-found';
 import { Router } from './router';
+import { cosmeticsReady } from './cosmetics/store';
 import { initDebugOverlay } from './scene/debug';
 import { initTheme } from './ui/theme';
 
@@ -19,17 +20,29 @@ const router = new Router(
       path: '/chess',
       title: 'Échecs — Salle de jeux 3D',
       // Code-splitting : Three.js et chess.js ne sont chargés qu'à l'entrée dans les échecs.
-      load: () => import('./chess/chess-screen').then((m) => m.chessScreen),
+      load: () =>
+        Promise.all([import('./chess/chess-screen'), cosmeticsReady()]).then(
+          ([m]) => m.chessScreen,
+        ),
     },
     {
       path: '/chess/room/:code',
       title: 'Échecs en ligne — Salle de jeux 3D',
-      load: () => import('./chess/chess-screen').then((m) => m.chessScreen),
+      load: () =>
+        Promise.all([import('./chess/chess-screen'), cosmeticsReady()]).then(
+          ([m]) => m.chessScreen,
+        ),
     },
     {
       path: '/ludo/room/:code',
       title: 'Ludo en ligne — Salle de jeux 3D',
-      load: () => import('./ludo/ludo-screen').then((m) => m.ludoScreen),
+      load: () =>
+        Promise.all([import('./ludo/ludo-screen'), cosmeticsReady()]).then(([m]) => m.ludoScreen),
+    },
+    {
+      path: '/boutique',
+      title: 'Boutique — Salle de jeux 3D',
+      load: () => import('./cosmetics/shop-screen').then((m) => m.shopScreen),
     },
     {
       path: '/compte',
@@ -70,7 +83,8 @@ const router = new Router(
       path: '/ludo',
       title: 'Ludo — Salle de jeux 3D',
       // Code-splitting : ludo-core et la scène du Ludo ne sont chargés qu'à l'entrée dans le jeu.
-      load: () => import('./ludo/ludo-screen').then((m) => m.ludoScreen),
+      load: () =>
+        Promise.all([import('./ludo/ludo-screen'), cosmeticsReady()]).then(([m]) => m.ludoScreen),
     },
   ],
   notFoundScreen,

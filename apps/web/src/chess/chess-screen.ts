@@ -11,6 +11,8 @@ import {
   type AiLevelId,
 } from '@jeux/chess-core';
 import { announce, prefersReducedMotion } from '../a11y/live';
+import { chessLook } from '../cosmetics/looks';
+import { benchActive } from '../cosmetics/store';
 import { clearChessGame, loadChessGame, saveChessGame } from '../persist/chess-save';
 import { loadChessSettings, saveChessSettings, type ChessSettings } from '../persist/settings';
 import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from '../router';
@@ -350,11 +352,18 @@ function gameScreen(
   // --- Vue 3D
   let view: ChessView;
   try {
+    const ownColors: Color[] = human ? [human] : ['w', 'b'];
+    const others: Partial<Record<Color, string | undefined>> = {};
+    for (const seat of online?.session.seats ?? []) {
+      if (seat.seat === 'w' || seat.seat === 'b') others[seat.seat] = seat.cosmetics?.chessSet;
+    }
     view = new ChessView(stage, {
       orientation: orientationFor(initial),
       showCoordinates: settings.showCoordinates,
       reducedMotion: prefersReducedMotion(),
+      look: chessLook(ownColors, others),
     });
+    if (benchActive()) view.startFxBench();
   } catch (err) {
     if (!(err instanceof RendererUnavailableError)) console.error(err);
     return errorScreen(

@@ -32,7 +32,11 @@ export class ClientConnection implements Connection {
     private readonly registry: RoomRegistry,
     private readonly limits: Limits,
     /** Compte authentifié par ticket (phase 3) ; null pour un invité. */
-    readonly account: { userId: string; pseudo: string } | null = null,
+    readonly account: {
+      userId: string;
+      pseudo: string;
+      cosmetics?: { chessSet?: string; ludoTokens?: string };
+    } | null = null,
   ) {}
 
   /**

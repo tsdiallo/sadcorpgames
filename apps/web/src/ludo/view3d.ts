@@ -27,7 +27,9 @@ import {
   type TokenPosition,
   type TokenRef,
 } from '@jeux/ludo-core';
+import type { MatStyle, ParticleStyle } from '../cosmetics/store';
 import { BoardStage } from '../scene/board-stage';
+import { FxLayer } from '../scene/effects';
 import { getRenderer } from '../scene/renderer';
 import { easeOutCubic } from '../scene/tween';
 import { play } from '../ui/sound';
@@ -53,6 +55,23 @@ import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
 export interface LudoViewOptions {
   present: readonly LudoColor[];
   reducedMotion: boolean;
+  /** G7 : apparence équipée (cosmétique, sans incidence sur les règles). */
+  look?: LudoLook;
+}
+
+/**
+ * Apparence (G7) : plateau et dé de CE joueur, pions de chaque couleur (le matériau ; la couleur
+ * du joueur reste toujours celle de sa couleur, pour la lisibilité). Effets (aura, traînée,
+ * finisher) : seulement pour les pions de `ownColors`.
+ */
+export interface LudoLook {
+  board?: { paper: string; base: string } | null;
+  tokens?: Partial<Record<LudoColor, MatStyle | null>>;
+  dice?: { body: string; pip: string; edge?: string; glow?: string } | null;
+  ownColors: LudoColor[];
+  aura?: ParticleStyle | null;
+  trail?: ParticleStyle | null;
+  finisher?: ParticleStyle | null;
 }
 
 interface TokenMesh {
@@ -106,9 +125,13 @@ export class LudoView {
   private disposed = false;
   /** Valeur actuellement montrée par le dé. */
   private dieValue: number | null = null;
+  private readonly look: LudoLook;
+  private readonly fx: FxLayer;
+  private benchTimer: number | undefined;
 
   constructor(container: HTMLElement, initial: LudoGameState, options: LudoViewOptions) {
     this.lastSeq = initial.nextSeq - 1; // on n'anime pas l'historique d'une partie reprise
+    this.look = options.look ?? { ownColors: [] };
     // Peut lever RendererUnavailableError (WebGL indisponible).
     this.stage = new BoardStage(container, {
       boardRadius: 9.4,
@@ -117,6 +140,7 @@ export class LudoView {
       reducedMotion: options.reducedMotion,
     });
     this.stage.onTap = (x, y) => this.onTap(x, y);
+    this.fx = new FxLayer(this.stage.scene, this.stage.tweens, () => this.stage.reducedMotion);
     const renderer = getRenderer();
 
     this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6));
@@ -140,14 +164,17 @@ export class LudoView {
     // Plateau : plan texturé posé sur un socle.
     this.present = options.present;
     const boardCanvas = this.boardCanvas;
-    drawLudoBoard(boardCanvas, options.present);
+    drawLudoBoard(boardCanvas, options.present, null, this.paper);
     const boardTex = this.texture(boardCanvas);
     this.boardTexture = boardTex;
     boardTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const topGeo = new PlaneGeometry(GRID, GRID).rotateX(-Math.PI / 2);
     const topMat = new MeshStandardMaterial({ map: boardTex, roughness: 0.8 });
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.4, BOARD_EXTENT).translate(0, -0.22, 0);
-    const baseMat = new MeshStandardMaterial({ color: 0x3a2a1f, roughness: 0.8 });
+    const baseMat = new MeshStandardMaterial({
+      color: this.look.board?.base ?? 0x3a2a1f,
+      roughness: 0.8,
+    });
     const top = new Mesh(topGeo, topMat);
     top.receiveShadow = this.stage.shadows;
     this.stage.scene.add(top, new Mesh(baseGeo, baseMat));
@@ -171,7 +198,13 @@ export class LudoView {
     const labelGeo = new CircleGeometry(0.19, 24).rotateX(-Math.PI / 2).translate(0, 0.562, 0);
     this.owned.push(bodyGeo, labelGeo);
     for (const color of options.present) {
-      const bodyMat = new MeshStandardMaterial({ color: LUDO_COLORS[color], roughness: 0.45 });
+      const st = this.look.tokens?.[color];
+      const bodyMat = new MeshStandardMaterial({
+        color: LUDO_COLORS[color],
+        roughness: st?.roughness ?? 0.45,
+        metalness: st?.metalness ?? 0,
+      });
+      this.restEmissive(bodyMat, color);
       this.tokenMaterials.set(color, bodyMat);
       const labelCanvas = document.createElement('canvas');
       drawTokenLabel(labelCanvas, color);
@@ -198,7 +231,7 @@ export class LudoView {
     const dieGeo = new BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
     const dieMats = DIE_FACES.map((f) => {
       const c = document.createElement('canvas');
-      drawDieFace(c, f.value);
+      drawDieFace(c, f.value, this.look.dice ?? null);
       return new MeshStandardMaterial({ map: this.texture(c), roughness: 0.5 });
     });
     this.die = new Mesh(dieGeo, dieMats);
@@ -293,15 +326,30 @@ export class LudoView {
   setActivePlayer(color: LudoColor | null): void {
     if (color === this.active) return;
     this.active = color;
-    drawLudoBoard(this.boardCanvas, this.present, color);
+    drawLudoBoard(this.boardCanvas, this.present, color, this.paper);
     this.boardTexture.needsUpdate = true;
     for (const [c, mat] of this.tokenMaterials) {
       const on = c === color;
       mat.color.set(on ? LUDO_COLORS_ACTIVE[c] : LUDO_COLORS[c]);
-      mat.emissive.set(on ? LUDO_COLORS_ACTIVE[c] : '#000000');
-      mat.emissiveIntensity = on ? 0.45 : 0;
+      if (on) {
+        mat.emissive.set(LUDO_COLORS_ACTIVE[c]);
+        mat.emissiveIntensity = 0.45;
+      } else {
+        this.restEmissive(mat, c);
+      }
     }
     this.stage.markDirty();
+  }
+
+  private get paper(): string | undefined {
+    return this.look.board?.paper;
+  }
+
+  /** Lueur « au repos » d'un pion : celle de son skin, sinon aucune. */
+  private restEmissive(mat: MeshStandardMaterial, color: LudoColor): void {
+    const st = this.look.tokens?.[color];
+    mat.emissive.set(st?.emissive ?? '#000000');
+    mat.emissiveIntensity = st?.emissive ? (st.emissiveIntensity ?? 0.2) : 0;
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -313,7 +361,28 @@ export class LudoView {
     this.stage.setFreeCamera(enabled);
   }
 
+  /** Banc d'essai (`?fxbench=legendary`) : effets en boucle sur les pions, voir ChessView. */
+  startFxBench(): void {
+    if (this.benchTimer !== undefined) return;
+    let tick = 0;
+    const all = [...this.tokens.values()];
+    this.benchTimer = window.setInterval(() => {
+      tick++;
+      const t = all[tick % all.length];
+      if (!t) return;
+      const p = t.group.position;
+      const runner = new Vector3(p.x, 0, p.z);
+      this.fx.trail(() => runner.set(runner.x + 0.04, 0, runner.z), this.look.trail ?? null, 600);
+      this.fx.burst(
+        { x: p.x, y: 0, z: p.z },
+        (tick % 3 === 0 ? this.look.finisher : this.look.aura) ?? null,
+      );
+      this.stage.markDirty();
+    }, 250);
+  }
+
   dispose(): void {
+    if (this.benchTimer !== undefined) window.clearInterval(this.benchTimer);
     if (this.disposed) return;
     this.disposed = true;
     this.stage.dispose();
@@ -340,10 +409,20 @@ export class LudoView {
       case 'move': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
+        if (this.mine(event.color)) {
+          // Traînée (cosmétique) derrière MES pions.
+          const ms = event.path.length * STEP_MS;
+          this.fx.trail(() => t.group.position.clone(), this.look.trail ?? null, ms);
+        }
         await this.walk(t, event.color, event.token, event.path, state);
         return;
       }
       case 'capture':
+        if (this.mine(event.color)) {
+          // Aura de prise (cosmétique) : la règle de prise, elle, est inchangée.
+          const at = this.tokens.get(`${event.color}:${event.token}`)?.group.position;
+          if (at) this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
+        }
         play('capture');
         await Promise.all(
           event.captured.map(async (c) => {
@@ -354,12 +433,23 @@ export class LudoView {
           }),
         );
         return;
-      case 'finish':
+      case 'finish': {
         play('finish');
+        const t = this.tokens.get(`${event.color}:${event.token}`);
+        if (t && this.mine(event.color)) {
+          // Finisher (cosmétique) à l'arrivée d'un pion : rien n'attend sa fin.
+          const p = t.group.position;
+          this.fx.burst({ x: p.x, y: 0.2, z: p.z }, this.look.finisher ?? null);
+        }
         return;
+      }
       default:
         return;
     }
+  }
+
+  private mine(color: LudoColor): boolean {
+    return this.look.ownColors.includes(color);
   }
 
   /**

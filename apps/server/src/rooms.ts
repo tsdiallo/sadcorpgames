@@ -27,7 +27,11 @@ export interface Connection {
   readonly id: number;
   readonly ip: string;
   /** Compte authentifié par ticket ; null pour un invité. */
-  readonly account: { userId: string; pseudo: string } | null;
+  readonly account: {
+    userId: string;
+    pseudo: string;
+    cosmetics?: { chessSet?: string; ludoTokens?: string };
+  } | null;
   send(message: ServerMessage): void;
   /** Le siège a été repris par un autre onglet du même compte. */
   movedElsewhere(): void;
@@ -37,6 +41,8 @@ export interface Member {
   playerId: string;
   /** Compte du joueur, ou null pour un invité. */
   userId: string | null;
+  /** Apparence visible des autres (G7) : set d'échecs, pions. */
+  cosmetics?: { chessSet?: string; ludoTokens?: string };
   seat: Seat;
   displayName: string;
   conn: Connection | null;
@@ -161,6 +167,7 @@ export abstract class Room {
     const member: Member = {
       playerId: randomBytes(16).toString('hex'),
       userId: conn.account?.userId ?? null,
+      ...(conn.account?.cosmetics ? { cosmetics: conn.account.cosmetics } : {}),
       seat: free,
       displayName: conn.account?.pseudo ?? this.seatName(free),
       conn: null,
@@ -442,6 +449,7 @@ export abstract class Room {
           kind: m ? 'human' : this.aiSeats().includes(seat) ? 'ai' : 'open',
           connected: Boolean(m?.conn),
           displayName: m?.displayName ?? this.seatName(seat),
+          ...(m?.cosmetics ? { cosmetics: m.cosmetics } : {}),
         };
       }),
       ...this.aiSeats()

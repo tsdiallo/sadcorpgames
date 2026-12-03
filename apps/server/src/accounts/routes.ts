@@ -27,6 +27,7 @@ import { RETIRED_DISPLAY_NAME, RETIRED_PREFIX } from './rules.js';
  * - /api/invites…                      invitations entre amis (G4), voir invites/routes.ts ;
  * - /api/games…                        historique, reprise, revisionnage (G5), games/routes.ts ;
  * - /api/rewards…                      soldes et succès (G6), rewards/routes.ts ;
+ * - /api/cosmetics…, GET /api/catalog    boutique, inventaire, équipement (G7) ;
  * - GET  /api/dev/mailbox?to=…         boîte de réception de développement (MAIL_TRANSPORT=dev).
  */
 export interface AccountRoutesDeps {
@@ -82,6 +83,12 @@ export function createAccountRoutes({
       return true;
     }
 
+    if (path === '/api/catalog' && req.method === 'GET' && hooks.publicCatalog) {
+      if (!perIp.take(`catalog:${ip}`)) return (tooMany(res), true);
+      sendJson(res, 200, await hooks.publicCatalog());
+      return true;
+    }
+
     if (path === '/api/meta/auth' && req.method === 'GET') {
       sendJson(res, 200, { google, devMailbox: mailer instanceof DevMailbox });
       return true;
@@ -104,12 +111,14 @@ export function createAccountRoutes({
     const invitesPath = path === '/api/invites' || path.startsWith('/api/invites/');
     const gamesPath = path === '/api/games' || path.startsWith('/api/games/');
     const rewardsPath = path === '/api/rewards' || path.startsWith('/api/rewards/');
+    const cosmeticsPath = path === '/api/cosmetics' || path.startsWith('/api/cosmetics/');
     if (
       !path.startsWith('/api/account/') &&
       !friendsPath &&
       !invitesPath &&
       !gamesPath &&
-      !rewardsPath
+      !rewardsPath &&
+      !cosmeticsPath
     ) {
       return false;
     }
@@ -121,7 +130,7 @@ export function createAccountRoutes({
     }
     const userId = session.user.id;
 
-    if (friendsPath || invitesPath || gamesPath || rewardsPath) {
+    if (friendsPath || invitesPath || gamesPath || rewardsPath || cosmeticsPath) {
       if (
         req.method !== 'GET' &&
         !isOriginAllowed(req.headers.origin, req.headers.host, allowedOrigins)
@@ -135,7 +144,9 @@ export function createAccountRoutes({
           ? hooks.invites
           : gamesPath
             ? hooks.games
-            : hooks.rewards;
+            : rewardsPath
+              ? hooks.rewards
+              : hooks.cosmetics;
       if (handler && (await handler(req, res, url, userId, () => readJson(req), sendJson)))
         return true;
       return (notFound(res), true);
@@ -309,6 +320,20 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
         [userId],
       )
     ).rows,
+    cosmetics: {
+      inventory: (
+        await pool.query(
+          `SELECT item_id AS "itemId", source, acquired_at AS "acquiredAt" FROM inventories
+            WHERE user_id = $1 ORDER BY acquired_at`,
+          [userId],
+        )
+      ).rows,
+      loadout: (
+        await pool.query('SELECT slot, item_id AS "itemId" FROM loadouts WHERE user_id = $1', [
+          userId,
+        ])
+      ).rows,
+    },
     achievements: (
       await pool.query(
         `SELECT achievement_id AS id, unlocked_at AS "unlockedAt" FROM user_achievements
@@ -324,7 +349,6 @@ export async function exportAccount(pool: Pool, userId: string): Promise<Record<
       )
     ).rows,
     games: [],
-    inventory: [],
   };
 }
 

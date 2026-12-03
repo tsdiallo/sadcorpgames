@@ -17,6 +17,8 @@ import {
   type TokenRef,
 } from '@jeux/ludo-core';
 import { announce, prefersReducedMotion } from '../a11y/live';
+import { ludoLook } from '../cosmetics/looks';
+import { benchActive } from '../cosmetics/store';
 import { clearLudoGame, loadLudoGame, saveLudoGame } from '../persist/ludo-save';
 import { readJson, writeJson } from '../persist/storage';
 import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from '../router';
@@ -579,10 +581,19 @@ function gameScreen(
   // --- Vue 3D
   let view: LudoView;
   try {
+    const present = initial.players.map((p) => p.color);
+    const others: Partial<Record<LudoColor, string | undefined>> = {};
+    for (const seat of online?.session.seats ?? []) {
+      if (present.includes(seat.seat as LudoColor)) {
+        others[seat.seat as LudoColor] = seat.cosmetics?.ludoTokens;
+      }
+    }
     view = new LudoView(stage, initial, {
-      present: initial.players.map((p) => p.color),
+      present,
       reducedMotion: prefersReducedMotion(),
+      look: ludoLook(humans, present, others),
     });
+    if (benchActive()) view.startFxBench();
   } catch (err) {
     if (!(err instanceof RendererUnavailableError)) console.error(err);
     return errorScreen(

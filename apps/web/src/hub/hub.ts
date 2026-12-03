@@ -62,6 +62,8 @@ export const hubScreen: ScreenFactory = (root) => {
     'data-link': true,
     hidden: true,
   });
+  // Boutique (G7) : catalogue visible sans compte ; achat et équipement avec un compte.
+  const shopLink = h('a', { class: 'btn', href: '/boutique', 'data-link': true }, '🛍 Boutique');
   const refreshWallet = (): void => {
     void fetch('/api/rewards', { credentials: 'same-origin' })
       .then((r) =>
@@ -225,6 +227,7 @@ export const hubScreen: ScreenFactory = (root) => {
           friendsLink,
           gamesLink,
           walletLink,
+          shopLink,
           soundButton,
           themeButton,
         ),

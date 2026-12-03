@@ -15,6 +15,7 @@
  * 005 : invitations à une salle privée (G4).
  * 006 : instantanés de partie pour la reprise et le revisionnage (G5).
  * 007 : soldes, grand livre, gains par partie et succès (G6).
+ * 008 : inventaire, équipement, dépenses en boutique (G7).
  */
 export interface Migration {
   id: string;
@@ -300,6 +301,33 @@ create table user_achievements (
   unlocked_at timestamptz not null default now(),
   primary key (user_id, achievement_id)
 );
+`,
+  },
+  {
+    id: '008_cosmetics',
+    sql: `
+-- Cosmétiques (G7). Le catalogue est dans le code (cosmetics/catalog.ts, versionné) ; la base ne
+-- garde que ce que chaque compte possède et a équipé. Aucun état de règles ici.
+create table inventories (
+  user_id text not null references "user" ("id") on delete cascade,
+  item_id text not null,
+  source text not null check (source in ('shop', 'achievement', 'event', 'purchase')),
+  acquired_at timestamptz not null default now(),
+  primary key (user_id, item_id)
+);
+create table loadouts (
+  user_id text not null references "user" ("id") on delete cascade,
+  slot text not null,
+  item_id text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, slot)
+);
+-- Grand livre : les dépenses en boutique (origine « spent »), une fois par objet et par compte.
+alter table ledger drop constraint ledger_origin_check;
+alter table ledger add constraint ledger_origin_check
+  check (origin in ('earned', 'purchased', 'refund', 'adjustment', 'spent'));
+alter table ledger add column item_id text;
+create unique index ledger_item_once on ledger (user_id, item_id, reason) where item_id is not null;
 `,
   },
 ];
