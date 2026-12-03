@@ -289,6 +289,17 @@ describe('salle de Ludo', () => {
     expect(v).toBeLessThanOrEqual(6);
   });
 
+  it('dé partagé : la valeur et la graine d’animation sont les mêmes pour tous les joueurs', () => {
+    const { host, guests } = startedLudo(2, 2);
+    host.send({ type: 'ludo_roll' });
+    const rollOf = (s: ReturnType<typeof ludoState>) =>
+      s?.events.findLast((e) => e.type === 'roll');
+    const seen = rollOf(ludoState(host.socket));
+    expect(seen).toMatchObject({ type: 'roll', color: 'red' });
+    expect(seen && 'seed' in seen ? seen.seed : undefined).toEqual(expect.any(Number));
+    expect(rollOf(ludoState(guests[0]?.socket ?? host.socket))).toEqual(seen);
+  });
+
   it('les places IA jouent seules, côté serveur', () => {
     const { host, guests } = startedLudo(3, 2);
     const guest = guests[0];

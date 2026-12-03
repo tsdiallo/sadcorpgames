@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import {
   COLOR_NAMES_FR,
+  DIE_SEED_MAX,
   chooseAiMove,
   chooseToken,
   colorsFor,
@@ -174,7 +175,8 @@ export class LudoRoom extends Room {
     }
     switch (message.type) {
       case 'ludo_roll': {
-        const r = roll(game, randomInt(1, 7)); // dé tiré par le serveur
+        // Dé tiré par le serveur, avec la graine de son animation : tous les joueurs voient le même lancer.
+        const r = roll(game, randomInt(1, 7), dieSeed());
         if (!r.ok) return this.reject(member, 'wrong-phase', 'Ce n’est pas le moment de lancer.');
         this.update(r.value);
         return;
@@ -340,7 +342,7 @@ export class LudoRoom extends Room {
       const now = this.match;
       if (!now || now.phase === 'game-over' || this.disposed) return;
       if (now.phase === 'rolling') {
-        const r = roll(now, randomInt(1, 7));
+        const r = roll(now, randomInt(1, 7), dieSeed());
         if (r.ok) this.update(r.value);
       } else {
         const move = chooseAiMove(now, player.aiLevel ?? 'normal');
@@ -370,4 +372,9 @@ export class LudoRoom extends Room {
     if (this.takeoverTimer) clearTimeout(this.takeoverTimer);
     if (this.takeoverWarnTimer) clearTimeout(this.takeoverWarnTimer);
   }
+}
+
+/** Graine d'animation du dé (tirée par le serveur, comme la valeur). */
+function dieSeed(): number {
+  return randomInt(0, DIE_SEED_MAX);
 }

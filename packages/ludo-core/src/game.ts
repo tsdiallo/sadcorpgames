@@ -121,11 +121,19 @@ export function movesFor(state: LudoGameState, value: number): LudoMove[] {
   return moves;
 }
 
+/** Plus grande graine d'animation du dé (entier non signé sur 31 bits). */
+export const DIE_SEED_MAX = 0x7fffffff;
+
 /**
  * Lance le dé pour le joueur courant avec la valeur `value` (tirée hors du moteur de règles).
  * Gère le bonus du 6, l'annulation du 3ᵉ six consécutif et le passage de tour sans coup légal.
+ * `seed` : graine de l'animation, recopiée dans l'événement `roll` (sans effet sur les règles).
  */
-export function roll(state: LudoGameState, value: number): Result<LudoGameState, LudoError> {
+export function roll(
+  state: LudoGameState,
+  value: number,
+  seed?: number,
+): Result<LudoGameState, LudoError> {
   if (state.phase === 'game-over') return { ok: false, error: 'game-over' };
   if (state.phase !== 'rolling' || state.dice.rollsRemaining < 1) {
     return { ok: false, error: 'wrong-phase' };
@@ -135,7 +143,11 @@ export function roll(state: LudoGameState, value: number): Result<LudoGameState,
   }
   const color = state.currentPlayer;
   const sixes = value === 6 ? state.dice.consecutiveSixes + 1 : 0;
-  const events: LudoEventInput[] = [{ type: 'roll', color, value }];
+  const validSeed =
+    seed !== undefined && Number.isInteger(seed) && seed >= 0 && seed <= DIE_SEED_MAX;
+  const events: LudoEventInput[] = [
+    validSeed ? { type: 'roll', color, value, seed } : { type: 'roll', color, value },
+  ];
 
   // Troisième 6 d'affilée : ce lancer seul est annulé, aucun pion ne bouge, le tour se termine.
   // (Les coups et bonus des deux premiers 6 restent acquis ; un éventuel lancer encore dû est perdu.)
@@ -184,11 +196,14 @@ export function chooseToken(state: LudoGameState, token: number): Result<LudoGam
   if (move.enters) {
     events.push({ type: 'enter', color, token, to: move.to });
   } else {
-    const start = progressOf(color, move.from);
-    const end = progressOf(color, move.to);
-    const path: TokenPosition[] = [];
-    for (let p = start + 1; p <= end; p++) path.push(positionAt(color, p));
-    events.push({ type: 'move', color, token, from: move.from, to: move.to, path });
+    events.push({
+      type: 'move',
+      color,
+      token,
+      from: move.from,
+      to: move.to,
+      path: pathOf(color, move),
+    });
   }
 
   let rollsRemaining = state.dice.rollsRemaining;
@@ -290,6 +305,22 @@ export function resignPlayer(
   }
   const next = withEvents({ ...state, resigned }, events);
   return { ok: true, value: state.currentPlayer === color ? endTurn(next) : next };
+}
+
+/**
+ * Cases traversées par un coup, une par pas (la dernière est l'arrivée). Une sortie d'écurie
+ * n'a qu'une case : le départ. Sert aussi à l'aperçu du trajet côté client.
+ */
+export function pathOf(
+  color: LudoColor,
+  move: Pick<LudoMove, 'from' | 'to' | 'enters'>,
+): TokenPosition[] {
+  if (move.enters || move.from === 'yard') return [move.to];
+  const start = progressOf(color, move.from);
+  const end = progressOf(color, move.to);
+  const path: TokenPosition[] = [];
+  for (let p = start + 1; p <= end; p++) path.push(positionAt(color, p));
+  return path;
 }
 
 export function isGameOver(state: LudoGameState): boolean {

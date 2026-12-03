@@ -5,6 +5,7 @@
 export * from './types.js';
 export * from './board.js';
 export {
+  DIE_SEED_MAX,
   EVENTS_KEPT,
   chooseToken,
   createLudoGame,
@@ -12,6 +13,7 @@ export {
   isGameOver,
   legalMoves,
   movesFor,
+  pathOf,
   playerOf,
   resignPlayer,
   roll,

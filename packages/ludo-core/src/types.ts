@@ -54,7 +54,17 @@ export interface TokenRef {
 export type LudoEvent =
   | { seq: number; type: 'game-start'; colors: LudoColor[] }
   | { seq: number; type: 'turn'; color: LudoColor }
-  | { seq: number; type: 'roll'; color: LudoColor; value: number }
+  | {
+      seq: number;
+      type: 'roll';
+      color: LudoColor;
+      value: number;
+      /**
+       * Graine de l'animation du dé, tirée avec la valeur (par le serveur en ligne) : chaque
+       * appareil rejoue le même lancer, guidé vers la face déjà tirée. Absente des anciennes parties.
+       */
+      seed?: number;
+    }
   | { seq: number; type: 'skip'; color: LudoColor; value: number }
   | { seq: number; type: 'enter'; color: LudoColor; token: number; to: TokenPosition }
   | {
