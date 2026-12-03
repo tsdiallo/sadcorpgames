@@ -54,11 +54,14 @@ export function gameLayout(parts: GameLayoutParts): GameLayout {
     ...(parts.overlay ?? []).filter((n): n is Node => n !== null),
     h('div', { class: 'stage-float' }, ...parts.float),
   );
+  // En partie : jamais de flou au-dessus du plateau, fond figé (voir `.in-game` dans main.css).
+  document.documentElement.classList.add('in-game');
   return {
     element: h('div', { class: 'game' }, parts.stage, drawer.dialog),
     dispose: () => {
       drawer.controller.close();
       fullscreen.dispose();
+      document.documentElement.classList.remove('in-game');
     },
   };
 }
