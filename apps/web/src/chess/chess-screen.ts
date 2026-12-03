@@ -120,7 +120,10 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
         await OnlineSession.create('chess', {
           type: 'create_room',
           game: 'chess',
-          options: aiLevel ? { hostColor, ai: { level: aiLevel } } : { hostColor },
+          // Lot 3 : contre un ami, le créateur lance la partie depuis la salle d'attente.
+          options: aiLevel
+            ? { hostColor, ai: { level: aiLevel }, startMode: 'auto' }
+            : { hostColor, startMode: 'host' },
         }),
       );
     } catch (err) {

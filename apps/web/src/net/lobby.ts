@@ -21,8 +21,24 @@ export function lobbyScreen(
   options: { title: string; onStarted: () => void; onLeave: () => void },
 ): Screen {
   const link = `${location.origin}/${session.game}/room/${session.code}`;
-  const seats = h('ul', { class: 'scores', 'aria-label': 'Joueurs de la salle' });
+  const seats = h('ul', { class: 'scores lobby-seats', 'aria-label': 'Joueurs de la salle' });
   const waiting = h('p', { class: 'muted', role: 'status' });
+  // Lot 3 : le créateur lance la partie ; les places vides sont alors tenues par l'ordinateur.
+  const launchNote = h('p', { class: 'muted', style: 'margin:0' });
+  const btnLaunch = h(
+    'button',
+    {
+      class: 'btn btn-primary',
+      type: 'button',
+      hidden: true,
+      onclick: () => {
+        btnLaunch.disabled = true;
+        session.send({ type: 'start_game' });
+        window.setTimeout(() => (btnLaunch.disabled = false), 3000);
+      },
+    },
+    'Lancer la partie',
+  );
   const copy = (text: string, done: string): void => {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).then(
@@ -160,31 +176,79 @@ export function lobbyScreen(
     );
   };
 
+  const seatName = (seat: string): string =>
+    session.game === 'chess'
+      ? (COLOR_NAME[seat as Color] ?? seat)
+      : (COLOR_NAMES_FR[seat as LudoColor] ?? seat);
+
   const render = (): void => {
     const room = session.room;
+    const free = new Set(room?.freeSeats ?? []);
+    const byHost = room?.startMode === 'host';
     replace(
       seats,
       ...(room?.seats ?? []).map((s) =>
         h(
           'li',
-          { class: s.seat === room?.you.seat ? 'is-active' : '' },
-          s.displayName,
-          ' — ',
-          s.kind === 'ai'
-            ? 'ordinateur'
-            : s.kind === 'open'
-              ? 'place libre'
-              : s.seat === room?.you.seat
-                ? 'toi'
-                : s.connected
-                  ? 'connecté'
-                  : 'déconnecté',
+          { class: `lobby-seat${s.seat === room?.you.seat ? ' is-active' : ''}` },
+          h('span', { class: `seat-chip seat-${s.seat}`, 'aria-hidden': 'true' }),
+          h(
+            'span',
+            { class: 'lobby-seat-name' },
+            s.kind === 'open' ? seatName(s.seat) : s.displayName,
+            ' — ',
+            s.kind === 'ai'
+              ? 'ordinateur'
+              : s.kind === 'open'
+                ? byHost
+                  ? 'libre'
+                  : 'place libre'
+                : s.seat === room?.you.seat
+                  ? 'toi'
+                  : s.connected
+                    ? 'connecté'
+                    : 'déconnecté',
+          ),
+          // Couleur libre : on peut prendre une place vide avant le lancement.
+          s.kind === 'open' && free.has(s.seat) && byHost
+            ? h(
+                'button',
+                {
+                  class: 'btn btn-small',
+                  type: 'button',
+                  'aria-label':
+                    session.game === 'chess'
+                      ? `Jouer les ${seatName(s.seat)}`
+                      : `Prendre ${seatName(s.seat)}`,
+                  onclick: () => session.send({ type: 'choose_seat', seat: s.seat }),
+                },
+                session.game === 'chess' ? `Jouer les ${seatName(s.seat)}` : 'Prendre',
+              )
+            : null,
         ),
       ),
     );
     const n = room?.waitingFor ?? 0;
-    waiting.textContent =
-      n > 0 ? `En attente de ${n} joueur${n > 1 ? 's' : ''}…` : 'La partie commence !';
+    if (byHost && !room?.started) {
+      const host = room?.you.host === true;
+      btnLaunch.hidden = !host;
+      waiting.textContent =
+        n > 0
+          ? n === 1
+            ? 'Un ami peut encore rejoindre.'
+            : `${n} amis peuvent encore rejoindre.`
+          : 'Tout le monde est là.';
+      launchNote.textContent = host
+        ? n > 0
+          ? 'Lance la partie quand tu veux : les places encore vides seront tenues par l’ordinateur.'
+          : 'Lance la partie quand tout le monde est prêt.'
+        : 'Le créateur de la salle lancera la partie.';
+    } else {
+      btnLaunch.hidden = true;
+      launchNote.textContent = '';
+      waiting.textContent =
+        n > 0 ? `En attente de ${n} joueur${n > 1 ? 's' : ''}…` : 'La partie commence !';
+    }
   };
 
   replace(
@@ -242,6 +306,8 @@ export function lobbyScreen(
         ),
         waiting,
         seats,
+        launchNote,
+        h('div', { class: 'btn-row' }, btnLaunch),
         h(
           'button',
           { class: 'btn btn-danger', type: 'button', onclick: options.onLeave },

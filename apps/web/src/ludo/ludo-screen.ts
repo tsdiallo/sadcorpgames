@@ -105,7 +105,14 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
       ),
     );
     try {
-      enterRoom(await OnlineSession.create('ludo', { type: 'create_room', game: 'ludo', options }));
+      // Lot 3 : le créateur lance la partie depuis la salle d'attente.
+      enterRoom(
+        await OnlineSession.create('ludo', {
+          type: 'create_room',
+          game: 'ludo',
+          options: { ...options, startMode: 'host' },
+        }),
+      );
     } catch (err) {
       startSetup();
       toast(describeOnlineError(err), 6000);

@@ -2013,3 +2013,57 @@ dialog.end-screen {
 .end-quests li.is-done {
   font-weight: var(--weight-strong);
 }
+
+/* Salle d'attente : un siège par ligne, sa couleur, et le bouton pour le prendre. */
+.lobby-seat {
+  --player: var(--accent);
+  min-height: var(--touch);
+}
+
+.lobby-seat-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seat-chip {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--glass-edge);
+  background: var(--surface-2);
+}
+
+.seat-chip.seat-w {
+  background: #f4f1ea;
+}
+.seat-chip.seat-b {
+  background: #1c1f26;
+}
+.seat-chip.seat-red {
+  background: #d9433d;
+}
+.seat-chip.seat-green {
+  background: #2b9a57;
+}
+.seat-chip.seat-yellow {
+  background: #e4b020;
+}
+.seat-chip.seat-blue {
+  background: #2f6bd3;
+}
+
+.btn.btn-small {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 0.88rem;
+}
+
+@media (pointer: coarse) {
+  .btn.btn-small {
+    min-height: var(--touch);
+  }
+}
