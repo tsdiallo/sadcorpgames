@@ -577,6 +577,11 @@ function gameScreen(
   );
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
   const btnHome = h('button', { class: 'btn', type: 'button' }, 'Quitter');
+  // En ligne : « Abandonner » retire le joueur du classement ; « Quitter » laisse l'ordinateur
+  // continuer à sa place.
+  const btnResign = online
+    ? h('button', { class: 'btn btn-danger', type: 'button' }, 'Abandonner')
+    : null;
 
   // En ligne avec un seul humain : partie arbitrée contre l'IA du serveur (G6), pas « en ligne ».
   const arbitrated =
@@ -617,7 +622,7 @@ function gameScreen(
     overlay: [btnRoll],
     float: [banner?.element ?? null, handoff, resultBox, moveList],
     recenter: btnView,
-    actions: [online ? null : btnNew],
+    actions: [online ? btnResign : btnNew],
     sections: [
       h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),
       h('details', { open: true }, h('summary', {}, 'Journal'), history),
@@ -733,6 +738,10 @@ function gameScreen(
     turnPill.classList.add('player-pill');
 
     const canAct = humanCanAct();
+    if (btnResign) {
+      btnResign.disabled =
+        over || (online !== undefined && (g.resigned ?? []).includes(online.color));
+    }
     replace(
       turnPill,
       h('span', {
@@ -965,6 +974,20 @@ function gameScreen(
       announce(e.message.summary);
     }
   });
+  btnResign?.addEventListener('click', () => {
+    if (!online || busy) return;
+    busy = true;
+    void confirmDialog({
+      title: 'Abandonner ?',
+      message: 'Tu te retires de la partie et du classement. Les autres joueurs continuent.',
+      confirmLabel: 'Abandonner',
+      danger: true,
+    }).then((ok) => {
+      busy = false;
+      if (ok) online.session.send({ type: 'resign' });
+    });
+  });
+
   step();
 
   // Transition d'entrée : le plateau arrive en travelling avec un fondu.
@@ -978,7 +1001,8 @@ function gameScreen(
           busy = true;
           const ok = await confirmDialog({
             title: 'Quitter la salle ?',
-            message: 'Tu quittes la partie en ligne : ta place sera reprise par l’ordinateur.',
+            message:
+              'L’ordinateur continue la partie à ta place. Pour te retirer du classement, choisis plutôt « Abandonner ».',
             confirmLabel: 'Quitter la salle',
             danger: true,
           });

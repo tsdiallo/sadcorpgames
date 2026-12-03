@@ -321,60 +321,191 @@ export function seatSubject(session: OnlineSession, seat: string): SeatSubject {
 /** Accord du verbe : `agree(s, 'est', 'sont')`. */
 export const agree = (s: SeatSubject, one: string, many: string): string => (s.plural ? many : one);
 
+/** « 1 min 30 s », « 45 s ». */
+export function formatWait(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const min = Math.floor(s / 60);
+  const rest = s % 60;
+  if (min === 0) return `${rest} s`;
+  return rest === 0 ? `${min} min` : `${min} min ${rest} s`;
+}
+
+interface Away {
+  seat: string;
+  since: number;
+  graceSeconds: number | undefined;
+  claimAfterSeconds: number | undefined;
+  handOverAfterSeconds: number | undefined;
+}
+
 /**
  * Bandeau d'état réseau pour les parties en ligne : connexion perdue / rétablie, adversaire
- * déconnecté, avertissement d'inactivité, salle disparue. Ton : court, chaleureux, jamais technique.
+ * déconnecté (avec, selon le jeu, « Réclamer la victoire » ou « Confier sa place à
+ * l'ordinateur » une fois le délai passé), ordinateur qui joue pour toi (« Reprendre la main »),
+ * salle disparue. Ton : court, chaleureux, jamais technique.
  */
 export function onlineBanner(session: OnlineSession): {
   element: HTMLElement;
   dispose: () => void;
 } {
   const who = (seat: string): SeatSubject => seatSubject(session, seat);
-  const element = h('div', { class: 'result net-banner', role: 'status', hidden: true });
-  let opponentAway: string | null = null;
-  const show = (text: string | null): void => {
-    element.hidden = text === null;
-    element.textContent = text ?? '';
+  const text = h('span', {});
+  const action = h('button', { class: 'btn btn-primary', type: 'button', hidden: true });
+  const element = h(
+    'div',
+    { class: 'result net-banner', role: 'status', hidden: true },
+    text,
+    action,
+  );
+  let away: Away | null = null;
+  let autoplayMine = false;
+  /** Message prioritaire (connexion perdue, salle disparue…) : remplace le reste. */
+  let override: string | null = null;
+  let onAction: (() => void) | null = null;
+  let ticker: number | null = null;
+
+  const setAction = (label: string | null, fn: (() => void) | null): void => {
+    action.hidden = label === null;
+    action.textContent = label ?? '';
+    onAction = fn;
   };
+  action.addEventListener('click', () => onAction?.());
+
+  const awayText = (a: Away): { line: string; button: string | null; fn: (() => void) | null } => {
+    const p = who(a.seat);
+    const waited = (Date.now() - a.since) / 1000;
+    const head = `${p.name} ${agree(p, 'a', 'ont')} perdu la connexion, on ${agree(p, 'l’', 'les ')}attend…`;
+    if (a.claimAfterSeconds !== undefined) {
+      const left = a.claimAfterSeconds - waited;
+      return left > 0
+        ? {
+            line: `${head} Tu pourras réclamer la victoire dans ${formatWait(left)}.`,
+            button: null,
+            fn: null,
+          }
+        : {
+            line: `${head} Tu peux attendre encore, ou réclamer la victoire.`,
+            button: 'Réclamer la victoire',
+            fn: () => session.send({ type: 'claim_victory' }),
+          };
+    }
+    if (a.handOverAfterSeconds !== undefined) {
+      const left = a.handOverAfterSeconds - waited;
+      return left > 0
+        ? {
+            line: `${head} Si ${agree(p, 'il ne revient', 'ils ne reviennent')} pas, tu pourras confier sa place à l’ordinateur dans ${formatWait(left)}.`,
+            button: null,
+            fn: null,
+          }
+        : {
+            line: `${head} Pour ne pas bloquer la partie, tu peux confier sa place à l’ordinateur.`,
+            button: 'Confier sa place à l’ordinateur',
+            fn: () => session.send({ type: 'hand_to_ai', seat: a.seat as LudoColor }),
+          };
+    }
+    if (session.game === 'ludo') {
+      return {
+        line: `${head} En attendant, l’ordinateur jouera pour ${agree(p, 'lui', 'eux')} à son tour.`,
+        button: null,
+        fn: null,
+      };
+    }
+    // Un compte garde sa place 24 h (il reprendra la partie), un invité 3 minutes.
+    const g = a.graceSeconds ?? 180;
+    const kept = g >= 3600 ? `${Math.round(g / 3600)} h` : `${Math.round(g / 60)} min`;
+    return {
+      line: `${head} ${agree(p, 'Sa', 'Leur')} place est gardée ${kept}.`,
+      button: null,
+      fn: null,
+    };
+  };
+
+  const render = (): void => {
+    let line: string | null = null;
+    let button: string | null = null;
+    let fn: (() => void) | null = null;
+    if (override !== null) line = override;
+    else if (autoplayMine) {
+      line = 'L’ordinateur joue pour toi en attendant. Reprends la main quand tu veux.';
+      button = 'Reprendre la main';
+      fn = () => session.send({ type: 'resume_control' });
+    } else if (away) ({ line, button, fn } = awayText(away));
+    element.hidden = line === null;
+    text.textContent = line ?? '';
+    setAction(button, fn);
+    // Compte à rebours visible tant qu'un délai court.
+    const counting =
+      override === null &&
+      !autoplayMine &&
+      away !== null &&
+      (away.claimAfterSeconds !== undefined || away.handOverAfterSeconds !== undefined) &&
+      button === null;
+    if (counting && ticker === null) ticker = window.setInterval(render, 1000);
+    if (!counting && ticker !== null) {
+      window.clearInterval(ticker);
+      ticker = null;
+    }
+  };
+
+  const syncAutoplay = (): void => {
+    const mine = session.seats.find((x) => x.seat === session.mySeat);
+    autoplayMine = mine?.autoplay === true;
+  };
+
   const off = session.on((e) => {
     if (e.kind === 'status') {
-      if (e.status === 'reconnecting') show('Connexion perdue, on se reconnecte…');
+      if (e.status === 'reconnecting') override = 'Connexion perdue, on se reconnecte…';
       else if (e.status === 'failed')
-        show('Le serveur ne répond pas. Vérifie ta connexion, puis recharge la page.');
-      else if (e.status === 'open') show(opponentAway);
+        override = 'Le serveur ne répond pas. Vérifie ta connexion, puis recharge la page.';
+      else if (e.status === 'open') override = null;
+    } else if (e.kind === 'room') {
+      syncAutoplay();
+      // Un absent revenu (ou parti pour de bon) n'est plus attendu.
+      if (
+        away &&
+        !e.room.seats.some((x) => x.seat === away?.seat && x.kind === 'human' && !x.connected)
+      )
+        away = null;
     } else if (e.kind === 'moved') {
-      show(
-        'Ta place a été reprise dans un autre onglet ou sur un autre appareil. Cet onglet ne joue plus : continue là-bas, ou recharge cette page pour revenir ici.',
-      );
+      override =
+        'Ta place a été reprise dans un autre onglet ou sur un autre appareil. Cet onglet ne joue plus : continue là-bas, ou recharge cette page pour revenir ici.';
     } else if (e.kind === 'lost') {
-      show(
-        'Cette salle n’existe plus (le serveur a sans doute redémarré). Reviens à l’accueil pour créer une nouvelle salle.',
-      );
+      override =
+        'Cette salle n’existe plus (le serveur a sans doute redémarré). Reviens à l’accueil pour créer une nouvelle salle.';
     } else if (e.kind === 'message') {
       const m = e.message;
       if (m.type === 'opponent_disconnected') {
-        // G5 : un compte garde sa place 24 h (il reprendra la partie), un invité 3 minutes.
-        const p = who(m.seat);
-        const kept =
-          (m.graceSeconds ?? 180) >= 3600
-            ? `${Math.round((m.graceSeconds ?? 0) / 3600)} h`
-            : `${Math.round((m.graceSeconds ?? 180) / 60)} min`;
-        opponentAway = `${p.name} ${agree(p, 'a', 'ont')} perdu la connexion, on ${agree(p, 'l’', 'les ')}attend… ${agree(p, 'Sa', 'Leur')} place est gardée ${kept}.`;
-        show(opponentAway);
+        away = {
+          seat: m.seat,
+          since: Date.now(),
+          graceSeconds: m.graceSeconds,
+          claimAfterSeconds: m.claimAfterSeconds,
+          handOverAfterSeconds: m.handOverAfterSeconds,
+        };
       } else if (m.type === 'opponent_reconnected') {
-        opponentAway = null;
-        show(null);
+        if (away?.seat === m.seat) away = null;
         const p = who(m.seat);
         toast(`${p.name} ${agree(p, 'est', 'sont')} de retour.`);
       } else if (m.type === 'seat_replaced_by_ai') {
-        opponentAway = null;
-        show(null);
-        toast(`L’ordinateur prend la place ${who(m.seat).of}.`);
+        if (away?.seat === m.seat) away = null;
+        if (m.seat === session.mySeat) autoplayMine = true;
+        else toast(`L’ordinateur joue à la place ${who(m.seat).of}.`);
+      } else if (m.type === 'seat_restored') {
+        if (m.seat === session.mySeat) {
+          autoplayMine = false;
+          toast('Tu as repris la main.');
+        } else {
+          const p = who(m.seat);
+          toast(`${p.name} ${agree(p, 'reprend', 'reprennent')} la main.`);
+        }
       } else if (m.type === 'inactivity_warning') {
         const p = who(m.seat);
+        const mine = m.seat === session.mySeat;
         toast(
-          m.seat === session.mySeat
-            ? `À toi de jouer : sans action dans ${m.secondsLeft} s, tu perds ta place.`
+          mine
+            ? session.game === 'ludo'
+              ? `À toi de jouer ! Sans action dans ${m.secondsLeft} s, l’ordinateur jouera pour toi.`
+              : `À toi de jouer ! Sans coup dans ${m.secondsLeft} s, la partie sera perdue.`
             : `${p.name} ${agree(p, 'doit', 'doivent')} jouer dans ${m.secondsLeft} s.`,
           5000,
         );
@@ -382,6 +513,13 @@ export function onlineBanner(session: OnlineSession): {
         toast(m.message);
       }
     }
+    render();
   });
-  return { element, dispose: off };
+  return {
+    element,
+    dispose: () => {
+      off();
+      if (ticker !== null) window.clearInterval(ticker);
+    },
+  };
 }

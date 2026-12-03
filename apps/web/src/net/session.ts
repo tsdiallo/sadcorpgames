@@ -26,12 +26,36 @@ export type SessionEvent =
  */
 export type SeatChoice = 'auto' | 'mine' | 'other';
 
+/** Actions de jeu : chacune porte un identifiant, pour que le serveur ne l'applique qu'une fois. */
+const ACTIONS = new Set<ClientMessage['type']>([
+  'chess_move',
+  'ludo_roll',
+  'ludo_choose_token',
+  'resign',
+  'offer_draw',
+  'accept_draw',
+  'decline_draw',
+  'claim_victory',
+  'resume_control',
+  'hand_to_ai',
+]);
+
+/** Identifiant d'action unique (8 à 64 caractères [A-Za-z0-9_-]). */
+export function newActionId(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export class OnlineSession {
   room: RoomState | null = null;
   state: unknown = null;
   private readonly listeners = new Set<(e: SessionEvent) => void>();
   private readonly offs: (() => void)[] = [];
   private disposed = false;
+  /** Actions envoyées sans accusé de réception : renvoyées (même identifiant) après reconnexion. */
+  private readonly pending = new Map<string, ClientMessage>();
+  private rejoining = false;
 
   private constructor(
     readonly game: 'chess' | 'ludo',
@@ -42,7 +66,10 @@ export class OnlineSession {
     this.offs.push(
       client.onMessage((m) => this.receive(m)),
       client.onStatus((status) => this.emit({ kind: 'status', status })),
-      client.onReopen(() => this.client.send(this.joinMessage())),
+      client.onReopen(() => {
+        this.rejoining = true;
+        this.client.send(this.joinMessage());
+      }),
     );
   }
 
@@ -118,7 +145,18 @@ export class OnlineSession {
     return () => this.listeners.delete(fn);
   }
 
+  /**
+   * Envoie un message. Une action de jeu reçoit un identifiant et reste en attente jusqu'à
+   * l'accusé de réception : si la connexion tombe entre-temps, elle est renvoyée telle quelle
+   * après la reconnexion, et le serveur ne l'applique pas deux fois.
+   */
   send(message: ClientMessage): boolean {
+    if (ACTIONS.has(message.type) && !('actionId' in message && message.actionId)) {
+      const actionId = newActionId();
+      const withId = { ...message, actionId } as ClientMessage;
+      this.pending.set(actionId, withId);
+      return this.client.send(withId);
+    }
     return this.client.send(message);
   }
 
@@ -144,10 +182,16 @@ export class OnlineSession {
   }
 
   private receive(m: ServerMessage): void {
-    if (m.type === 'room_state') {
+    if (m.type === 'ack') {
+      this.pending.delete(m.actionId);
+    } else if (m.type === 'room_state') {
       this.room = m;
       this.playerId = m.you.playerId;
       saveIdentity(m.code, m.you.playerId);
+      if (this.rejoining) {
+        this.rejoining = false;
+        for (const action of this.pending.values()) this.client.send(action);
+      }
       this.emit({ kind: 'room', room: m });
     } else if (m.type === 'game_state') {
       this.state = m.state;
