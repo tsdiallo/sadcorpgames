@@ -25,6 +25,7 @@ import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
 import { turnAlert } from '../net/turn-alert';
+import { endPanel, watchRounds } from '../net/endgame';
 import { chessClocks } from '../net/timers';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
@@ -76,7 +77,10 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
     );
 
   // --- En ligne (étape E)
+  let offRounds: (() => void) | null = null;
   const leaveRoom = (): void => {
+    offRounds?.();
+    offRounds = null;
     session?.leave();
     session = null;
     ctx.navigate('/chess');
@@ -100,6 +104,15 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
           : {}),
       });
     };
+    // Revanche : nouvelle partie dans la même salle, couleurs inversées.
+    offRounds?.();
+    offRounds = watchRounds(s, () => {
+      started = false;
+      startOnline();
+      if (s.mySeat === 'w' || s.mySeat === 'b') {
+        toast(`Nouvelle partie : tu joues les ${COLOR_NAME[s.mySeat]}.`);
+      }
+    });
     if (s.room?.started && s.state) startOnline();
     else {
       show(() =>
@@ -313,6 +326,11 @@ function gameScreen(
   const btnResign = h('button', { class: 'btn btn-danger', type: 'button' }, 'Abandonner');
   const btnNew = h('button', { class: 'btn', type: 'button' }, 'Nouvelle partie');
   const btnPgn = h('button', { class: 'btn', type: 'button' }, 'Copier le PGN');
+  const btnPgnFile = h('button', { class: 'btn', type: 'button' }, 'Télécharger le PGN');
+  // Fin de partie en ligne : résumé, revanche, PGN (lot 3).
+  const btnPgnEnd = h('button', { class: 'btn', type: 'button' }, 'Copier le PGN');
+  const btnPgnEndFile = h('button', { class: 'btn', type: 'button' }, 'Télécharger');
+  const end = online ? endPanel(online.session, [btnPgnEnd, btnPgnEndFile]) : null;
   const btnHome = h('button', { class: 'btn', type: 'button' }, 'Accueil');
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
@@ -361,7 +379,7 @@ function gameScreen(
         { open: true },
         h('summary', {}, 'Historique et PGN'),
         historyList,
-        h('div', { class: 'btn-row', style: 'margin-top:8px' }, btnPgn),
+        h('div', { class: 'btn-row', style: 'margin-top:8px' }, btnPgn, btnPgnFile),
       ),
       h(
         'details',
@@ -566,7 +584,7 @@ function gameScreen(
       resultBox.hidden = true;
     } else {
       const r = describeResult(game.status, game.winner, game.endReason);
-      replace(resultBox, h('strong', {}, r.title), r.detail, resultActions);
+      replace(resultBox, h('strong', {}, r.title), r.detail, end?.element ?? null, resultActions);
       resultBox.hidden = false;
     }
 
@@ -613,6 +631,8 @@ function gameScreen(
     }
     btnResign.disabled = !playing;
     btnPgn.disabled = game.moves.length === 0;
+    btnPgnFile.disabled = game.moves.length === 0;
+    btnPgnEnd.hidden = btnPgnEndFile.hidden = game.moves.length === 0;
   };
 
   // --- Abonnement au store : sauvegarde, rendu 3D, annonces
@@ -916,7 +936,7 @@ function gameScreen(
       }),
   );
 
-  btnPgn.addEventListener('click', () => {
+  const copyPgn = (): void => {
     const pgn = store.getState().game.pgn;
     const fallback = (): void =>
       void withDialog(() =>
@@ -929,7 +949,22 @@ function gameScreen(
     } else {
       fallback();
     }
-  });
+  };
+  /** Fichier .pgn créé dans le navigateur (aucun envoi). */
+  const downloadPgn = (): void => {
+    const pgn = store.getState().game.pgn;
+    const day = new Date().toISOString().slice(0, 10);
+    const url = URL.createObjectURL(new Blob([`${pgn}\n`], { type: 'application/x-chess-pgn' }));
+    const a = h('a', { href: url, download: `partie-echecs-${day}.pgn` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  btnPgn.addEventListener('click', copyPgn);
+  btnPgnEnd.addEventListener('click', copyPgn);
+  btnPgnFile.addEventListener('click', downloadPgn);
+  btnPgnEndFile.addEventListener('click', downloadPgn);
 
   // Toujours accessible, même pendant la réflexion du moteur.
   btnHome.addEventListener('click', () => ctx.navigate('/'));
@@ -994,6 +1029,7 @@ function gameScreen(
       players?.dispose();
       timers?.dispose();
       alerts?.dispose();
+      end?.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       layout.dispose();
       view.dispose();

@@ -64,6 +64,8 @@ describe('revanche aux échecs', () => {
   it('part quand les deux joueurs ont voté, couleurs inversées', () => {
     const { a, b } = chessPair();
     a.act({ type: 'resign' });
+    expect(a.socket.last('room_state')?.series).toMatchObject({ round: 1, moves: 0 });
+    expect(a.socket.last('room_state')?.series?.endedAt).toEqual(expect.any(Number));
     b.send({ type: 'rematch', want: true });
     expect(a.socket.last('room_state')?.series).toMatchObject({ round: 1, votes: ['b'] });
     expect(stateOf(a).status).toBe('resigned');
@@ -73,6 +75,7 @@ describe('revanche aux échecs', () => {
     expect(stateOf(a)).toMatchObject({ status: 'playing', moves: [] });
     const series = a.socket.last('room_state')?.series;
     expect(series).toMatchObject({ round: 2, votes: [], belle: false, endedAt: null });
+    expect(series?.moves).toBeUndefined();
   });
 
   it('« la belle » après une revanche gagnée par l’autre', () => {

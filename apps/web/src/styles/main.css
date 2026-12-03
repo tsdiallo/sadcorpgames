@@ -2346,3 +2346,23 @@ dialog.end-screen {
     transition: none;
   }
 }
+
+/* Lot 3 : fin de partie en ligne (résumé, revanche). */
+.end-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.end-panel[hidden] {
+  display: none;
+}
+
+.end-summary {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.end-votes:empty {
+  display: none;
+}

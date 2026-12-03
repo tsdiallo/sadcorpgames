@@ -484,6 +484,10 @@ export class LudoRoom extends Room {
     );
   }
 
+  protected override summaryMoves(): number {
+    return this.allEvents.filter((e) => e.type === 'roll').length;
+  }
+
   protected resetMatch(): void {
     if (this.aiTimer) clearTimeout(this.aiTimer);
     if (this.takeoverTimer) clearTimeout(this.takeoverTimer);

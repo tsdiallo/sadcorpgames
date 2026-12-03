@@ -31,6 +31,7 @@ import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
 import { turnAlert } from '../net/turn-alert';
+import { endPanel, watchRounds } from '../net/endgame';
 import { ludoTurnTimer } from '../net/timers';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
@@ -70,7 +71,10 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
     );
 
   // --- En ligne (étape E)
+  let offRounds: (() => void) | null = null;
   const leaveRoom = (): void => {
+    offRounds?.();
+    offRounds = null;
     session?.leave();
     session = null;
     ctx.navigate('/ludo');
@@ -86,6 +90,16 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
       started = true;
       startGame(game, { session: s, color, onLeave: leaveRoom });
     };
+    // Revanche : nouvelle partie dans la même salle, le premier joueur tourne.
+    offRounds?.();
+    offRounds = watchRounds(s, () => {
+      started = false;
+      startOnline();
+      const color = s.mySeat as LudoColor | null;
+      if (color && COLORS.includes(color)) {
+        toast(`Nouvelle partie : tu joues ${COLOR_NAMES_FR[color]}.`);
+      }
+    });
     if (s.room?.started && s.state) startOnline();
     else {
       show(() =>
@@ -596,6 +610,7 @@ function gameScreen(
   const banner = online ? onlineBanner(online.session) : null;
   const players = online ? playersPanel(online.session) : null;
   const alerts = online ? turnAlert(online.session) : null;
+  const end = online ? endPanel(online.session) : null;
   const timers = online ? ludoTurnTimer(online.session) : null;
 
   // --- Structure
@@ -906,6 +921,7 @@ function gameScreen(
         resultBox,
         h('strong', {}, `${COLOR_NAMES_FR[g.winner]} gagne !`),
         h('ol', { class: 'ranking' }, ...g.rank.map((c) => h('li', {}, COLOR_NAMES_FR[c]))),
+        end?.element ?? null,
         resultActions,
       );
       resultBox.hidden = false;
@@ -917,6 +933,7 @@ function gameScreen(
         finishedCount(g, g.winner) === 4
           ? 'Ses 4 pions sont arrivés.'
           : 'Par abandon de l’adversaire.',
+        end?.element ?? null,
         resultActions,
       );
       resultBox.hidden = false;
@@ -1222,6 +1239,7 @@ function gameScreen(
       players?.dispose();
       timers?.dispose();
       alerts?.dispose();
+      end?.dispose();
       layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       view.dispose();

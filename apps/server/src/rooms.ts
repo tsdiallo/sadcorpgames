@@ -98,6 +98,7 @@ export abstract class Room {
   /** Gagnant de chaque partie de la série (identité interne du membre, jamais diffusée). */
   private readonly winners: (string | null)[] = [];
   private endedAt: Date | null = null;
+  private endMoves = 0;
   private readonly rematchVotes = new Set<Seat>();
   /** Persistance de la partie (début, progression, fin) ; absente dans certains tests. */
   store: GameStore | null = null;
@@ -132,6 +133,10 @@ export abstract class Room {
   }
   /** Juste avant le lancement par le créateur : les sièges vides passent à l'ordinateur. */
   protected beforeLaunch(): void {}
+  /** Résumé de fin : nombre de coups (échecs : demi-coups ; Ludo : lancers de dé). */
+  protected summaryMoves(): number {
+    return this.result().plies;
+  }
   /** Revanche : nouvelle place de chaque membre (couleurs inversées, premier joueur suivant…). */
   protected abstract rematchSeats(): Map<Member, Seat>;
   /** Revanche : efface la partie finie (état, minuteurs) avant de relancer. */
@@ -624,6 +629,7 @@ export abstract class Room {
     this.presenceChanged();
     const r = this.result();
     this.endedAt = new Date();
+    this.endMoves = this.summaryMoves();
     const winner = this.isOver() && r.winner ? this.members.find((m) => m.seat === r.winner) : null;
     this.winners[this.round - 1] = winner ? winner.playerId : null;
     this.store?.finished({
@@ -658,6 +664,7 @@ export abstract class Room {
       votes: [...this.rematchVotes],
       // La revanche (2e partie) a été gagnée par un autre que la première : place à la belle.
       belle: this.round === 2 && Boolean(first && second && first !== second),
+      ...(this.endedAt ? { moves: this.endMoves } : {}),
     };
   }
 

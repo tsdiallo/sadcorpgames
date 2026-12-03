@@ -298,6 +298,8 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
         endedAt: z.number().int().nonnegative().nullable(),
         votes: z.array(seatSchema),
         belle: z.boolean(),
+        /** Partie finie : coups joués (échecs : demi-coups ; Ludo : lancers de dé). */
+        moves: z.number().int().nonnegative().optional(),
       })
       .optional(),
   }),
