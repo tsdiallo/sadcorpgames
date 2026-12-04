@@ -1,7 +1,9 @@
 import {
   CHAT_MAX,
+  EMOTES,
   QUICK_PHRASES,
   REACTIONS,
+  type Emote,
   type ChatEntry,
   type QuickPhrase,
   type Seat,
@@ -26,6 +28,21 @@ export type ChatInfo = NonNullable<Extract<ServerMessage, { type: 'room_state' }
 /** Durées d'affichage des bulles près de l'avatar. */
 export const BUBBLE_MS = 4500;
 export const REACTION_MS = 2500;
+/**
+ * Lot 5 : emotes, icônes animées sans voix. Le glyphe est un emoji du système (aucun fichier),
+ * le mouvement est en CSS (coupé en mode réduit) ; le sens est toujours dit en texte (étiquette).
+ */
+export const EMOTE_LOOK: Record<Emote, { glyph: string; label: string }> = {
+  bravo: { glyph: '👏', label: 'Bravo' },
+  reflexion: { glyph: '🤔', label: 'Je réfléchis' },
+  feu: { glyph: '🔥', label: 'En feu' },
+  salut: { glyph: '👋', label: 'Salut' },
+};
+
+export function isEmote(value: string): value is Emote {
+  return (EMOTES as readonly string[]).includes(value);
+}
+
 /** Longueur d'une bulle : la suite reste lisible dans le tiroir. */
 const BUBBLE_CHARS = 60;
 
@@ -127,6 +144,19 @@ export function chatUi(session: OnlineSession): ChatUi {
           onclick: () => send({ type: 'chat_react', reaction: r }),
         },
         r,
+      ),
+    ),
+    ...EMOTES.map((e) =>
+      h(
+        'button',
+        {
+          class: `btn btn-small chat-react chat-emote-btn emote-${e}`,
+          type: 'button',
+          'aria-label': `Emote : ${EMOTE_LOOK[e].label}`,
+          title: EMOTE_LOOK[e].label,
+          onclick: () => send({ type: 'chat_react', reaction: e }),
+        },
+        h('span', { class: 'chat-emote', 'aria-hidden': 'true' }, EMOTE_LOOK[e].glyph),
       ),
     ),
   );
@@ -332,6 +362,13 @@ export function chatUi(session: OnlineSession): ChatUi {
     bubbleFor(seat) {
       const b = bubbles.get(seat);
       if (!b) return null;
+      if (b.reaction && isEmote(b.text)) {
+        return h(
+          'span',
+          { class: 'chat-bubble is-reaction is-emote', 'aria-hidden': 'true' },
+          h('span', { class: `chat-emote emote-${b.text}` }, EMOTE_LOOK[b.text].glyph),
+        );
+      }
       return h(
         'span',
         { class: `chat-bubble${b.reaction ? ' is-reaction' : ''}`, 'aria-hidden': 'true' },

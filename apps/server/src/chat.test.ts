@@ -116,6 +116,22 @@ describe('chat d’une salle', () => {
     expect(b.socket.sent.filter((m) => m.type === 'chat_reaction')).toHaveLength(4);
   });
 
+  it('emotes (Lot 5) : icônes de la liste seulement, même débit que les réactions', () => {
+    const { a, b } = pair();
+    a.send({ type: 'chat_react', reaction: 'bravo' });
+    expect(b.socket.last('chat_reaction')).toEqual({
+      type: 'chat_reaction',
+      seat: 'w',
+      reaction: 'bravo',
+    });
+    // Aucun texte libre par ce canal : un identifiant hors liste n'est jamais relayé.
+    const before = b.socket.sent.filter((m) => m.type === 'chat_reaction').length;
+    a.send({ type: 'chat_react', reaction: 'insulte' } as never);
+    expect(b.socket.sent.filter((m) => m.type === 'chat_reaction')).toHaveLength(before);
+    for (let i = 0; i < 10; i++) a.send({ type: 'chat_react', reaction: 'feu' });
+    expect(b.socket.sent.filter((m) => m.type === 'chat_reaction').length).toBeLessThanOrEqual(4);
+  });
+
   it('couper un joueur : plus rien de lui, pour soi seulement, historique compris', () => {
     const { a, b, client, code } = pair();
     a.send({ type: 'chat_quick', phrase: 'bravo' });

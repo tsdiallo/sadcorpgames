@@ -2774,3 +2774,90 @@ dialog.end-screen {
 .my-voice-line .btn-row {
   grid-column: 1 / -1;
 }
+
+/* Lot 5 : emotes animées (sans voix). Mouvement court, coupé en mode réduit. */
+.chat-emote {
+  display: inline-block;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.chat-bubble.is-emote .chat-emote {
+  font-size: 1.8rem;
+  animation: 0.9s ease-in-out 2 both;
+}
+
+.chat-bubble.is-emote .emote-bravo {
+  animation-name: emote-clap;
+}
+
+.chat-bubble.is-emote .emote-reflexion {
+  animation-name: emote-tilt;
+}
+
+.chat-bubble.is-emote .emote-feu {
+  animation-name: emote-flicker;
+}
+
+.chat-bubble.is-emote .emote-salut {
+  animation-name: emote-wave;
+  transform-origin: 70% 80%;
+}
+
+@keyframes emote-clap {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  25%,
+  75% {
+    transform: scale(1.25);
+  }
+  50% {
+    transform: scale(0.9);
+  }
+}
+
+@keyframes emote-tilt {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  50% {
+    transform: rotate(-14deg) translateY(-2px);
+  }
+}
+
+@keyframes emote-flicker {
+  0%,
+  100% {
+    transform: scale(1) translateY(0);
+  }
+  30% {
+    transform: scale(1.12, 0.94) translateY(1px);
+  }
+  60% {
+    transform: scale(0.94, 1.12) translateY(-3px);
+  }
+}
+
+@keyframes emote-wave {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20%,
+  60% {
+    transform: rotate(18deg);
+  }
+  40%,
+  80% {
+    transform: rotate(-10deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-bubble.is-emote .chat-emote {
+    animation: none;
+  }
+}

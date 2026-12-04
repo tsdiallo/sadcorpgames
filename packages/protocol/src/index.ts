@@ -122,7 +122,14 @@ export const QUICK_PHRASES = {
 export type QuickPhrase = keyof typeof QUICK_PHRASES;
 const quickPhraseSchema = z.enum(Object.keys(QUICK_PHRASES) as [QuickPhrase, ...QuickPhrase[]]);
 export const REACTIONS = ['👍', '😂', '😮', 'GG'] as const;
-const reactionSchema = z.enum(REACTIONS);
+/**
+ * Lot 5 : emotes, des icônes animées sans voix ni texte libre (aucun risque de toxicité). Même
+ * canal et même débit que les réactions, validées par le serveur.
+ */
+export const EMOTES = ['bravo', 'reflexion', 'feu', 'salut'] as const;
+export type Emote = (typeof EMOTES)[number];
+const reactionSchema = z.enum([...REACTIONS, ...EMOTES]);
+export type Reaction = z.infer<typeof reactionSchema>;
 export const REPORT_REASONS = ['insulte', 'spam', 'autre'] as const;
 
 /** Décalage de l'heure locale sur UTC, en minutes (heure locale = UTC + décalage). */
