@@ -1032,6 +1032,48 @@ rang 0. Purement visuel : aucune règle ne lit le rang.
   et 720 particules, image médiane de 7 ms ; en mobile émulé, au plus 4 effets et 208 particules.
   Testé par `visual/moments.visual.ts`.
 
+### Voix, leitmotiv et emotes (Lot 5)
+
+Répliques courtes aux moments forts, dites par un **pack de voix** équipé comme un cosmétique
+(emplacement « Voix » de la boutique) :
+
+| Moment                             | Réplique (pack de base) |
+| ---------------------------------- | ----------------------- |
+| Prise (échecs, Ludo)               | « I got you! »          |
+| Échec                              | « Échec ! »             |
+| Mat, ou victoire d'un autre (Ludo) | « Bien joué » (perdant) |
+| Deux prises de suite (Ludo)        | « Combo ! »             |
+| Pion à la maison (Ludo)            | « On rentre ! »         |
+
+| Pack         | Prix          | Voix                                                           |
+| ------------ | ------------- | -------------------------------------------------------------- |
+| Commentateur | Objet de base | Synthèse du navigateur, débit vif                              |
+| Robot        | 250 Jetons    | Synthèse grave et métallique, précédée d'un bip (WebAudio)     |
+| Griot        | 250 Jetons    | Synthèse grave et posée ; répliques en wolof une fois validées |
+| Ma voix      | Inclus        | Enregistrements du joueur, sur cet appareil seulement          |
+
+- **Sources gratuites et locales** : `speechSynthesis` du navigateur, aucun fichier de voix dans
+  le dépôt, aucun service payant ni en ligne (détails dans `ASSETS_LICENCES.md`).
+- **Répliques validées** : chaque réplique a un drapeau `validated` (`apps/web/src/voice/packs.ts`).
+  Une réplique non validée n'est jamais dite : le pack retombe sur la réplique de base.
+- **« Ma voix »** : l'atelier (bouton « Enregistrer mes répliques » de la boutique) enregistre
+  2,5 s au plus par réplique avec le micro, dans IndexedDB. Rien n'est envoyé : le serveur refuse
+  de publier ce pack aux autres joueurs, qui entendent alors le Commentateur s'ils ont activé les
+  voix des autres. Objet `included` du catalogue : possédé par tous, sans achat ni écriture au
+  grand livre.
+- **Réglages** (menu ☰) : volume des voix séparé de la musique et des effets ; voix hors ligne
+  activées, voix en ligne **coupées par défaut**, voix des autres joueurs coupées par défaut.
+- **Anti-spam** : au plus une réplique toutes les 5 s ; une réplique de trop est abandonnée, sans
+  file d'attente. Seuls les coups en direct parlent (jamais un rattrapage).
+- **Sous-titre** : chaque réplique s'affiche brièvement en bas du cadre, hors plateau.
+- **Leitmotiv** : chaque Légendaire a un motif de 3 notes (champ `leitmotiv` du manifeste,
+  obligatoire pour un Légendaire et réservé à eux), décliné en prise, montée de rang (Ludo) et
+  victoire ; toujours sous 1,5 s, joué seulement chez celui qui l'a équipé. Bouton « ♫ Leitmotiv »
+  dans la boutique.
+- **Emotes sans voix** : 👏 Bravo, 🤔 Je réfléchis, 🔥 En feu, 👋 Salut, dans le tiroir de
+  discussion. Animées (coupées en mode réduit), validées par le serveur comme les réactions : liste
+  fermée, même limite de débit, aucun texte libre.
+
 ### Régression visuelle des cosmétiques
 
 Chaque vignette de la boutique (rendue depuis le modèle 3D) et deux scènes habillées (échecs,

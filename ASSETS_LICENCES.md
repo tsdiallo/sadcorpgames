@@ -16,3 +16,14 @@ Aucun fichier pour l'instant : tous les cosmétiques sont générés par le code
 
 - **RoomEnvironment** (Three.js, licence MIT) : environnement lumineux de studio calculé dans le
   navigateur pour les reflets des finitions (`apps/web/src/scene/skin-material.ts`). Aucune image.
+
+## Voix (Lot 5) : aucun fichier distribué
+
+- Les packs Commentateur, Robot et Griot sont lus par la **synthèse vocale du navigateur**
+  (`speechSynthesis`), avec les voix déjà installées sur l'appareil du joueur. Le dépôt ne
+  contient et ne télécharge aucun enregistrement ni modèle de voix ; aucun service de voix en
+  ligne n'est appelé. Le bip du Robot et les leitmotivs sont générés par WebAudio.
+- « Ma voix » : enregistrements faits par le joueur, gardés dans le navigateur (IndexedDB), jamais
+  envoyés ni inclus dans le dépôt.
+- Si un jour des voix pré-enregistrées sont ajoutées dans `packages/cosmetics/assets/`, chacune
+  aura sa ligne dans le tableau ci-dessus, avec la licence du modèle de voix vérifiée.
