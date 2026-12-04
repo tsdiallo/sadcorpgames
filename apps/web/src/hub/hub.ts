@@ -1,5 +1,6 @@
 import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
-import { readJson } from '../persist/storage';
+import { readJson, writeJson } from '../persist/storage';
+import { countUp } from '../ui/count-up';
 import { AI_LEVELS } from '../chess/engine/levels';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
@@ -55,8 +56,14 @@ export const hubScreen: ScreenFactory = (root) => {
       .then((data) => {
         if (!data) return;
         walletLink.hidden = false;
-        const n = (v: number): string => v.toLocaleString('fr-FR');
-        walletLink.textContent = `🏆 Succès · ${n(data.balance.jetons)} Jetons · ${n(data.balance.eclats)} Éclats`;
+        // Lot 2bis-b : les soldes défilent depuis la dernière valeur vue sur cet appareil.
+        const last = readJson('wallet:last') as { jetons?: number; eclats?: number } | null;
+        const jetons = h('span', {});
+        const eclats = h('span', {});
+        replace(walletLink, '🏆 Succès · ', jetons, ' Jetons · ', eclats, ' Éclats');
+        countUp(jetons, last?.jetons ?? data.balance.jetons, data.balance.jetons);
+        countUp(eclats, last?.eclats ?? data.balance.eclats, data.balance.eclats);
+        writeJson('wallet:last', data.balance);
         walletLink.setAttribute(
           'aria-label',
           `Succès et soldes : ${data.balance.jetons} Jetons, ${data.balance.eclats} Éclats`,

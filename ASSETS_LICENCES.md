@@ -14,6 +14,11 @@ Aucun fichier pour l'instant : tous les cosmétiques sont générés par le code
 
 ## Code tiers utilisé pour le rendu (pas un fichier d'`assets/`)
 
+- **Fraunces** (The Fraunces Project Authors, licence **OFL-1.1**) : police des titres du site
+  (Lot 2bis-b), graisse 600, jeu latin, 18 Ko, servie depuis `apps/web/public/fonts/` (aucun appel
+  à un service de polices). Source : paquet `@fontsource/fraunces` 5.3.0. Licence :
+  `licenses/fraunces.OFL.txt`.
+
 - **qrcode-generator** 2.0.4 (Kazuhiko Arase, licence MIT) : QR code du lien de la salle
   d'attente (Lot 2b), dessiné en SVG dans le navigateur. Chargé seulement à l'affichage du QR
   code. Notice : `licenses/qrcode-generator.LICENSE.txt`, copiée dans `dist/licenses/` au build.

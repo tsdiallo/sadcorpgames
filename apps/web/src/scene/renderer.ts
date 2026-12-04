@@ -147,8 +147,8 @@ export function sceneBackdrop(): Texture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const base = ctx.createLinearGradient(0, 0, size * 0.4, size);
-    base.addColorStop(0, token(style, '--bg', '#0b0e14'));
-    base.addColorStop(1, token(style, '--bg-2', '#141a26'));
+    base.addColorStop(0, token(style, '--bg', '#14110f'));
+    base.addColorStop(1, token(style, '--bg-2', '#1c1714'));
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, size, size);
     const halo = (x: number, y: number, r: number, color: string): void => {

@@ -25,7 +25,7 @@ export function initTheme(): void {
 export function applyTheme(theme: Theme, persist = true): void {
   document.documentElement.dataset['theme'] = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute('content', theme === 'light' ? '#eef0f5' : '#0b0e14');
+  meta?.setAttribute('content', theme === 'light' ? '#f5ede1' : '#14110f');
   const scheme = document.querySelector('meta[name="color-scheme"]');
   scheme?.setAttribute('content', theme);
   if (persist) writeJson(KEY, theme);
