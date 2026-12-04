@@ -38,6 +38,7 @@ import type { HunterStyle, MatStyle, ParticleStyle } from '../cosmetics/store';
 import { HunterMarks, hunterTrail, rankLossBurst } from './hunter-marks';
 import { haptic } from '../ui/haptics';
 import { BoardStage } from '../scene/board-stage';
+import { cancelEffect, noteEffect, noteTap, setProbeTarget } from '../scene/probe';
 import { FxLayer, type FxOwner } from '../scene/effects';
 import { showMomentBanner } from '../scene/moment-banner';
 import { punch } from '../scene/motion';
@@ -51,7 +52,7 @@ import {
   victoryStyle,
 } from './moments';
 import { getRenderer } from '../scene/renderer';
-import { easeOutCubic } from '../scene/tween';
+import { easeInOutCubic, easeOutCubic } from '../scene/tween';
 import { play } from '../ui/sound';
 import {
   LUDO_COLORS,
@@ -63,7 +64,7 @@ import {
   drawTokenLabel,
 } from './board-texture';
 import { GRID, YARD_ORIGIN, cellKey, gridPointOf, toWorld } from './layout';
-import { NORMAL_TIMINGS, type LudoTimings } from './timing';
+import { NORMAL_TIMINGS, enterMs, walkMs, type LudoTimings } from './timing';
 
 /**
  * Vue 3D du Ludo. Elle n'applique aucune règle : elle consomme la file `events` d'un état déjà
@@ -160,7 +161,8 @@ export const DIE_FACES: readonly { value: number; normal: Vector3 }[] = [
 ];
 
 export class LudoView {
-  onTokenClick: (ref: TokenRef) => void = () => {};
+  /** Pion touché ; true si le tap est pris en compte (le pion va jouer). */
+  onTokenClick: (ref: TokenRef) => boolean = () => false;
   onDieClick: () => void = () => {};
 
   private readonly stage: BoardStage;
@@ -200,6 +202,11 @@ export class LudoView {
 
   private queue: Promise<void> = Promise.resolve();
   private pending = 0;
+  /** Doigt posé sur le plateau (tactile). */
+  private touchDown = false;
+  /** Pion jouable montré par un appui long : lever le doigt dessus le joue (un seul geste). */
+  private pressed: TokenRef | null = null;
+  private readonly container: HTMLElement;
   private lastSeq: number;
   private disposed = false;
   /** Valeur actuellement montrée par le dé. */
@@ -218,6 +225,7 @@ export class LudoView {
   constructor(container: HTMLElement, initial: LudoGameState, options: LudoViewOptions) {
     this.lastSeq = initial.nextSeq - 1; // on n'anime pas l'historique d'une partie reprise
     this.look = options.look ?? { ownColors: [] };
+    this.container = container;
     // Peut lever RendererUnavailableError (WebGL indisponible).
     this.stage = new BoardStage(container, {
       boardRadius: 9.4,
@@ -334,6 +342,10 @@ export class LudoView {
     this.stage.scene.add(this.previewGroup, this.badges);
     this.stage.onPreview = (x, y) => this.onPointerPreview(x, y);
     this.stage.onPreviewEnd = () => this.preview(null);
+    // Phase de capture : vu avant le stage, qui efface l'aperçu au relâché d'un appui long.
+    container.addEventListener('pointerdown', this.onTouchDown, true);
+    container.addEventListener('pointerup', this.onTouchUp, true);
+    container.addEventListener('pointercancel', this.onTouchCancel, true);
 
     // Halo de l'écurie du joueur actif : un anneau lumineux carré, dans sa couleur.
     for (const f of HALO_FRAMES) {
@@ -391,6 +403,16 @@ export class LudoView {
     this.placeShadow(0);
 
     this.sync(initial);
+    // Sonde de réactivité : point écran d'un pion (« red-0 » : couleur-numéro) pour les tests.
+    setProbeTarget({ point: (key) => this.tokenClientPoint(key) });
+  }
+
+  /** Point client (fenêtre) du dessus d'un pion, clé « couleur-numéro » (null si inconnu). */
+  tokenClientPoint(key: string): { x: number; y: number } | null {
+    const t = this.tokens.get(key.replace('-', ':'));
+    if (!t) return null;
+    const p = t.group.position;
+    return this.stage.clientPoint(p.x, p.y + 0.3 * t.group.scale.y, p.z);
   }
 
   /** Transition d'entrée de phase (travelling + fondu). */
@@ -652,6 +674,10 @@ export class LudoView {
     if (this.benchTimer !== undefined) window.clearInterval(this.benchTimer);
     if (this.disposed) return;
     this.disposed = true;
+    setProbeTarget(null);
+    this.container.removeEventListener('pointerdown', this.onTouchDown, true);
+    this.container.removeEventListener('pointerup', this.onTouchUp, true);
+    this.container.removeEventListener('pointercancel', this.onTouchCancel, true);
     this.stopPulse?.();
     this.stopHunterTicker?.();
     this.hunters.dispose();
@@ -677,7 +703,8 @@ export class LudoView {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
         const to = this.targetOf(state, event.color, event.token);
-        await this.hop(t, to, this.t.enterMs, 0.8);
+        noteEffect('move'); // sonde : le pion part (seulement si un tap l'a demandé)
+        await this.hop(t, to, enterMs(this.t), 0.8);
         play('place');
         // Sortie avec un 6 : petit flash à la couleur du joueur (coupé en mode réduit).
         this.fx.flash(to, LUDO_COLORS_ACTIVE[event.color], this.owner(event.color), 1.1);
@@ -686,7 +713,7 @@ export class LudoView {
       case 'move': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
-        const ms = event.path.length * this.t.stepMs;
+        const ms = walkMs(event.path.length, this.t);
         const key = `${event.color}:${event.token}`;
         if (this.mine(event.color) && this.look.trail) {
           // Traînée (cosmétique) derrière MES pions.
@@ -696,6 +723,7 @@ export class LudoView {
           const style = hunterTrail(this.look.hunters?.[event.color]);
           this.fx.trail(() => t.group.position.clone(), style, ms);
         }
+        noteEffect('move'); // sonde : le pion part (seulement si un tap l'a demandé)
         await this.walk(t, event.color, event.token, event.path, state);
         return;
       }
@@ -928,8 +956,9 @@ export class LudoView {
 
   /**
    * Marche case par case le long du chemin validé par ludo-core (un petit saut par case, on peut
-   * compter les cases). Le trajet n'est jamais interrompu. Avec « réduire les animations » :
-   * le pion s'efface et réapparaît directement à l'arrivée.
+   * compter les cases). Une seule interpolation pour tout le trajet : sa durée totale est plafonnée
+   * (`walkMs`) et ne s'allonge pas quand les images sont lentes. Le trajet n'est jamais
+   * interrompu. Avec « réduire les animations » : le pion s'efface et réapparaît à l'arrivée.
    */
   private async walk(
     t: TokenMesh,
@@ -946,13 +975,37 @@ export class LudoView {
       play('place');
       return;
     }
-    for (let i = 0; i < path.length; i++) {
-      const pos = path[i] as TokenPosition;
-      const last = i === path.length - 1;
-      const step = last ? final : { ...toWorld(gridPointOf(color, token, pos)), scale: 1 };
-      await this.hop(t, step, this.t.stepMs, STEP_LIFT);
-      play('step');
-    }
+    const n = path.length;
+    if (n === 0) return;
+    const from = { x: t.group.position.x, z: t.group.position.z, scale: t.group.scale.x };
+    const points = path.map((pos, i) =>
+      i === n - 1 ? final : { ...toWorld(gridPointOf(color, token, pos)), scale: 1 },
+    );
+    let landed = 0;
+    await this.stage.tweens.run(
+      walkMs(n, this.t),
+      (k) => {
+        // Pas en cours (i) et avancement dans ce pas (u), chaque pas gardant son élan.
+        const f = k * n;
+        const i = Math.min(n - 1, Math.floor(f));
+        const u = easeInOutCubic(Math.min(1, f - i));
+        const a = i === 0 ? from : (points[i - 1] ?? from);
+        const b = points[i] ?? final;
+        t.group.position.set(
+          a.x + (b.x - a.x) * u,
+          Math.sin(Math.PI * u) * STEP_LIFT,
+          a.z + (b.z - a.z) * u,
+        );
+        t.group.scale.setScalar(a.scale + (b.scale - a.scale) * u);
+        // Un « tac » par case posée (un seul par image si plusieurs cases passent d'un coup).
+        const done = Math.min(n, Math.floor(f + 1e-9));
+        if (done > landed) {
+          landed = done;
+          play('step');
+        }
+      },
+      (x) => x,
+    );
   }
 
   /** Changement d'échelle court (apparition / disparition). */
@@ -968,7 +1021,7 @@ export class LudoView {
     t: TokenMesh,
     home: { x: number; z: number; scale: number },
   ): Promise<void> {
-    const ms = this.t.vanishMs + this.t.appearMs;
+    const ms = Math.min(this.t.vanishMs + this.t.appearMs, this.t.moveCapMs);
     if (this.stage.reducedMotion) {
       await this.pop(t, t.group.scale.x, 0.05, 80);
       t.group.position.set(home.x, 0, home.z);
@@ -1103,13 +1156,20 @@ export class LudoView {
 
   private onTap(clientX: number, clientY: number): void {
     const hits = this.stage.raycastAll(clientX, clientY, [this.die, ...this.hitTargets()]);
-    if (hits.length === 0) return;
-    if (hits[0]?.object === this.die) {
-      this.onDieClick();
+    const ref =
+      hits[0]?.object === this.die
+        ? null
+        : this.pickToken(hits.map((h) => h.object.userData as TokenRef | undefined));
+    if (ref && this.onTokenClick(ref)) {
+      // Retour immédiat : le trajet du pion choisi (en ligne, avant la réponse du serveur).
+      this.preview(ref);
+      noteEffect('feedback');
       return;
     }
-    const ref = this.pickToken(hits.map((h) => h.object.userData as TokenRef | undefined));
-    if (ref) this.onTokenClick(ref);
+    // Sonde : ce tap ne joue aucun pion.
+    cancelEffect('feedback');
+    cancelEffect('move');
+    if (hits[0]?.object === this.die) this.onDieClick();
   }
 
   /** Survol ou appui long : aperçu du trajet du pion jouable visé. */
@@ -1118,13 +1178,49 @@ export class LudoView {
       this.preview(null);
       return;
     }
+    const ref = this.playableAt(clientX, clientY);
+    this.preview(ref);
+    if (this.touchDown) this.pressed = ref;
+  }
+
+  /** Pion jouable sous un point de l'écran (null : aucun). */
+  private playableAt(clientX: number, clientY: number): TokenRef | null {
     const hits = this.stage.raycastAll(clientX, clientY, this.hitTargets());
-    const ref = this.pickToken(
+    return this.pickToken(
       hits.map((h) => h.object.userData as TokenRef | undefined),
       true,
     );
-    this.preview(ref);
   }
+
+  private readonly onTouchDown = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'mouse') return;
+    this.touchDown = ev.isPrimary;
+    this.pressed = null;
+  };
+
+  /**
+   * Appui long relâché sur le pion dont l'aperçu est affiché : le pion joue (sans second tap).
+   * Glisser hors du pion avant de lever le doigt annule.
+   */
+  private readonly onTouchUp = (ev: PointerEvent): void => {
+    const pressed = this.pressed;
+    this.onTouchCancel();
+    if (!pressed || ev.pointerType === 'mouse') return;
+    const ref = this.playableAt(ev.clientX, ev.clientY);
+    if (!ref || ref.color !== pressed.color || ref.token !== pressed.token) return;
+    noteTap(ev.timeStamp || performance.now());
+    if (this.onTokenClick(ref)) {
+      noteEffect('feedback');
+    } else {
+      cancelEffect('feedback');
+      cancelEffect('move');
+    }
+  };
+
+  private readonly onTouchCancel = (): void => {
+    this.touchDown = false;
+    this.pressed = null;
+  };
 
   private hitTargets(): Mesh[] {
     return [...this.tokens.values()].map((t) => t.hit);

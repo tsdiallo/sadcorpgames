@@ -54,13 +54,16 @@ import { describeEvent, describeRanks } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
 import { appendEvents, loadLog, saveLog, type LogEntry } from './move-log';
 import {
+  autoMoveToken,
   dieButtonColor,
   loadAutoMove,
   loadFastAnimations,
+  loadFastMoves,
   loadRotateBoard,
   ludoTimings,
   saveAutoMove,
   saveFastAnimations,
+  saveFastMoves,
   saveRotateBoard,
 } from './timing';
 import { GameEventBus, LudoEventSource } from '../game/game-events';
@@ -323,6 +326,8 @@ function setupScreen(
   const fullRanking = h('input', { type: 'checkbox', checked: settings.fullRanking });
   const fastInput = h('input', { type: 'checkbox', checked: loadFastAnimations() });
   fastInput.addEventListener('change', () => saveFastAnimations(fastInput.checked));
+  const fastMovesInput = h('input', { type: 'checkbox', checked: loadFastMoves() });
+  fastMovesInput.addEventListener('change', () => saveFastMoves(fastMovesInput.checked));
   const humansSelect = h('select', { class: 'select', 'aria-label': 'Nombre de joueurs humains' });
   const aiLevelSelect = h(
     'select',
@@ -634,6 +639,8 @@ function setupScreen(
           h('legend', {}, 'Rythme'),
           h('label', { class: 'check' }, fastInput, 'Animations rapides'),
           h('span', { class: 'muted' }, 'Dé, déplacements et tours de l’ordinateur plus courts.'),
+          h('label', { class: 'check' }, fastMovesInput, 'Déplacements rapides'),
+          h('span', { class: 'muted' }, 'Un pion arrive en moins d’une demi-seconde.'),
         ),
         localBox,
         onlineBox,
@@ -646,6 +653,10 @@ function setupScreen(
 
 // ---------------------------------------------------------------------------
 // Partie
+
+/** Coup unique joué tout seul : le temps de voir quel pion part (« Animations rapides » : moins). */
+const AUTO_MOVE_MS = 400;
+const AUTO_MOVE_FAST_MS = 150;
 
 function gameScreen(
   root: HTMLElement,
@@ -711,6 +722,7 @@ function gameScreen(
   ) as HTMLButtonElement;
   const moveList = h('div', { class: 'move-list', role: 'group', 'aria-label': 'Pions jouables' });
   const fast = h('input', { type: 'checkbox', checked: loadFastAnimations() });
+  const fastMoves = h('input', { type: 'checkbox', checked: loadFastMoves() });
   // Partie sur cet appareil : plateau tourné vers le joueur actif (en ligne : toujours vers soi).
   const rotateInput = online ? null : h('input', { type: 'checkbox', checked: loadRotateBoard() });
   const autoMove = h('input', { type: 'checkbox', checked: loadAutoMove() });
@@ -818,7 +830,7 @@ function gameScreen(
             'li',
             {},
             h('span', { class: 'legend-icon legend-halo', 'aria-hidden': 'true' }),
-            'Pion jouable. Survole-le, ou garde le doigt dessus, pour voir où il arrivera.',
+            'Pion jouable. Survole-le, ou garde le doigt dessus, pour voir où il arrivera ; lève le doigt sur le pion pour le jouer.',
           ),
         ),
       ),
@@ -827,6 +839,7 @@ function gameScreen(
         {},
         h('summary', {}, 'Options'),
         h('label', { class: 'check' }, fast, 'Animations rapides'),
+        h('label', { class: 'check' }, fastMoves, 'Déplacements rapides'),
         h('label', { class: 'check' }, autoMove, 'Un seul coup possible : le pion part tout seul'),
         rotateInput
           ? h('label', { class: 'check' }, rotateInput, 'Tourner le plateau vers le joueur actif')
@@ -855,7 +868,7 @@ function gameScreen(
       look: ludoLook(humans, present, others, online !== undefined),
     });
     if (benchActive()) view.startFxBench();
-    view.setTimings(ludoTimings(fast.checked, online !== undefined));
+    view.setTimings(ludoTimings(fast.checked, online !== undefined, fastMoves.checked));
   } catch (err) {
     if (!(err instanceof RendererUnavailableError)) console.error(err);
     return errorScreen(
@@ -878,9 +891,9 @@ function gameScreen(
   let shown = initial;
   /** Un lancer est en cours d'animation : le résultat est masqué. */
   let rolling = false;
-  /** Durées en cours : normales, ou réduites par « Animations rapides ». */
+  /** Durées en cours : normales, ou réduites par « Animations rapides » / « Déplacements rapides ». */
   const timings = (): ReturnType<typeof ludoTimings> =>
-    ludoTimings(fast.checked, online !== undefined);
+    ludoTimings(fast.checked, online !== undefined, fastMoves.checked);
   /** Coup unique joué automatiquement : une seule fois par état (numéro du prochain événement). */
   let autoKey = -1;
   let autoTimer: number | undefined;
@@ -1060,17 +1073,18 @@ function gameScreen(
         captures: m.captures.length > 0,
       })),
     );
-    // Un seul coup possible : le pion part tout seul, après un court instant (option).
-    const only = moves.length === 1 ? moves[0] : undefined;
-    if (only && autoMove.checked && autoKey !== g.nextSeq) {
+    // Un seul coup possible (ou des coups qui reviennent au même : pions de l'écurie qui sortent
+    // sur un 6, pile qui avance) : le pion part tout seul, après un court instant (option).
+    const only = autoMoveToken(moves);
+    if (only !== null && autoMove.checked && autoKey !== g.nextSeq) {
       autoKey = g.nextSeq;
       const key = g.nextSeq;
       window.clearTimeout(autoTimer);
       autoTimer = window.setTimeout(
         () => {
-          if (game().nextSeq === key && autoMove.checked) choose(only.token);
+          if (game().nextSeq === key && autoMove.checked) choose(only);
         },
-        fast.checked ? 250 : 600,
+        fast.checked ? AUTO_MOVE_FAST_MS : AUTO_MOVE_MS,
       );
     }
 
@@ -1114,10 +1128,20 @@ function gameScreen(
     if (online) online.session.send({ type: 'ludo_roll' });
     else store.dispatch({ type: 'roll', value: secureDie() });
   };
-  const choose = (token: number): void => {
-    if (!humanCanAct() || game().phase !== 'choosing-token') return;
-    if (online) online.session.send({ type: 'ludo_choose_token', token });
-    else store.dispatch({ type: 'choose', token });
+  /** Coup en ligne affiché avant la réponse du serveur (rattrapé si le serveur le refuse). */
+  let optimistic = false;
+  /** Joue un pion ; false si le geste n'est pas pris en compte (pion qui ne peut pas jouer). */
+  const choose = (token: number): boolean => {
+    if (!humanCanAct() || game().phase !== 'choosing-token') return false;
+    if (!legalMoves(game()).some((m) => m.token === token)) return false;
+    if (online) {
+      online.session.send({ type: 'ludo_choose_token', token });
+      // Le pion part tout de suite : même moteur de règles que le serveur, sans hasard dans un
+      // déplacement. L'état du serveur, identique, le confirme sans rien rejouer.
+      optimistic = true;
+    }
+    store.dispatch({ type: 'choose', token });
+    return true;
   };
   function confirmHandoff(): void {
     lastHuman = handoffPending;
@@ -1224,9 +1248,7 @@ function gameScreen(
   });
 
   view.onDieClick = roll;
-  view.onTokenClick = (ref) => {
-    if (ref.color === game().currentPlayer) choose(ref.token);
-  };
+  view.onTokenClick = (ref) => ref.color === game().currentPlayer && choose(ref.token);
 
   btnRoll.addEventListener('click', roll);
   // Présence vivante : la main qui hésite sur le dé (survol, appui, focus clavier).
@@ -1256,6 +1278,10 @@ function gameScreen(
     : null;
   fast.addEventListener('change', () => {
     saveFastAnimations(fast.checked);
+    view.setTimings(timings());
+  });
+  fastMoves.addEventListener('change', () => {
+    saveFastMoves(fastMoves.checked);
     view.setTimings(timings());
   });
   autoMove.addEventListener('change', () => {
@@ -1308,10 +1334,16 @@ function gameScreen(
   if (!online && !trial) saveLudoGame(initial);
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
+      optimistic = false;
       const game = restoreLudoGame(e.state);
       if (game) store.dispatch({ type: 'load', game });
     } else if (e.kind === 'message' && e.message.type === 'game_over') {
       announce(e.message.summary);
+    } else if (e.kind === 'message' && e.message.type === 'error' && optimistic) {
+      // Coup refusé par le serveur (minuteur écoulé, tour passé) : retour à son état.
+      optimistic = false;
+      const game = online.session.state ? restoreLudoGame(online.session.state) : null;
+      if (game) store.dispatch({ type: 'load', game });
     }
   });
   btnResign?.addEventListener('click', () => {
