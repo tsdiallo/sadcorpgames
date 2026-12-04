@@ -25,6 +25,38 @@ import type {
 /** Taille maximale de la file d'événements conservée dans l'état (les numéros continuent). */
 export const EVENTS_KEPT = 200;
 
+/** Rang de chasseur le plus haut (3 prises et plus : forme évoluée). */
+export const HUNTER_MAX_RANK = 3;
+
+/** Rang de chasseur d'un pion (0 à HUNTER_MAX_RANK) : cosmétique, sans effet sur les règles. */
+export function hunterRank(state: LudoGameState, color: LudoColor, token: number): number {
+  return Math.min(HUNTER_MAX_RANK, state.hunts?.[color]?.[token] ?? 0);
+}
+
+/**
+ * Compteurs après un coup : le pion qui prend gagne une prise (une par coup, même si plusieurs
+ * pions étaient sur la case) ; chaque pion pris repart de zéro. Undefined : rien ne change.
+ */
+function nextHunts(
+  state: LudoGameState,
+  color: LudoColor,
+  token: number,
+  captures: readonly TokenRef[],
+): LudoGameState['hunts'] | undefined {
+  if (captures.length === 0) return undefined;
+  const hunts: NonNullable<LudoGameState['hunts']> = {};
+  for (const c of Object.keys(state.tokens) as LudoColor[]) {
+    hunts[c] = [...(state.hunts?.[c] ?? Array.from({ length: TOKENS_PER_PLAYER }, () => 0))];
+  }
+  const own = hunts[color];
+  if (own) own[token] = (own[token] ?? 0) + 1;
+  for (const c of captures) {
+    const list = hunts[c.color];
+    if (list) list[c.token] = 0;
+  }
+  return hunts;
+}
+
 export interface SeatConfig {
   color: LudoColor;
   type: LudoPlayerType;
@@ -218,10 +250,12 @@ export function chooseToken(state: LudoGameState, token: number): Result<LudoGam
     events.push({ type: 'extra-turn', color, reason: 'capture' });
   }
   if (move.to === 'finished') events.push({ type: 'finish', color, token });
+  const hunts = nextHunts(state, color, token, move.captures);
 
   let next: LudoGameState = {
     ...state,
     tokens,
+    ...(hunts ? { hunts } : {}),
     dice: { ...state.dice, rollsRemaining },
     phase: 'rolling',
   };

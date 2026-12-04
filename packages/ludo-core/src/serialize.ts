@@ -129,7 +129,24 @@ export function restoreLudoGame(raw: unknown): LudoGameState | null {
     events,
     nextSeq: Math.max(nextSeq, maxSeq + 1),
     ...(fullRanking ? { fullRanking: true } : {}),
+    ...restoreHunts(raw['hunts'], colors),
   };
+}
+
+/** Rang de chasseur (cosmétique) : une donnée mal formée est ignorée, la partie reste valide. */
+function restoreHunts(
+  raw: unknown,
+  colors: readonly LudoColor[],
+): Pick<LudoGameState, 'hunts'> | Record<string, never> {
+  if (!isRecord(raw)) return {};
+  const hunts: NonNullable<LudoGameState['hunts']> = {};
+  for (const c of colors) {
+    const list = raw[c];
+    if (!Array.isArray(list) || list.length !== TOKENS_PER_PLAYER) return {};
+    if (list.some((n) => !isInt(n, 0, 1000))) return {};
+    hunts[c] = list as number[];
+  }
+  return { hunts };
 }
 
 function toPosition(v: unknown): TokenPosition | null {

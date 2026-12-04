@@ -7,9 +7,11 @@ export * from './board.js';
 export {
   DIE_SEED_MAX,
   EVENTS_KEPT,
+  HUNTER_MAX_RANK,
   chooseToken,
   createLudoGame,
   finishedCount,
+  hunterRank,
   isGameOver,
   legalMoves,
   movesFor,

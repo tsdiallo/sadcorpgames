@@ -124,6 +124,12 @@ export interface LudoGameState {
    * reste qu'un joueur. Absent ou false : la partie s'arrête au premier arrivé (règle du MVP).
    */
   fullRanking?: boolean;
+  /**
+   * Rang de chasseur (cosmétique, Lot 3) : prises de chaque pion depuis sa dernière sortie de
+   * l'écurie, remis à 0 quand il est pris. Purement visuel : aucune règle ne le lit. Absent : 0
+   * partout (parties antérieures).
+   */
+  hunts?: Partial<Record<LudoColor, number[]>>;
   /** Les EVENTS_KEPT événements les plus récents ; `nextSeq` continue sans jamais revenir à zéro. */
   events: LudoEvent[];
   nextSeq: number;
