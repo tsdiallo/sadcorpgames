@@ -95,6 +95,15 @@ export function playersPanel(
     return parts.join(', ');
   };
 
+  /** Boutons d'un joueur (couper, signaler, exclure), sur leur propre ligne sous la fiche. */
+  const rowActions = (s: SeatInfo): HTMLElement | null => {
+    const buttons = [
+      chat?.rowActions(s, nameOf(s)) ?? null,
+      canKick(session, s) ? kickButton(session, s, nameOf(s)) : null,
+    ].filter((b): b is HTMLElement => b !== null);
+    return buttons.length ? h('div', { class: 'p-row-actions' }, ...buttons) : null;
+  };
+
   const render = (): void => {
     const seats = (session.room?.seats ?? []).filter((s) => s.kind !== 'open');
     replace(
@@ -147,8 +156,7 @@ export function playersPanel(
             h('span', { class: 'muted small' }, lines.join(' · ')),
           ),
           netBars(s),
-          chat?.rowActions(s, nameOf(s)) ?? null,
-          canKick(session, s) ? kickButton(session, s, nameOf(s)) : null,
+          rowActions(s),
         );
       }),
     );

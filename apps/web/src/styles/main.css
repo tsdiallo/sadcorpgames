@@ -2598,13 +2598,19 @@ dialog.end-screen {
   opacity: 0.55;
 }
 
-.p-row:has(.chat-row-actions) {
+.p-row:has(.p-row-actions) {
   flex-wrap: wrap;
 }
 
-.chat-row-actions {
-  margin-left: auto;
-  display: inline-flex;
+/* Boutons d'un joueur sur leur propre ligne, alignés sous le nom (avatar de 34 px + écart). */
+.p-row-actions {
+  flex-basis: 100%;
+  display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  padding-left: 44px;
+}
+
+.chat-row-actions {
+  display: contents;
 }

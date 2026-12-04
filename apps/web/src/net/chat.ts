@@ -62,6 +62,15 @@ export function freeChatStatus(
     : 'En attente des autres joueurs.';
 }
 
+/** sessionStorage, ou null s'il est indisponible (navigation privée stricte). */
+function safeSession(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 type Bubble = { text: string; reaction: boolean; timer: number };
 
 export interface ChatUi {
@@ -231,8 +240,13 @@ export function chatUi(session: OnlineSession): ChatUi {
     );
   };
 
+  // Dernier message lu, gardé pour l'onglet (un rechargement ne remet pas les anciens en non-lus).
+  const seenKey = `chat-seen:${session.code}`;
+  const stored = Number(safeSession()?.getItem(seenKey) ?? 0);
+  if (stored > session.chatSeen) session.chatSeen = stored;
   const markRead = (): void => {
     session.chatSeen = session.chatLog.at(-1)?.id ?? session.chatSeen;
+    safeSession()?.setItem(seenKey, String(session.chatSeen));
     renderBadge();
   };
 
@@ -307,9 +321,9 @@ export function chatUi(session: OnlineSession): ChatUi {
   renderBadge();
 
   const reportReasons: { value: 'insulte' | 'spam' | 'autre'; label: string; glyph: string }[] = [
-    { value: 'insulte', label: 'Insultes ou propos blessants', glyph: '⚠' },
-    { value: 'spam', label: 'Messages en rafale', glyph: '↻' },
-    { value: 'autre', label: 'Autre raison', glyph: '…' },
+    { value: 'insulte', label: 'Insultes', glyph: '⚠' },
+    { value: 'spam', label: 'Spam', glyph: '↻' },
+    { value: 'autre', label: 'Autre', glyph: '…' },
   ];
 
   return {
