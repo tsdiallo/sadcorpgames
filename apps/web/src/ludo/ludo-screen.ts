@@ -1339,8 +1339,13 @@ function gameScreen(
       if (game) store.dispatch({ type: 'load', game });
     } else if (e.kind === 'message' && e.message.type === 'game_over') {
       announce(e.message.summary);
-    } else if (e.kind === 'message' && e.message.type === 'error' && optimistic) {
-      // Coup refusé par le serveur (minuteur écoulé, tour passé) : retour à son état.
+    } else if (
+      e.kind === 'message' &&
+      (e.message.type === 'invalid_action' || e.message.type === 'error') &&
+      optimistic
+    ) {
+      // Coup refusé par le serveur (minuteur écoulé, tour passé) : retour à son état (l'état
+      // officiel qui suit le refus le confirme).
       optimistic = false;
       const game = online.session.state ? restoreLudoGame(online.session.state) : null;
       if (game) store.dispatch({ type: 'load', game });

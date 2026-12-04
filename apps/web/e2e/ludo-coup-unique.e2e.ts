@@ -61,38 +61,47 @@ const savedRed = (page: Page): Promise<unknown[]> =>
     PREFIX,
   );
 
-test('un seul pion jouable : il part tout seul et arrive en moins de 1 s', async ({ page }) => {
-  await resumePrepared(page, [{ track: 4 }, 'yard', 'yard', 'yard'], 3);
-  // Le choix s'affiche (un bouton), puis disparaît sans aucun tap : le pion est parti.
-  await expect(page.locator('.move-list button')).toHaveCount(1);
-  const start = Date.now();
-  await expect(page.locator('.move-list button')).toHaveCount(0, { timeout: 3000 });
-  await expect.poll(() => savedRed(page)).toEqual([{ track: 7 }, 'yard', 'yard', 'yard']);
-  // Le pion s'immobilise vite : délai d'auto (0,4 s) + 3 cases (moins de 1 s) + marge.
-  const settle = await page.evaluate(
-    () =>
+/** Durée du déplacement de `key` : du coup joué (liste des pions vidée) à l'arrêt du pion. */
+const moveDuration = (page: Page, key: string): Promise<number> =>
+  page.evaluate(
+    (k) =>
       new Promise<number>((resolve) => {
-        const probe = (
-          window as unknown as {
-            __jeuxProbe: { point(k: string): { x: number; y: number } | null };
-          }
-        ).__jeuxProbe;
-        let last = probe.point('red-0');
-        let changed = performance.now();
-        const t0 = performance.now();
+        type Probe = { point(key: string): { x: number; y: number } | null };
+        const probe = (window as unknown as { __jeuxProbe: Probe }).__jeuxProbe;
+        const list = document.querySelector('.move-list');
+        let gone: number | null = null;
+        let last = probe.point(k);
+        let changed = 0;
         const tick = (): void => {
-          const p = probe.point('red-0');
-          if (p && last && Math.hypot(p.x - last.x, p.y - last.y) > 0.3)
-            changed = performance.now();
-          last = p;
-          if (performance.now() - changed > 500) return resolve(changed - t0);
+          const now = performance.now();
+          if (gone === null) {
+            if (list?.querySelector('button') === null) gone = changed = now;
+          } else {
+            const p = probe.point(k);
+            if (p && last && Math.hypot(p.x - last.x, p.y - last.y) > 0.3) changed = now;
+            last = p;
+            if (now - changed > 500) return resolve(changed - gone);
+          }
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
       }),
+    key,
   );
-  expect(settle).toBeGreaterThanOrEqual(0);
-  expect(Date.now() - start).toBeLessThan(4000);
+
+test('un seul pion jouable : il part tout seul et 6 cases prennent moins de 1 s', async ({
+  page,
+}) => {
+  await resumePrepared(page, [{ track: 4 }, 'finished', 'finished', 'finished'], 6);
+  // Le choix s'affiche (un bouton), puis disparaît sans aucun tap : le pion est parti.
+  await expect(page.locator('.move-list button')).toHaveCount(1);
+  const duration = moveDuration(page, 'red-0');
+  await expect(page.locator('.move-list button')).toHaveCount(0, { timeout: 3000 });
+  // Plafond de 1 s (marge d'une image lente en rendu logiciel).
+  expect(await duration).toBeLessThan(1150);
+  await expect
+    .poll(() => savedRed(page))
+    .toEqual([{ track: 10 }, 'finished', 'finished', 'finished']);
 });
 
 test('un 6 avec tous les pions à l’écurie : un pion sort tout seul', async ({ page }) => {
