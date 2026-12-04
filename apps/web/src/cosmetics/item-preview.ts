@@ -14,7 +14,13 @@ import { trialGame, type CatalogItem } from './store';
  * traînée, finisher) se rejouent en boucle, sauf en mode « réduire les animations ».
  */
 export type PreviewLook =
-  | { game: 'chess'; look: ChessLook; effect: boolean }
+  | {
+      game: 'chess';
+      look: ChessLook;
+      effect: boolean;
+      /** Set « Kintsugi » (Lot 4) : les veines d'or de la pièce prise sont montrées en boucle. */
+      capture?: boolean;
+    }
   | { game: 'ludo'; look: LudoLook; effect: boolean };
 
 const LUDO_COLORS = ['red', 'green', 'yellow', 'blue'] as const;
@@ -26,7 +32,9 @@ export function previewLook(item: Pick<CatalogItem, 'slot' | 'style'>): PreviewL
   if (!game || s.slot === 'sounds' || s.slot === 'frame' || s.slot === 'voice') return null;
   if (game === 'ludo') {
     const look: LudoLook = { ownColors: [...LUDO_COLORS] };
-    if (s.slot === 'ludo-board') look.board = { paper: s.paper, base: s.base };
+    if (s.slot === 'ludo-board') {
+      look.board = { paper: s.paper, base: s.base, ...(s.motif ? { motif: s.motif } : {}) };
+    }
     if (s.slot === 'ludo-tokens') {
       look.tokens = Object.fromEntries(LUDO_COLORS.map((c) => [c, s.mat]));
     }
@@ -42,14 +50,22 @@ export function previewLook(item: Pick<CatalogItem, 'slot' | 'style'>): PreviewL
   }
   const look: ChessLook = { ownColors: ['w', 'b'] };
   if (s.slot === 'chess-board') {
-    look.board = { light: s.light, dark: s.dark, frame: s.frame, base: s.base };
+    look.board = {
+      light: s.light,
+      dark: s.dark,
+      frame: s.frame,
+      base: s.base,
+      ...(s.motif ? { motif: s.motif } : {}),
+    };
   }
   if (s.slot === 'chess-set') look.sets = { w: s.white, b: s.black };
   if (s.slot === 'aura') look.aura = s.particles;
   if (s.slot === 'trail') look.trail = s.particles;
   if (s.slot === 'finisher') look.finisher = s.particles;
   const effect = s.slot === 'aura' || s.slot === 'trail' || s.slot === 'finisher';
-  return { game, look, effect };
+  const capture =
+    s.slot === 'chess-set' && (s.white.veins !== undefined || s.black.veins !== undefined);
+  return { game, look, effect, ...(capture ? { capture } : {}) };
 }
 
 /**
@@ -62,12 +78,17 @@ export async function openItemPreview(item: CatalogItem, onTry?: () => void): Pr
   const titleId = `apercu-${item.id}`;
   const stage = h('div', { class: 'item-preview-stage' });
   const reduced = prefersReducedMotion();
+  const capture = preview.game === 'chess' && preview.capture === true;
   const note = h(
     'p',
     { class: 'muted' },
-    preview.effect && reduced
-      ? 'Animations réduites : l’effet n’est pas joué (réglage de ton appareil).'
-      : 'Fais glisser pour tourner la vue.',
+    capture
+      ? reduced
+        ? 'Animations réduites : les veines d’or de la pièce prise sont montrées sans animation.'
+        : 'Les veines d’or montrent la pièce prise. Fais glisser pour tourner la vue.'
+      : preview.effect && reduced
+        ? 'Animations réduites : l’effet n’est pas joué (réglage de ton appareil).'
+        : 'Fais glisser pour tourner la vue.',
   );
   const close = h('button', { class: 'btn', type: 'button' }, 'Fermer');
   const tryBtn = onTry
@@ -96,6 +117,7 @@ export async function openItemPreview(item: CatalogItem, onTry?: () => void): Pr
         look: preview.look,
       });
       chess.setState(createGame({ id: 'apercu', mode: 'local-hotseat' }), false);
+      if (capture) chess.previewCapture(reduced);
       view = chess;
     } else {
       const { LudoView } = await import('../ludo/view3d');

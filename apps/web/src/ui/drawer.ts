@@ -78,7 +78,7 @@ export function createDrawer(title: string, content: (Node | null)[]): Drawer {
   const trigger = h(
     'button',
     {
-      class: 'menu-fab',
+      class: 'menu-fab lg',
       type: 'button',
       'aria-label': 'Menu de la partie',
       'aria-haspopup': 'dialog',

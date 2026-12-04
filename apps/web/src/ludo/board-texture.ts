@@ -25,7 +25,9 @@ export const LUDO_COLORS_IDLE: Readonly<Record<LudoColor, string>> = {
   blue: '#8ea2c9',
 };
 
-const PAPER = '#f4efe4';
+/** Papier du plateau de base (le motif d'un plateau équipé ne s'imprime que sur le papier). */
+export const LUDO_PAPER = '#f4efe4';
+const PAPER = LUDO_PAPER;
 const LINE = '#4b4237';
 const ABSENT = '#9c968b';
 

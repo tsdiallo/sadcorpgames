@@ -51,7 +51,13 @@ export function chessLook(
   }
   return {
     board: board
-      ? { light: board.light, dark: board.dark, frame: board.frame, base: board.base }
+      ? {
+          light: board.light,
+          dark: board.dark,
+          frame: board.frame,
+          base: board.base,
+          ...(board.motif ? { motif: board.motif } : {}),
+        }
       : null,
     sets,
     ownColors: own,
@@ -78,7 +84,9 @@ export function ludoLook(
     hunters[c] = st?.hunter ?? null;
   }
   return {
-    board: board ? { paper: board.paper, base: board.base } : null,
+    board: board
+      ? { paper: board.paper, base: board.base, ...(board.motif ? { motif: board.motif } : {}) }
+      : null,
     dice: dice
       ? { body: dice.body, pip: dice.pip, ...(dice.edge ? { edge: dice.edge } : {}) }
       : null,

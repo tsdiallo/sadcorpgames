@@ -28,7 +28,8 @@ import { LudoView } from '../ludo/view3d';
  */
 
 // Hasard rejouable (mulberry32) : les gerbes de particules sont les mêmes à chaque passage.
-let seed = 0x5eed;
+const SEED = 0x5eed;
+let seed = SEED;
 Math.random = () => {
   seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -61,6 +62,9 @@ function thumbnails(): void {
   for (const item of items) {
     if (!hasThumbnail(item.slot)) continue;
     const img = document.createElement('img');
+    // Même graine pour chaque vignette : ajouter un objet ne change pas le hasard des suivantes
+    // (three.js tire aussi au sort les identifiants de ses matériaux et géométries).
+    seed = SEED;
     img.src = renderThumbnail(item.style);
     img.width = THUMB_W / 2;
     img.height = THUMB_H / 2;
@@ -160,6 +164,8 @@ function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
     const board = byId('ludo-board-nuit');
     const colors = ['red', 'green', 'yellow', 'blue'] as const;
     new LudoView(stage, createLudoGame({ id: 'banc', playerCount: 4 }), {
+      // Sans squelette : la scène s'affiche dès la première image (comme les autres vues du banc).
+      skeleton: false,
       present: [...colors],
       reducedMotion: true,
       look: {

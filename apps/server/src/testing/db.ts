@@ -43,6 +43,17 @@ export async function createTestDb(migrations: readonly Migration[] = MIGRATIONS
     url: url.toString(),
     drop: async () => {
       await pool.end();
+      // pool.end() rend la main avant que les sockets soient fermés : un DROP … WITH (FORCE)
+      // immédiat coupe ces connexions, et pg lève une erreur non interceptée (57P01). On attend
+      // donc qu'elles aient disparu (2 s au plus) avant de forcer en dernier recours.
+      for (let i = 0; i < 40; i++) {
+        const { rows } = await admin.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1',
+          [name],
+        );
+        if (rows[0]?.n === 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
       await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       await admin.end();
     },

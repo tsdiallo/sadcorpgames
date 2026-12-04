@@ -34,7 +34,8 @@ import {
   type TokenPosition,
   type TokenRef,
 } from '@jeux/ludo-core';
-import type { HunterStyle, MatStyle, ParticleStyle } from '../cosmetics/store';
+import type { BoardMotif, HunterStyle, MatStyle, ParticleStyle } from '../cosmetics/store';
+import { boardMaterial } from '../scene/board-motif';
 import { HunterMarks, hunterTrail, rankLossBurst } from './hunter-marks';
 import { haptic } from '../ui/haptics';
 import { BoardStage } from '../scene/board-stage';
@@ -57,6 +58,7 @@ import { play } from '../ui/sound';
 import {
   LUDO_COLORS,
   LUDO_COLORS_ACTIVE,
+  LUDO_PAPER,
   drawDieFace,
   drawImpactIcon,
   drawLudoBoard,
@@ -91,7 +93,7 @@ export interface LudoViewOptions {
  * finisher) : seulement pour les pions de `ownColors`.
  */
 export interface LudoLook {
-  board?: { paper: string; base: string } | null;
+  board?: { paper: string; base: string; motif?: BoardMotif } | null;
   tokens?: Partial<Record<LudoColor, MatStyle | null>>;
   dice?: { body: string; pip: string; edge?: string; glow?: string } | null;
   ownColors: LudoColor[];
@@ -281,7 +283,15 @@ export class LudoView {
     this.boardTexture = boardTex;
     boardTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const topGeo = new PlaneGeometry(GRID, GRID).rotateX(-Math.PI / 2);
-    const topMat = new MeshStandardMaterial({ map: boardTex, roughness: 0.8 });
+    // Lot 4 : motif du plateau équipé (wax…) imprimé par le shader sur le papier des écuries.
+    const topMat = boardMaterial(
+      boardTex,
+      0.8,
+      this.look.board?.motif,
+      'ludo',
+      { extent: GRID },
+      this.paper ?? LUDO_PAPER,
+    );
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.4, BOARD_EXTENT).translate(0, -0.22, 0);
     const baseMat = new MeshStandardMaterial({
       color: this.look.board?.base ?? 0x3a2a1f,

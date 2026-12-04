@@ -1,0 +1,47 @@
+{
+  "id": "tokens-perles-verre",
+  "category": "ludo-tokens",
+  "rarity": "rare",
+  "collection": "afrique-ouest",
+  "season": "fondation",
+  "order": 54,
+  "name": "Perles de verre",
+  "description": "Verre lustré à bandes et yeux de couleur.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.08,
+      "metalness": 0,
+      "clearcoat": 1,
+      "iridescence": 0.3,
+      "grain": {
+        "kind": "perles",
+        "color": "#f8efd6"
+      }
+    },
+    "hunter": {
+      "form": "etoile",
+      "accent": "#ffe39a"
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

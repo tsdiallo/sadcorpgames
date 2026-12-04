@@ -28,6 +28,7 @@ import type {
  * dans le code envoyé au navigateur.
  */
 export type {
+  BoardMotif,
   HunterStyle,
   Look as Style,
   MatStyle,

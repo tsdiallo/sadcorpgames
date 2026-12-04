@@ -89,6 +89,17 @@ export function validateManifest(raw: unknown, ctx: ValidationContext): Validati
     }
   }
 
+  // Kintsugi (Lot 4) : les veines sont un effet de prise des pièces d'échecs, déclaré comme tel.
+  const veined =
+    m.look.slot === 'chess-set' &&
+    (m.look.white.veins !== undefined || m.look.black.veins !== undefined);
+  if (m.look.slot === 'ludo-tokens' && m.look.mat.veins !== undefined) {
+    errors.push('veines (kintsugi) réservées aux pièces d’échecs');
+  }
+  if (veined !== (m.effects.onCapture?.preset === 'kintsugi')) {
+    errors.push('veines (kintsugi) et effet onCapture « kintsugi » vont ensemble');
+  }
+
   // Mode réduit : chaque effet dit ce qu'il devient.
   for (const event of Object.keys(m.effects)) {
     if (!(event in m.reduced)) errors.push(`effet ${event} sans comportement en mode réduit`);

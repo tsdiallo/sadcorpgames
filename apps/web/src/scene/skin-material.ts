@@ -9,6 +9,7 @@ import {
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { MatStyle } from '../cosmetics/store';
 import { getRenderer } from './renderer';
+import { applySkinShader } from './skin-grain';
 
 /**
  * Matériau d'une pièce ou d'un pion habillé d'un skin (cosmétique, sans effet sur le jeu).
@@ -98,5 +99,7 @@ export function skinMaterial(
     if (map) mat.envMap = map;
     mat.envMapIntensity = style.envIntensity ?? 1;
   }
+  // Lot 4 : grain procédural (bois, patine, cauris…) et veines du kintsugi, dans le shader.
+  applySkinShader(mat, style);
   return mat;
 }

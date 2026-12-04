@@ -1,0 +1,53 @@
+{
+  "id": "set-bois-ivoire",
+  "category": "chess-set",
+  "rarity": "rare",
+  "collection": "afrique-ouest",
+  "season": "fondation",
+  "order": 50,
+  "name": "Bois et ivoire",
+  "description": "Bois sombre veiné contre ivoire végétal, grain généré pièce par pièce.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-set",
+    "white": {
+      "color": "#eee2c6",
+      "roughness": 0.42,
+      "metalness": 0,
+      "clearcoat": 0.35,
+      "grain": {
+        "kind": "ivoire",
+        "color": "#c9ad7c"
+      }
+    },
+    "black": {
+      "color": "#5b311b",
+      "roughness": 0.55,
+      "metalness": 0,
+      "clearcoat": 0.3,
+      "grain": {
+        "kind": "veinage",
+        "color": "#24120a"
+      }
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

@@ -29,14 +29,23 @@ import {
 } from '@jeux/chess-core';
 import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
-import type { MatStyle, ParticleStyle } from '../cosmetics/store';
+import type { BoardMotif, MatStyle, ParticleStyle } from '../cosmetics/store';
+import { boardMaterial } from '../scene/board-motif';
 import { skinMaterial } from '../scene/skin-material';
+import { cloneSkinMaterial, hasVeins, setVeins } from '../scene/skin-grain';
 import { FxLayer, type FxOwner } from '../scene/effects';
 import { impact, settle } from '../scene/motion';
 import { isMobileDevice } from '../scene/renderer';
 import { StageTension } from '../scene/tension';
 import { play } from '../ui/sound';
-import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
+import {
+  BORDER,
+  BOARD_EXTENT,
+  createBoardTexture,
+  drawBoard,
+  squareToWorld,
+  worldToSquare,
+} from './board';
 import { createPieceGeometries } from './pieces';
 import { pickSquare } from './pick';
 import { noteEffect, setProbeTarget } from '../scene/probe';
@@ -79,7 +88,7 @@ const PIECE_COLORS: Record<Color, number> = { w: 0xf6efe2, b: 0x26282e };
  * sont affichés (matériaux), jamais leurs effets.
  */
 export interface ChessLook {
-  board?: { light: string; dark: string; frame: string; base: string } | null;
+  board?: { light: string; dark: string; frame: string; base: string; motif?: BoardMotif } | null;
   sets?: Partial<Record<Color, MatStyle | null>>;
   ownColors: Color[];
   aura?: ParticleStyle | null;
@@ -103,6 +112,10 @@ const PROMOTE_STYLE: ParticleStyle = {
   durationMs: 650,
 };
 const CAPTURE_MS = 320;
+/** Kintsugi (Lot 4) : les veines d'or se dessinent, puis la pièce s'efface comme d'habitude. */
+const VEINS_MS = 260;
+/** Mode réduit : veines posées d'un coup, la pièce reste visible ce temps-là, immobile. */
+const VEINS_HOLD_MS = 280;
 const TURN_MS = 650;
 
 interface PieceData {
@@ -176,6 +189,8 @@ export class ChessView {
   private fallen: Square | null = null;
   private readonly glint = new PointLight(0xfff2dc, 0, 7, 2);
   private stopLiving: (() => void) | null = null;
+  /** Aperçu de la boutique : boucle des veines du kintsugi. */
+  private stopPreview: (() => void) | null = null;
 
   constructor(container: HTMLElement, options: ChessViewOptions) {
     this.orientation = options.orientation;
@@ -254,7 +269,11 @@ export class ChessView {
     this.boardTexture = createBoardTexture(this.boardCanvas);
     this.boardTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     const topGeo = new PlaneGeometry(BOARD_EXTENT, BOARD_EXTENT).rotateX(-Math.PI / 2);
-    const topMat = new MeshStandardMaterial({ map: this.boardTexture, roughness: 0.7 });
+    // Lot 4 : motif du plateau équipé (bogolan…) dessiné par le shader, sans texture en plus.
+    const topMat = boardMaterial(this.boardTexture, 0.7, this.look.board?.motif, 'chess', {
+      extent: BOARD_EXTENT,
+      border: BORDER,
+    });
     this.boardTop = new Mesh(topGeo, topMat);
     this.boardTop.receiveShadow = this.stage.shadows;
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.195, 0);
@@ -485,6 +504,7 @@ export class ChessView {
     setProbeTarget(null);
     this.stopPulse?.();
     this.stopLiving?.();
+    this.stopPreview?.();
     this.fx.dispose();
     this.stage.dispose();
     for (const o of this.owned) o.dispose();
@@ -495,6 +515,8 @@ export class ChessView {
     drawBoard(this.boardCanvas, {
       showCoordinates: this.showCoordinates,
       viewFrom: this.orientation,
+      // Sans cela, tourner la vue ou masquer les coordonnées rendait l'échiquier de base.
+      colors: this.look.board ?? null,
     });
     this.boardTexture.needsUpdate = true;
     this.stage.markDirty();
@@ -638,6 +660,11 @@ export class ChessView {
     const captured = captureSquare ? this.pieces.get(captureSquare) : undefined;
     if (captureSquare) this.pieces.delete(captureSquare);
     this.pieces.delete(move.from);
+    // Kintsugi (Lot 4) : la pièce prise se fend en veines d'or. En mode réduit, elle les montre
+    // d'abord, immobile, puis disparaît ; le coup se pose ensuite (sans animation).
+    const veined = captured !== undefined && hasVeins(captured.material as MeshStandardMaterial);
+    const crackFirst = veined && this.stage.reducedMotion;
+    if (captured && crackFirst) await this.vanish(captured);
 
     const mine = this.look.ownColors.includes(move.color);
     // Traînée (cosmétique) : seulement derrière MES pièces.
@@ -666,10 +693,11 @@ export class ChessView {
       const at = squareToWorld(captureSquare);
       this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
     }
-    if (captured) {
+    if (captured && !crackFirst) {
+      // Kintsugi : les veines se dessinent dès le départ du coup, avant l'arrivée de la pièce.
       jobs.push(
         this.stage.tweens
-          .wait(this.stage.reducedMotion ? 0 : MOVE_MS * 0.5)
+          .wait(this.stage.reducedMotion || veined ? 0 : MOVE_MS * 0.5)
           .then(() => this.vanish(captured)),
       );
     }
@@ -786,20 +814,69 @@ export class ChessView {
     void this.slide(mesh, square, square, 0);
   }
 
-  /** Pièce prise : elle s'élève, rétrécit et s'efface (animation distincte d'un déplacement). */
+  /**
+   * Pièce prise : elle s'élève, rétrécit et s'efface (animation distincte d'un déplacement).
+   * Set « Kintsugi » (Lot 4) : d'abord, la pièce se fend en veines d'or ; en mode réduit, les
+   * veines sont posées d'un coup, la pièce reste immobile un instant, puis disparaît.
+   */
   private async vanish(mesh: Mesh): Promise<void> {
     const original = mesh.material as MeshStandardMaterial;
-    const fading = original.clone();
+    const fading = cloneSkinMaterial(original);
     fading.transparent = true;
     mesh.material = fading;
-    await this.stage.tweens.run(this.stage.reducedMotion ? 0 : CAPTURE_MS, (k) => {
+    const reduced = this.stage.reducedMotion;
+    if (hasVeins(original)) {
+      if (reduced) {
+        setVeins(fading, 1);
+        this.stage.markDirty();
+        await this.stage.tweens.wait(VEINS_HOLD_MS);
+      } else {
+        await this.stage.tweens.run(VEINS_MS, (k) => {
+          setVeins(fading, k);
+          mesh.position.y = 0.12 * k;
+        });
+      }
+    }
+    const from = mesh.position.y;
+    await this.stage.tweens.run(reduced ? 0 : CAPTURE_MS, (k) => {
       fading.opacity = 1 - k;
       mesh.scale.setScalar(1 - 0.6 * k);
-      mesh.position.y = 0.5 * k;
+      mesh.position.y = from + (0.5 - from) * k;
     });
     this.piecesGroup.remove(mesh);
     fading.dispose();
     this.stage.markDirty();
+  }
+
+  /**
+   * Aperçu de la boutique (Lot 4) : les veines du kintsugi se dessinent sur une pièce de chaque
+   * camp qui en porte, puis s'effacent, en boucle. En mode réduit : posées une fois, immobiles.
+   * Aucune pièce ne quitte sa case ; arrêté par `dispose()`.
+   */
+  previewCapture(reduced: boolean): void {
+    this.enqueue(() => {
+      const shown: Material[] = [];
+      for (const c of ['w', 'b'] as const) {
+        const mesh = this.pieces.get(c === 'w' ? 'd1' : 'd8');
+        if (!mesh || !hasVeins(this.pieceMaterials[c])) continue;
+        const mat = cloneSkinMaterial(this.pieceMaterials[c]);
+        this.owned.push(mat);
+        mesh.material = mat;
+        shown.push(mat);
+      }
+      if (shown.length === 0) return;
+      if (reduced) {
+        for (const m of shown) setVeins(m, 1);
+        this.stage.markDirty();
+        return;
+      }
+      this.stopPreview = this.stage.addTicker((now) => {
+        // Cycle de 2,4 s : les veines se dessinent, tiennent, puis s'effacent.
+        const t = (now % 2400) / 2400;
+        const k = t < 0.35 ? t / 0.35 : t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
+        for (const m of shown) setVeins(m, k);
+      }, 33);
+    });
   }
 
   // -------------------------------------------------------------------------

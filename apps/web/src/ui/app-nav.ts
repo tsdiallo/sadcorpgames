@@ -45,8 +45,23 @@ export function initAppNav(): void {
       h('span', { class: 'app-nav-label' }, item.label),
     ),
   );
-  const nav = h('nav', { class: 'app-nav', 'aria-label': 'Navigation principale' }, ...links);
+  // Lentille de verre sous l'onglet actif : elle glisse d'un onglet à l'autre (refonte UI).
+  const lens = h('span', { class: 'app-nav-lens lg', 'aria-hidden': 'true' });
+  const nav = h(
+    'nav',
+    { class: 'app-nav lg', 'aria-label': 'Navigation principale' },
+    lens,
+    ...links,
+  );
   document.body.append(nav);
+  const placeLens = (): void => {
+    const current = links.find((l) => l.getAttribute('aria-current') === 'page');
+    lens.hidden = !current;
+    if (!current) return;
+    nav.style.setProperty('--lens-x', `${current.offsetLeft}px`);
+    nav.style.setProperty('--lens-w', `${current.offsetWidth}px`);
+  };
+  window.addEventListener('resize', placeLens);
 
   const refresh = (): void => {
     const active = activeNavHref(location.pathname);
@@ -56,6 +71,7 @@ export function initAppNav(): void {
       if (item.href === active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
+    placeLens();
   };
   window.addEventListener('app:route', refresh);
   window.addEventListener('popstate', refresh);

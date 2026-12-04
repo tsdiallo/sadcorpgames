@@ -1,0 +1,40 @@
+{
+  "id": "ludo-board-wax",
+  "category": "ludo-board",
+  "rarity": "rare",
+  "collection": "afrique-ouest",
+  "season": "fondation",
+  "order": 56,
+  "name": "Wax",
+  "description": "Cours imprimées de cercles et de losanges, à la manière d’un wax.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-board",
+    "paper": "#f3e6c8",
+    "base": "#5a2814",
+    "motif": {
+      "kind": "wax",
+      "ink": "#1f3f7a",
+      "accent": "#e0822a"
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}
