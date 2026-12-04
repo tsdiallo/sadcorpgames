@@ -8,12 +8,12 @@ Point de départ : le correctif des lots 1.1 et 1.2 (branche `cosmetiques-1-corr
 
 J'ai relu les valeurs des trois objets que tu cites comme réussis. Ils suivent les mêmes quatre règles, et le reste du catalogue les respecte rarement.
 
-| Objet                | Ce qu'il fait                                                                               | Règle que j'en tire                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Solstice**         | Cases `#e8f1f8` / `#3b5778` : contraste d'environ 6,5 pour 1, une seule famille froide      | **Valeurs franches** : au moins 4,5 pour 1 entre cases claires et foncées (vérifié par un test)                  |
-| **Plateau du soir**  | Papier gris bleu désaturé posé sur un socle presque noir (`#1c2230`)                        | **Une masse sombre qui encadre** : le plateau « sort » de l'écran                                                |
-| **Météore**          | Corps presque noir (`#2a1a14`), seule l'arête est incandescente (`#ff6a2a`)                 | **L'émissif seulement sur du sombre**, et sur une petite surface : la lueur se lit parce qu'elle est rare        |
-| Les trois            | Deux ou trois teintes d'une même famille, plus un seul accent                               | **Une famille de teintes et un accent**, jamais un arc-en-ciel                                                   |
+| Objet               | Ce qu'il fait                                                                          | Règle que j'en tire                                                                                       |
+| ------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Solstice**        | Cases `#e8f1f8` / `#3b5778` : contraste d'environ 6,5 pour 1, une seule famille froide | **Valeurs franches** : au moins 4,5 pour 1 entre cases claires et foncées (vérifié par un test)           |
+| **Plateau du soir** | Papier gris bleu désaturé posé sur un socle presque noir (`#1c2230`)                   | **Une masse sombre qui encadre** : le plateau « sort » de l'écran                                         |
+| **Météore**         | Corps presque noir (`#2a1a14`), seule l'arête est incandescente (`#ff6a2a`)            | **L'émissif seulement sur du sombre**, et sur une petite surface : la lueur se lit parce qu'elle est rare |
+| Les trois           | Deux ou trois teintes d'une même famille, plus un seul accent                          | **Une famille de teintes et un accent**, jamais un arc-en-ciel                                            |
 
 Une cinquième règle vient du correctif : **la matière se raconte par le contraste de brillance** (mat contre vernis, rugueux contre poli). Une couleur seule ne suffit pas, comme l'a montré Atelier.
 
@@ -21,12 +21,12 @@ Ces cinq règles deviennent des **contrôles automatiques** dans le validateur d
 
 ## 2. Grammaire des raretés, lisible sans étiquette
 
-| Rareté         | Ce que l'objet apporte                                                  | Repère visuel sans couleur (accessibilité)                 |
-| -------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
-| **Commun**     | une couleur ou une matière                                              | vignette à coins droits, pastille ●                       |
-| **Rare**       | + un détail sculpté ou un motif (shader procédural)                     | coins arrondis, pastille ◆                                 |
-| **Épique**     | + un émissif animé et un effet de prise                                 | liseré qui respire lentement, pastille ✦                   |
-| **Légendaire** | + un modèle unique, une aura, un finisher et une signature sonore (3 notes) | socle en relief et leitmotiv au survol, pastille ♛     |
+| Rareté         | Ce que l'objet apporte                                                      | Repère visuel sans couleur (accessibilité)         |
+| -------------- | --------------------------------------------------------------------------- | -------------------------------------------------- |
+| **Commun**     | une couleur ou une matière                                                  | vignette à coins droits, pastille ●                |
+| **Rare**       | + un détail sculpté ou un motif (shader procédural)                         | coins arrondis, pastille ◆                         |
+| **Épique**     | + un émissif animé et un effet de prise                                     | liseré qui respire lentement, pastille ✦           |
+| **Légendaire** | + un modèle unique, une aura, un finisher et une signature sonore (3 notes) | socle en relief et leitmotiv au survol, pastille ♛ |
 
 **Écart avec le catalogue actuel** (45 objets) : sur les 9 Légendaires, aucun n'a de modèle unique ni de signature sonore. « Obsidienne » n'est qu'une couleur avec du vernis, et « Couronne » qu'une gerbe de points. Je ne change **ni les prix ni les raretés** dans ce lot. Je propose de traiter ces écarts au Lot 2 :
 
@@ -61,12 +61,12 @@ Ces cinq règles deviennent des **contrôles automatiques** dans le validateur d
 
 ### Budgets proposés (vérifiés par un test)
 
-| Catégorie                   | Triangles                     | Appels de dessin           | Texture                 | Poids                      |
-| --------------------------- | ----------------------------- | -------------------------- | ----------------------- | -------------------------- |
-| Set d'échecs (6 modèles)    | ≤ 3 000 par modèle, ≤ 5 000 en Légendaire | ≤ 12 pour tout le set | ≤ 512 px, ≤ 128 Ko     | glTF ≤ 150 Ko              |
-| Pions de Ludo               | ≤ 1 500 (≤ 3 000 en Légendaire) | ≤ 4                       | ≤ 256 px                | ≤ 60 Ko                    |
-| Plateau                     | ≤ 4 000                       | ≤ 4                        | ≤ 1024 px               | ≤ 200 Ko                   |
-| Effet (aura, traînée…)      | —                             | ≤ 2 par effet              | une vignette partagée   | ≤ 160 particules (60 sur mobile) |
+| Catégorie                | Triangles                                 | Appels de dessin      | Texture               | Poids                            |
+| ------------------------ | ----------------------------------------- | --------------------- | --------------------- | -------------------------------- |
+| Set d'échecs (6 modèles) | ≤ 3 000 par modèle, ≤ 5 000 en Légendaire | ≤ 12 pour tout le set | ≤ 512 px, ≤ 128 Ko    | glTF ≤ 150 Ko                    |
+| Pions de Ludo            | ≤ 1 500 (≤ 3 000 en Légendaire)           | ≤ 4                   | ≤ 256 px              | ≤ 60 Ko                          |
+| Plateau                  | ≤ 4 000                                   | ≤ 4                   | ≤ 1024 px             | ≤ 200 Ko                         |
+| Effet (aura, traînée…)   | —                                         | ≤ 2 par effet         | une vignette partagée | ≤ 160 particules (60 sur mobile) |
 
 Les décodeurs (meshopt, KTX2) sont chargés à la demande et comptés dans le poids. Je ne les ajoute que le jour où un vrai modèle glTF le justifie. Le procédural reste le choix par défaut.
 
@@ -108,12 +108,12 @@ Les décodeurs (meshopt, KTX2) sont chargés à la demande et comptés dans le p
 
 ## 6. Découpage et vérification
 
-| Étape | Contenu                                                                                                     | Tests                                                          |
-| ----- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| 0.a   | Paquet `packages/cosmetics` : schéma, validateur, 45 manifestes générés, `ASSETS_LICENCES.md` et son test    | Les 45 manifestes valides ; résultat identique à `catalog.ts` |
-| 0.b   | Serveur et client lisent les manifestes ; `catalog.ts` et les types recopiés disparaissent                  | Boutique, équipement et achats inchangés (tests existants)    |
-| 0.c   | Bus d'événements ; vues, sons et effets branchés dessus                                                     | Pas de rejeu à la reconnexion ; mêmes événements en local et en ligne |
-| 0.d   | « Vue joueur » administrateur                                                                               | Refus sans rôle admin ; aucun identifiant de compte accepté ; boutons désactivés |
+| Étape | Contenu                                                                                                   | Tests                                                                            |
+| ----- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 0.a   | Paquet `packages/cosmetics` : schéma, validateur, 45 manifestes générés, `ASSETS_LICENCES.md` et son test | Les 45 manifestes valides ; résultat identique à `catalog.ts`                    |
+| 0.b   | Serveur et client lisent les manifestes ; `catalog.ts` et les types recopiés disparaissent                | Boutique, équipement et achats inchangés (tests existants)                       |
+| 0.c   | Bus d'événements ; vues, sons et effets branchés dessus                                                   | Pas de rejeu à la reconnexion ; mêmes événements en local et en ligne            |
+| 0.d   | « Vue joueur » administrateur                                                                             | Refus sans rôle admin ; aucun identifiant de compte accepté ; boutons désactivés |
 
 Chaque étape fait l'objet d'un commit, sur la branche `cosmetiques-0-architecture` créée à partir de `cosmetiques-1-corrections`. Je fournis des captures avant/après, sans déploiement. **Aucune migration de base de données.** Aucun changement visible pour les joueurs, sauf la vue joueur, réservée à l'administrateur.
 
