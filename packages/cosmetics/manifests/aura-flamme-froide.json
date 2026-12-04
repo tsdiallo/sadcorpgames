@@ -1,0 +1,46 @@
+{
+  "id": "aura-flamme-froide",
+  "category": "aura",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 24,
+  "name": "Flamme froide",
+  "description": "Flamme bleutée à chaque prise.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "aura",
+    "particles": {
+      "color": "#6fc3ff",
+      "count": 70,
+      "size": 0.1,
+      "spread": 0.9,
+      "durationMs": 550
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onCapture": {
+      "preset": "burst"
+    }
+  },
+  "reduced": {
+    "onCapture": "none"
+  },
+  "budget": {
+    "triangles": 96,
+    "drawCalls": 2,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 70
+  }
+}

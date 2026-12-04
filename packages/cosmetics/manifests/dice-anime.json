@@ -1,0 +1,37 @@
+{
+  "id": "dice-anime",
+  "category": "dice",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 30,
+  "name": "Dé astral",
+  "description": "Dé nuit étoilée, lueur douce.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 3000,
+    "eclats": 700
+  },
+  "look": {
+    "slot": "dice",
+    "body": "#1b1f3a",
+    "pip": "#ffffff",
+    "edge": "#8fa8ff",
+    "glow": "#8fa8ff"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

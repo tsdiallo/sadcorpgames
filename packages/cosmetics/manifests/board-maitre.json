@@ -1,0 +1,37 @@
+{
+  "id": "board-maitre",
+  "category": "chess-board",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 38,
+  "name": "Maître",
+  "description": "Acajou et érable, cadre or.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 900
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#f0dcb0",
+    "dark": "#6a2f1c",
+    "frame": "#d4af37",
+    "base": "#2b130b"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

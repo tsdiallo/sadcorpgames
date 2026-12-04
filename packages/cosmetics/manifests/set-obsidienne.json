@@ -1,0 +1,50 @@
+{
+  "id": "set-obsidienne",
+  "category": "chess-set",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 28,
+  "name": "Obsidienne",
+  "description": "Verre volcanique et quartz, reflets profonds.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 3000,
+    "eclats": 700
+  },
+  "look": {
+    "slot": "chess-set",
+    "white": {
+      "color": "#e9edf4",
+      "roughness": 0.12,
+      "metalness": 0.15,
+      "emissive": "#bcd6ff",
+      "emissiveIntensity": 0.06,
+      "clearcoat": 1,
+      "envIntensity": 0.5
+    },
+    "black": {
+      "color": "#0d0d12",
+      "roughness": 0.05,
+      "metalness": 0.6,
+      "emissive": "#5a3d8a",
+      "emissiveIntensity": 0.18,
+      "clearcoat": 1
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

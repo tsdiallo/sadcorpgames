@@ -1,0 +1,37 @@
+{
+  "id": "board-sable-ete",
+  "category": "chess-board",
+  "rarity": "rare",
+  "collection": "ete-2026",
+  "season": "ete-2026",
+  "order": 41,
+  "name": "Sable d’été",
+  "description": "Sable et lagon (saison passée).",
+  "limited": true,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#f2e3c2",
+    "dark": "#3e8a92",
+    "frame": "#d6bf8f",
+    "base": "#7a6a4d"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

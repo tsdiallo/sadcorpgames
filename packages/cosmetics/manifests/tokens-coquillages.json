@@ -1,0 +1,45 @@
+{
+  "id": "tokens-coquillages",
+  "category": "ludo-tokens",
+  "rarity": "rare",
+  "collection": "ete-2026",
+  "season": "ete-2026",
+  "order": 42,
+  "name": "Coquillages",
+  "description": "Nacre irisée (saison passée).",
+  "limited": true,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.2,
+      "metalness": 0.15,
+      "emissive": "#ffe9f2",
+      "emissiveIntensity": 0.1,
+      "iridescence": 1,
+      "clearcoat": 1,
+      "tint": {
+        "color": "#fff1f6",
+        "amount": 0.25
+      }
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

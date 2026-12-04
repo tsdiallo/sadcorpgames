@@ -1,0 +1,37 @@
+{
+  "id": "board-solstice",
+  "category": "chess-board",
+  "rarity": "epique",
+  "collection": "solstice",
+  "season": "hiver-2027",
+  "order": 43,
+  "name": "Solstice",
+  "description": "Givre et nuit polaire (collection Solstice).",
+  "limited": true,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#e8f1f8",
+    "dark": "#3b5778",
+    "frame": "#a9c3db",
+    "base": "#16263a"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

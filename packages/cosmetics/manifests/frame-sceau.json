@@ -1,0 +1,35 @@
+{
+  "id": "frame-sceau",
+  "category": "frame",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 34,
+  "name": "Sceau",
+  "description": "Cadre de profil couleur cire.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 150
+  },
+  "look": {
+    "slot": "frame",
+    "color": "#b8322a",
+    "width": 3
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

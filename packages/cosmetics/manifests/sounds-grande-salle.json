@@ -1,0 +1,35 @@
+{
+  "id": "sounds-grande-salle",
+  "category": "sounds",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 37,
+  "name": "Grande salle",
+  "description": "Sons amples et résonnants.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 400
+  },
+  "look": {
+    "slot": "sounds",
+    "pitch": 0.65,
+    "wave": "sine"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

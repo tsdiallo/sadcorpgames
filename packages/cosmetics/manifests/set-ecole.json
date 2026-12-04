@@ -1,0 +1,43 @@
+{
+  "id": "set-ecole",
+  "category": "chess-set",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 8,
+  "name": "École",
+  "description": "Bois mat, comme au club.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 100,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-set",
+    "white": {
+      "color": "#e6d3ad",
+      "roughness": 0.85,
+      "metalness": 0
+    },
+    "black": {
+      "color": "#5b3a22",
+      "roughness": 0.85,
+      "metalness": 0
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

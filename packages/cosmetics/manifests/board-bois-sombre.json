@@ -1,0 +1,37 @@
+{
+  "id": "board-bois-sombre",
+  "category": "chess-board",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 7,
+  "name": "Bois sombre",
+  "description": "Noyer et wengé.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 100,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#b99a75",
+    "dark": "#5a3f2a",
+    "frame": "#2a1c13",
+    "base": "#1e140d"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "trail-court",
+  "category": "trail",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 17,
+  "name": "Traînée courte",
+  "description": "Fine traînée derrière la pièce jouée.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "trail",
+    "particles": {
+      "color": "#f0c25e",
+      "count": 18,
+      "size": 0.07,
+      "spread": 0.3,
+      "durationMs": 420
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onMove": {
+      "preset": "trail"
+    }
+  },
+  "reduced": {
+    "onMove": "none"
+  },
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 1,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 18
+  }
+}

@@ -1,0 +1,17 @@
+[
+  { "id": "fondation", "name": "Fondation", "year": 2026 },
+  {
+    "id": "ete-2026",
+    "name": "Été 2026",
+    "year": 2026,
+    "from": "2026-06-21",
+    "until": "2026-09-22"
+  },
+  {
+    "id": "hiver-2027",
+    "name": "Hiver 2027",
+    "year": 2027,
+    "from": "2026-12-21",
+    "until": "2027-03-20"
+  }
+]

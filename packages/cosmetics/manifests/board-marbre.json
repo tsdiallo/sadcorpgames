@@ -1,0 +1,37 @@
+{
+  "id": "board-marbre",
+  "category": "chess-board",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 12,
+  "name": "Marbre",
+  "description": "Marbre blanc et vert de mer.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#e9e7e1",
+    "dark": "#4c6b63",
+    "frame": "#c8c3b6",
+    "base": "#8f8a80"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

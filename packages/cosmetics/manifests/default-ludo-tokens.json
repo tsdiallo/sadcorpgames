@@ -1,0 +1,38 @@
+{
+  "id": "default-ludo-tokens",
+  "category": "ludo-tokens",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 3,
+  "name": "Pions classiques",
+  "description": "Pions mats aux couleurs du joueur.",
+  "isDefault": true,
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 0,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.45,
+      "metalness": 0
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

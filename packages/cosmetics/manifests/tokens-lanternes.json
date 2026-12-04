@@ -1,0 +1,39 @@
+{
+  "id": "tokens-lanternes",
+  "category": "ludo-tokens",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 21,
+  "name": "Lanternes",
+  "description": "Pions qui luisent doucement de l’intérieur.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.35,
+      "metalness": 0.05,
+      "emissive": "#ffcf6b",
+      "emissiveIntensity": 0.35
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "dice-grave",
+  "category": "dice",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 22,
+  "name": "Dé gravé",
+  "description": "Ardoise gravée, points dorés.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "dice",
+    "body": "#3b4048",
+    "pip": "#e8c46a",
+    "edge": "#e8c46a"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

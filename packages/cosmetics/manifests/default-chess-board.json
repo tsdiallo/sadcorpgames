@@ -1,0 +1,38 @@
+{
+  "id": "default-chess-board",
+  "category": "chess-board",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 0,
+  "name": "Échiquier classique",
+  "description": "Bois clair et foncé, cadre brun.",
+  "isDefault": true,
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 0,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#d9c196",
+    "dark": "#8b6544",
+    "frame": "#3a2a1f",
+    "base": "#2e2119"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

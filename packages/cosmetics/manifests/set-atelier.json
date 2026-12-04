@@ -1,0 +1,43 @@
+{
+  "id": "set-atelier",
+  "category": "chess-set",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 35,
+  "name": "Atelier du sculpteur",
+  "description": "Plâtre et terre cuite.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 400
+  },
+  "look": {
+    "slot": "chess-set",
+    "white": {
+      "color": "#d9d6cc",
+      "roughness": 0.95,
+      "metalness": 0
+    },
+    "black": {
+      "color": "#a5532e",
+      "roughness": 0.8,
+      "metalness": 0
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

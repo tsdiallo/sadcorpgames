@@ -1,0 +1,46 @@
+{
+  "id": "aura-argent",
+  "category": "aura",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 18,
+  "name": "Aura argentée",
+  "description": "Éclat argenté à chaque prise.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "aura",
+    "particles": {
+      "color": "#d8dde8",
+      "count": 40,
+      "size": 0.09,
+      "spread": 0.7,
+      "durationMs": 450
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onCapture": {
+      "preset": "burst"
+    }
+  },
+  "reduced": {
+    "onCapture": "none"
+  },
+  "budget": {
+    "triangles": 96,
+    "drawCalls": 2,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 40
+  }
+}

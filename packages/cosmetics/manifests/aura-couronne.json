@@ -1,0 +1,46 @@
+{
+  "id": "aura-couronne",
+  "category": "aura",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 39,
+  "name": "Couronne",
+  "description": "Couronne dorée à chaque prise.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 900
+  },
+  "look": {
+    "slot": "aura",
+    "particles": {
+      "color": "#ffd700",
+      "count": 110,
+      "size": 0.12,
+      "spread": 1.1,
+      "durationMs": 600
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onCapture": {
+      "preset": "burst"
+    }
+  },
+  "reduced": {
+    "onCapture": "none"
+  },
+  "budget": {
+    "triangles": 96,
+    "drawCalls": 2,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 110
+  }
+}

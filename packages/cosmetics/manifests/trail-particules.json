@@ -1,0 +1,46 @@
+{
+  "id": "trail-particules",
+  "category": "trail",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 23,
+  "name": "Particules légères",
+  "description": "Nuée légère derrière chaque déplacement.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "trail",
+    "particles": {
+      "color": "#9fd8ff",
+      "count": 36,
+      "size": 0.08,
+      "spread": 0.45,
+      "durationMs": 500
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onMove": {
+      "preset": "trail"
+    }
+  },
+  "reduced": {
+    "onMove": "none"
+  },
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 1,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 36
+  }
+}

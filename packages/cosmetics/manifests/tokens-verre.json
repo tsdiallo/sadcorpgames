@@ -1,0 +1,40 @@
+{
+  "id": "tokens-verre",
+  "category": "ludo-tokens",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 14,
+  "name": "Verre dépoli",
+  "description": "Pions translucides, reflets givrés.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.1,
+      "metalness": 0,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 0.12,
+      "clearcoat": 1
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

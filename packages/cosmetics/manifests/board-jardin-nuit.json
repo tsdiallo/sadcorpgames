@@ -1,0 +1,37 @@
+{
+  "id": "board-jardin-nuit",
+  "category": "chess-board",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 19,
+  "name": "Jardin de nuit",
+  "description": "Bleu nuit et ardoise, contraste préservé.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#9fb0c8",
+    "dark": "#2c3a55",
+    "frame": "#141a28",
+    "base": "#0c111b"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

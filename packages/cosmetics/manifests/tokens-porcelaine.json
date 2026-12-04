@@ -1,0 +1,40 @@
+{
+  "id": "tokens-porcelaine",
+  "category": "ludo-tokens",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 36,
+  "name": "Porcelaine d’édition",
+  "description": "Pions de porcelaine glacée.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 400
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.15,
+      "metalness": 0.05,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 0.08,
+      "clearcoat": 1
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

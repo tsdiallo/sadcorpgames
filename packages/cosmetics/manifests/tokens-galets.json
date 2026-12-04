@@ -1,0 +1,38 @@
+{
+  "id": "tokens-galets",
+  "category": "ludo-tokens",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 9,
+  "name": "Galets",
+  "description": "Pions polis comme des galets.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 100,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.35,
+      "metalness": 0.05,
+      "clearcoat": 0.6
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

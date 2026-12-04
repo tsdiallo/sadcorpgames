@@ -1,0 +1,37 @@
+{
+  "id": "board-bois-clair",
+  "category": "chess-board",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 6,
+  "name": "Bois clair",
+  "description": "Érable et noyer clair.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 100,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#ecd9b4",
+    "dark": "#b08455",
+    "frame": "#6d4b2c",
+    "base": "#4a3220"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

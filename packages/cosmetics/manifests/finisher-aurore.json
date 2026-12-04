@@ -1,0 +1,49 @@
+{
+  "id": "finisher-aurore",
+  "category": "finisher",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 32,
+  "name": "Finale aurore",
+  "description": "Couronne de lumière au mat ou à l’arrivée.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 3000,
+    "eclats": 700
+  },
+  "look": {
+    "slot": "finisher",
+    "particles": {
+      "color": "#ffb8f0",
+      "count": 160,
+      "size": 0.12,
+      "spread": 1.8,
+      "durationMs": 700
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onWin": {
+      "preset": "burst",
+      "params": {
+        "kind": "finisher"
+      }
+    }
+  },
+  "reduced": {
+    "onWin": "none"
+  },
+  "budget": {
+    "triangles": 96,
+    "drawCalls": 2,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 160
+  }
+}

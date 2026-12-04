@@ -1,0 +1,47 @@
+{
+  "id": "set-staunton-laque",
+  "category": "chess-set",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 13,
+  "name": "Staunton laqué",
+  "description": "Laque brillante, reflets doux.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-set",
+    "white": {
+      "color": "#e8d8b4",
+      "roughness": 0.35,
+      "metalness": 0.05,
+      "clearcoat": 1,
+      "envIntensity": 0.45
+    },
+    "black": {
+      "color": "#1b1716",
+      "roughness": 0.3,
+      "metalness": 0.1,
+      "clearcoat": 1,
+      "envIntensity": 0.8
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

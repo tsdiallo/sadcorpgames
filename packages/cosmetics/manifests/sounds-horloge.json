@@ -1,0 +1,35 @@
+{
+  "id": "sounds-horloge",
+  "category": "sounds",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 16,
+  "name": "Horloge d’échecs",
+  "description": "Sons secs, comme une pendule.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "sounds",
+    "pitch": 1.35,
+    "wave": "square"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

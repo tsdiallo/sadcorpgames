@@ -1,0 +1,46 @@
+{
+  "id": "aura-ample",
+  "category": "aura",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 31,
+  "name": "Capture ample",
+  "description": "Grande aura de capture, ample mais lisible.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 3000,
+    "eclats": 700
+  },
+  "look": {
+    "slot": "aura",
+    "particles": {
+      "color": "#ff9de2",
+      "count": 120,
+      "size": 0.11,
+      "spread": 1.2,
+      "durationMs": 600
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onCapture": {
+      "preset": "burst"
+    }
+  },
+  "reduced": {
+    "onCapture": "none"
+  },
+  "budget": {
+    "triangles": 96,
+    "drawCalls": 2,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 120
+  }
+}

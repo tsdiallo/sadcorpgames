@@ -1,0 +1,36 @@
+{
+  "id": "dice-filets-dores",
+  "category": "dice",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 15,
+  "name": "Filets dorés",
+  "description": "Dé ivoire, bordures dorées.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "dice",
+    "body": "#f8efd8",
+    "pip": "#3a2a12",
+    "edge": "#c9a13b"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

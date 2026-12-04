@@ -1,0 +1,37 @@
+{
+  "id": "board-signature-ebene",
+  "category": "chess-board",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 33,
+  "name": "Signature ébène",
+  "description": "Ébène et ivoire, filet doré.",
+  "limited": false,
+  "payingOnly": true,
+  "price": {
+    "jetons": null,
+    "eclats": 150
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#efe4cc",
+    "dark": "#231b17",
+    "frame": "#c9a13b",
+    "base": "#120d0a"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

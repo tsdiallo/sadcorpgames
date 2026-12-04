@@ -1,0 +1,49 @@
+{
+  "id": "finisher-arrivee",
+  "category": "finisher",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 25,
+  "name": "Arrivée cinématique",
+  "description": "Gerbe dorée au mat ou à l’arrivée d’un pion.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "finisher",
+    "particles": {
+      "color": "#ffd56b",
+      "count": 90,
+      "size": 0.1,
+      "spread": 1.4,
+      "durationMs": 650
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {
+    "onWin": {
+      "preset": "burst",
+      "params": {
+        "kind": "finisher"
+      }
+    }
+  },
+  "reduced": {
+    "onWin": "none"
+  },
+  "budget": {
+    "triangles": 96,
+    "drawCalls": 2,
+    "textureKB": 16,
+    "gltfKB": 0,
+    "particles": 90
+  }
+}

@@ -1,0 +1,184 @@
+import { z } from 'zod';
+
+/**
+ * Manifeste d'un cosmétique : un fichier JSON par objet (`manifests/<id>.json`), validé par ce
+ * schéma au démarrage du serveur et dans les tests. Ajouter un skin = ajouter un fichier ; le
+ * moteur ne change que pour un nouveau préréglage d'effet, réutilisable ensuite par tous.
+ *
+ * Aucun objet n'a d'effet sur le jeu : un manifeste ne décrit que l'apparence, le prix et les
+ * effets visuels ou sonores (pas de pay-to-win, pas de boîte opaque).
+ */
+
+export const SLOTS = [
+  'chess-board',
+  'chess-set',
+  'ludo-board',
+  'ludo-tokens',
+  'dice',
+  'aura',
+  'trail',
+  'finisher',
+  'sounds',
+  'frame',
+] as const;
+export type Slot = (typeof SLOTS)[number];
+
+export const RARITIES = ['commun', 'rare', 'epique', 'legendaire'] as const;
+export type Rarity = (typeof RARITIES)[number];
+
+const hex = z.string().regex(/^#[0-9a-f]{6}$/, 'couleur attendue au format #rrggbb (minuscules)');
+const unit = z.number().min(0).max(1);
+const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'identifiant en kebab-case minuscule');
+
+export const matStyleSchema = z.strictObject({
+  color: hex.optional(),
+  roughness: unit,
+  metalness: unit,
+  emissive: hex.optional(),
+  emissiveIntensity: z.number().min(0).max(2).optional(),
+  clearcoat: unit.optional(),
+  iridescence: unit.optional(),
+  sheen: unit.optional(),
+  sheenColor: hex.optional(),
+  envIntensity: z.number().min(0).max(2).optional(),
+  tint: z.strictObject({ color: hex, amount: unit }).optional(),
+});
+
+export const particleStyleSchema = z.strictObject({
+  color: hex,
+  count: z.number().int().min(1).max(160),
+  size: z.number().positive().max(1),
+  spread: z.number().positive().max(5),
+  durationMs: z.number().int().min(100).max(1000),
+});
+
+/** Apparence : les mêmes champs que le moteur lit aujourd'hui, par emplacement. */
+export const lookSchema = z.discriminatedUnion('slot', [
+  z.strictObject({
+    slot: z.literal('chess-board'),
+    light: hex,
+    dark: hex,
+    frame: hex,
+    base: hex,
+  }),
+  z.strictObject({ slot: z.literal('chess-set'), white: matStyleSchema, black: matStyleSchema }),
+  z.strictObject({ slot: z.literal('ludo-board'), paper: hex, base: hex }),
+  z.strictObject({ slot: z.literal('ludo-tokens'), mat: matStyleSchema }),
+  z.strictObject({
+    slot: z.literal('dice'),
+    body: hex,
+    pip: hex,
+    edge: hex.optional(),
+    glow: hex.optional(),
+  }),
+  z.strictObject({ slot: z.literal('aura'), particles: particleStyleSchema }),
+  z.strictObject({ slot: z.literal('trail'), particles: particleStyleSchema }),
+  z.strictObject({ slot: z.literal('finisher'), particles: particleStyleSchema }),
+  z.strictObject({
+    slot: z.literal('sounds'),
+    pitch: z.number().min(0.5).max(2),
+    wave: z.enum(['sine', 'triangle', 'square']),
+  }),
+  z.strictObject({ slot: z.literal('frame'), color: hex, width: z.number().min(0).max(12) }),
+]);
+
+/** Événements de jeu auxquels un effet peut répondre (bus d'événements, étape 0.c). */
+export const EFFECT_EVENTS = [
+  'onMove',
+  'onCapture',
+  'onCheck',
+  'onPromote',
+  'onHome',
+  'onWin',
+  'onRankUp',
+] as const;
+export type EffectEvent = (typeof EFFECT_EVENTS)[number];
+
+/** Préréglages du moteur ; un nouveau préréglage s'ajoute ici et dans le moteur, une seule fois. */
+export const EFFECT_PRESETS = [
+  'burst',
+  'trail',
+  'ring',
+  'shatter',
+  'dissolve',
+  'leitmotiv',
+] as const;
+
+const effectSchema = z.strictObject({
+  preset: z.enum(EFFECT_PRESETS),
+  /** Paramètres propres au préréglage (couleur, nombre de notes…), lus par le moteur. */
+  params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+});
+
+/** Ce que devient un effet en mode réduit (`prefers-reduced-motion` ou réglage du jeu). */
+const reducedSchema = z.enum(['none', 'fade', 'static']);
+
+export const ALLOWED_LICENCES = ['CC0-1.0', 'CC-BY-4.0', 'MIT', 'OFL-1.1'] as const;
+
+const licenceSchema = z.discriminatedUnion('type', [
+  /** Généré par le code du dépôt : aucun fichier tiers. */
+  z.strictObject({ type: z.literal('procedural'), note: z.string().min(1) }),
+  /** Fichiers d'`assets` : chacun figure dans ASSETS_LICENCES.md avec sa licence. */
+  z.strictObject({ type: z.literal('assets'), licences: z.array(z.enum(ALLOWED_LICENCES)).min(1) }),
+]);
+
+/** Coût de l'objet lui-même (le modèle de base partagé est mesuré à part, par un test). */
+export const budgetSchema = z.strictObject({
+  triangles: z.number().int().min(0),
+  drawCalls: z.number().int().min(0),
+  textureKB: z.number().min(0),
+  gltfKB: z.number().min(0),
+  particles: z.number().int().min(0),
+});
+export type Budget = z.infer<typeof budgetSchema>;
+
+export const manifestSchema = z.strictObject({
+  $schema: z.string().optional(),
+  id,
+  /** Emplacement d'équipement (= `look.slot`). */
+  category: z.enum(SLOTS),
+  rarity: z.enum(RARITIES),
+  /** Collection éditoriale (bible visuelle) ; une saison peut en contenir plusieurs. */
+  collection: id,
+  season: id,
+  /** Ordre d'affichage dans la boutique. */
+  order: z.number().int().min(0),
+  name: z.string().min(1).max(40),
+  description: z.string().min(1).max(120),
+  isDefault: z.boolean().optional(),
+  /** Limité à la fenêtre de sa saison pour l'obtention ; reste visible ensuite. */
+  limited: z.boolean(),
+  /** Seulement contre des Éclats. */
+  payingOnly: z.boolean(),
+  price: z.strictObject({
+    jetons: z.number().int().min(0).nullable(),
+    eclats: z.number().int().min(0).nullable(),
+  }),
+  look: lookSchema,
+  /** Fichiers utilisés, relatifs à `packages/cosmetics/assets/` (vide : tout est procédural). */
+  assets: z.array(z.string().regex(/^[a-z0-9/_.-]+$/)),
+  budget: budgetSchema,
+  licence: licenceSchema,
+  effects: z.partialRecord(z.enum(EFFECT_EVENTS), effectSchema),
+  reduced: z.partialRecord(z.enum(EFFECT_EVENTS), reducedSchema),
+});
+
+export type Manifest = z.infer<typeof manifestSchema>;
+export type Look = z.infer<typeof lookSchema>;
+export type MatStyle = z.infer<typeof matStyleSchema>;
+export type ParticleStyle = z.infer<typeof particleStyleSchema>;
+
+export const seasonSchema = z.strictObject({
+  id,
+  name: z.string().min(1),
+  year: z.number().int(),
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  until: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+export type Season = z.infer<typeof seasonSchema>;

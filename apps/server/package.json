@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@jeux/chess-core": "0.1.0",
+    "@jeux/cosmetics": "0.1.0",
     "@jeux/ludo-core": "0.1.0",
     "@jeux/protocol": "0.1.0",
     "@node-rs/argon2": "2.2.2",

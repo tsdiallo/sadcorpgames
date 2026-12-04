@@ -1,0 +1,35 @@
+{
+  "id": "ludo-board-nuit",
+  "category": "ludo-board",
+  "rarity": "epique",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 26,
+  "name": "Plateau du soir",
+  "description": "Papier gris bleu, socle sombre.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 1200,
+    "eclats": 300
+  },
+  "look": {
+    "slot": "ludo-board",
+    "paper": "#dfe3ea",
+    "base": "#1c2230"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "default-dice",
+  "category": "dice",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 4,
+  "name": "Dé blanc",
+  "description": "Dé blanc, points noirs.",
+  "isDefault": true,
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 0,
+    "eclats": null
+  },
+  "look": {
+    "slot": "dice",
+    "body": "#fbf8f1",
+    "pip": "#1d1b18"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

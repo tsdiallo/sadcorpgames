@@ -1,0 +1,39 @@
+{
+  "id": "tokens-comete",
+  "category": "ludo-tokens",
+  "rarity": "legendaire",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 29,
+  "name": "Comète",
+  "description": "Pions lumineux comme des comètes.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 3000,
+    "eclats": 700
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.2,
+      "metalness": 0.3,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 0.45
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}
