@@ -84,6 +84,18 @@ export class MusicController {
     this.update({ sfxVolume: Math.min(1, Math.max(0, volume)) });
   }
 
+  /** Lot 5 : volume et interrupteurs des voix (lus par ui/voice.ts à chaque réplique). */
+  setVoices(
+    patch: Partial<
+      Pick<AudioSettings, 'voiceVolume' | 'voicesOffline' | 'voicesOnline' | 'othersVoices'>
+    >,
+  ): void {
+    const next = { ...patch };
+    if (next.voiceVolume !== undefined)
+      next.voiceVolume = Math.min(1, Math.max(0, next.voiceVolume));
+    this.update(next);
+  }
+
   private update(patch: Partial<AudioSettings>): void {
     this.state = { ...this.state, ...patch };
     this.save(this.state);

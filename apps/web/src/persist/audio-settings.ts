@@ -21,6 +21,14 @@ export interface AudioSettings {
   /** Volumes de 0 à 1, réglés séparément. */
   musicVolume: number;
   sfxVolume: number;
+  /** Lot 5 : volume des voix (répliques des packs de voix). */
+  voiceVolume: number;
+  /** Voix hors ligne (contre l'ordinateur, à deux sur un appareil) : actives par défaut. */
+  voicesOffline: boolean;
+  /** Voix en ligne : coupées par défaut. */
+  voicesOnline: boolean;
+  /** En ligne, entendre aussi les répliques du pack des autres joueurs : non par défaut. */
+  othersVoices: boolean;
 }
 
 const AUDIO_KEY = 'settings:audio';
@@ -29,12 +37,20 @@ export const AUDIO_DEFAULTS: AudioSettings = {
   mood: 'calme',
   musicVolume: 0.5,
   sfxVolume: 0.8,
+  voiceVolume: 0.8,
+  voicesOffline: true,
+  voicesOnline: false,
+  othersVoices: false,
 };
 
 function volume(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.min(1, Math.max(0, value))
     : fallback;
+}
+
+function flag(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
 }
 
 export function loadAudioSettings(): AudioSettings {
@@ -46,6 +62,10 @@ export function loadAudioSettings(): AudioSettings {
     mood: MUSIC_MOODS.find((m) => m === r['mood']) ?? AUDIO_DEFAULTS.mood,
     musicVolume: volume(r['musicVolume'], AUDIO_DEFAULTS.musicVolume),
     sfxVolume: volume(r['sfxVolume'], AUDIO_DEFAULTS.sfxVolume),
+    voiceVolume: volume(r['voiceVolume'], AUDIO_DEFAULTS.voiceVolume),
+    voicesOffline: flag(r['voicesOffline'], AUDIO_DEFAULTS.voicesOffline),
+    voicesOnline: flag(r['voicesOnline'], AUDIO_DEFAULTS.voicesOnline),
+    othersVoices: flag(r['othersVoices'], AUDIO_DEFAULTS.othersVoices),
   };
 }
 

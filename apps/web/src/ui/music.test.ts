@@ -55,13 +55,18 @@ describe('réglages du son (persistance)', () => {
   });
 
   it('le choix est mémorisé', () => {
-    saveAudioSettings({ musicOn: true, mood: 'grande-salle', musicVolume: 0.3, sfxVolume: 0.6 });
-    expect(loadAudioSettings()).toEqual({
+    const saved = {
       musicOn: true,
-      mood: 'grande-salle',
+      mood: 'grande-salle' as const,
       musicVolume: 0.3,
       sfxVolume: 0.6,
-    });
+      voiceVolume: 0.4,
+      voicesOffline: false,
+      voicesOnline: true,
+      othersVoices: true,
+    };
+    saveAudioSettings(saved);
+    expect(loadAudioSettings()).toEqual(saved);
   });
 
   it('une valeur abîmée revient au défaut, un volume hors bornes est ramené entre 0 et 1', () => {
@@ -70,6 +75,19 @@ describe('réglages du son (persistance)', () => {
       JSON.stringify({ musicOn: 'oui', mood: 'disco', musicVolume: 7, sfxVolume: -1 }),
     );
     expect(loadAudioSettings()).toEqual({ ...AUDIO_DEFAULTS, musicVolume: 1, sfxVolume: 0 });
+  });
+
+  it('voix : actives hors ligne, coupées en ligne, celles des autres coupées, par défaut', () => {
+    expect(loadAudioSettings()).toMatchObject({
+      voicesOffline: true,
+      voicesOnline: false,
+      othersVoices: false,
+    });
+    store.set(
+      `${STORAGE_PREFIX}settings:audio`,
+      JSON.stringify({ voicesOnline: 'oui', voiceVolume: 3 }),
+    );
+    expect(loadAudioSettings()).toMatchObject({ voicesOnline: false, voiceVolume: 1 });
   });
 
   it('le contrôleur enregistre chaque changement', () => {
