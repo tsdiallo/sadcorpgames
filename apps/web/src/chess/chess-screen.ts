@@ -410,7 +410,7 @@ function gameScreen(
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
-  const turnPill = h('div', { class: 'turn-pill' });
+  const turnPill = h('div', { class: 'turn-pill lg' });
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
   const historyList = h('ol', { class: 'history', 'aria-label': 'Coups joués' });
 

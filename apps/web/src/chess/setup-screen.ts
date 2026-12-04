@@ -81,9 +81,13 @@ export function setupScreen(
     'fieldset',
     {},
     h('legend', {}, 'Ta couleur'),
-    h('label', { class: 'check' }, colorInputs[0] ?? null, 'Blancs (tu commences)'),
-    h('label', { class: 'check' }, colorInputs[1] ?? null, 'Noirs'),
-    h('label', { class: 'check' }, colorInputs[2] ?? null, 'Au hasard'),
+    h(
+      'div',
+      { class: 'segmented' },
+      h('label', { class: 'check' }, colorInputs[0] ?? null, 'Blancs'),
+      h('label', { class: 'check' }, colorInputs[1] ?? null, 'Noirs'),
+      h('label', { class: 'check' }, colorInputs[2] ?? null, 'Au hasard'),
+    ),
   );
   const joinRoom = (): void => {
     const code = codeInput.value.trim().toUpperCase();
@@ -261,9 +265,18 @@ export function setupScreen(
             'fieldset',
             {},
             h('legend', {}, 'Mode de jeu'),
-            h('label', { class: 'check' }, modeAi, 'Contre l’ordinateur'),
-            h('label', { class: 'check' }, modeHotseat, 'Deux joueurs sur cet appareil'),
-            h('label', { class: 'check' }, modeOnline, 'En ligne'),
+            h(
+              'div',
+              { class: 'segmented' },
+              h('label', { class: 'check' }, modeAi, 'Contre l’ordinateur'),
+              h(
+                'label',
+                { class: 'check', title: 'Deux joueurs sur cet appareil' },
+                modeHotseat,
+                'À deux ici',
+              ),
+              h('label', { class: 'check' }, modeOnline, 'En ligne'),
+            ),
           ),
           colorOptions,
           aiOptions,

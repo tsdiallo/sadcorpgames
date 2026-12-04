@@ -39,7 +39,7 @@ async function startHotseat(page: Page): Promise<void> {
   await page.goto('/chess?debug=1');
   await page.evaluate(() => localStorage.clear());
   await page.goto('/chess?debug=1');
-  await page.getByText('Deux joueurs sur cet appareil').click();
+  await page.getByText('À deux ici').click();
   await page.getByRole('button', { name: 'Commencer la partie' }).click();
   // La vue s'inscrit auprès de la sonde dès sa création, avant la fin du travelling d'entrée.
   await page.waitForFunction(() => {
@@ -89,7 +89,7 @@ test('1er clic pendant l’entrée du plateau : la pièce visée est bien choisi
   await page.goto('/chess?debug=1');
   await page.evaluate(() => localStorage.clear());
   await page.goto('/chess?debug=1');
-  await page.getByText('Deux joueurs sur cet appareil').click();
+  await page.getByText('À deux ici').click();
   // Le tap est armé avant le lancement : il part à la toute première image du plateau.
   const armed = tapDuringIntro(page, 'e2');
   await page.getByRole('button', { name: 'Commencer la partie' }).click();

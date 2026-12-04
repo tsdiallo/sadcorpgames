@@ -710,19 +710,28 @@ function setupScreen(
           h('legend', {}, 'Nombre de joueurs'),
           h(
             'div',
-            { class: 'btn-row' },
+            { class: 'segmented' },
             ...countInputs.map((input, i) =>
               h('label', { class: 'check' }, input, `${i + 2} joueurs`),
             ),
           ),
-          h('p', { class: 'muted', style: 'margin:4px 0 0' }, playerCountHelp()),
         ),
+        h('p', { class: 'muted', style: 'margin:-4px 0 12px' }, playerCountHelp()),
         h(
           'fieldset',
           {},
           h('legend', {}, 'Où jouer ?'),
-          h('label', { class: 'check' }, modeLocal, 'Sur cet appareil (humains et ordinateur)'),
-          h('label', { class: 'check' }, modeOnline, 'En ligne'),
+          h(
+            'div',
+            { class: 'segmented' },
+            h(
+              'label',
+              { class: 'check', title: 'Humains et ordinateur, sur cet appareil' },
+              modeLocal,
+              'Sur cet appareil',
+            ),
+            h('label', { class: 'check' }, modeOnline, 'En ligne'),
+          ),
         ),
         h(
           'fieldset',
@@ -785,7 +794,7 @@ function gameScreen(
 
   // --- Structure
   const stage = h('div', { class: 'stage' });
-  const turnPill = h('div', { class: 'turn-pill' });
+  const turnPill = h('div', { class: 'turn-pill lg' });
 
   const handoff = h('div', { class: 'result', hidden: true });
   const resultBox = h('div', { class: 'result', role: 'status', hidden: true });
@@ -813,7 +822,7 @@ function gameScreen(
   // Le dé : un bouton rond posé près de l'écurie du joueur qui doit lancer (clavier compris).
   const btnRoll = h(
     'button',
-    { class: 'die-fab', type: 'button', hidden: true, 'aria-label': 'Lancer le dé' },
+    { class: 'die-fab lg', type: 'button', hidden: true, 'aria-label': 'Lancer le dé' },
     h(
       'span',
       { class: 'die-face', 'aria-hidden': 'true' },

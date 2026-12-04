@@ -8,9 +8,11 @@ import { initMusic } from './ui/music';
 import { audioContext, onFirstGesture } from './ui/sound';
 import { initTheme } from './ui/theme';
 import { initAppNav } from './ui/app-nav';
+import { initLiquidGlass } from './ui/liquid-glass';
 import { settingsScreen } from './hub/settings-screen';
 
 initTheme();
+initLiquidGlass();
 initAppNav();
 initMusic({ onFirstGesture, audioContext });
 void initDebugOverlay();
