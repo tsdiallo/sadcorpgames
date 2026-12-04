@@ -4,6 +4,7 @@ import { play, setSoundPack, unlock } from '../ui/sound';
 import { toast } from '../ui/toast';
 import { packsSection } from '../payments/packs';
 import { openItemPreview, previewLook } from './item-preview';
+import type * as ThumbnailsModule from './thumbnails';
 import { applyMySounds } from './looks';
 import {
   RARITY_LABEL,
@@ -258,7 +259,7 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
       return h(
         'li',
         { class: `shop-item rarity-${item.rarity}${isEquipped ? ' is-equipped' : ''}` },
-        preview(item.style),
+        thumbnail(item),
         h('h3', {}, item.name),
         h(
           'p',
@@ -407,6 +408,31 @@ function seasonLabel(s: CosmeticsState['seasons'][number], state: CosmeticsState
   const upcoming = s.from && Date.parse(s.from) > now;
   void state;
   return `${s.name}${past ? ' (passée)' : upcoming ? ' (à venir)' : ''}`;
+}
+
+type ThumbsModule = typeof ThumbnailsModule;
+let thumbs: Promise<ThumbsModule> | null = null;
+
+/**
+ * Vignette générée depuis le modèle 3D (Lot 1.4), chargée à part : l'aperçu CSS s'affiche tout de
+ * suite et reste en place si WebGL est indisponible.
+ */
+function thumbnail(item: CatalogItem): HTMLElement {
+  const box = preview(item.style);
+  if (item.slot === 'sounds' || item.slot === 'frame') return box;
+  thumbs ??= import('./thumbnails');
+  void thumbs
+    .then((m) => m.cachedThumbnail(item) ?? m.thumbnailFor(item))
+    .then((url) => {
+      if (!url || !box.isConnected) return;
+      box.removeAttribute('style');
+      box.classList.add('has-thumb');
+      box.replaceChildren(h('img', { class: 'shop-thumb', src: url, alt: '', decoding: 'async' }));
+    })
+    .catch(() => {
+      // pas de vignette : l'aperçu CSS reste
+    });
+  return box;
 }
 
 /** Aperçu dessiné en CSS (aucune image) : on voit ce qu'on achète. */

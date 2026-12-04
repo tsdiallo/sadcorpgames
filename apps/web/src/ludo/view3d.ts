@@ -121,9 +121,9 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-const BOARD_EXTENT = GRID + 1.2;
+export const BOARD_EXTENT = GRID + 1.2;
 const DEFAULT_PHI = 0.62;
-const DIE_SIZE = 0.8;
+export const DIE_SIZE = 0.8;
 const STEP_LIFT = 0.35;
 /** Du centre d'une écurie (à 4,5 du centre) jusqu'au-delà du cadre du plateau (bord à 8,1). */
 const DIE_ANCHOR_OFFSET = 4.6;
@@ -134,7 +134,7 @@ const HALO_FRAMES: readonly { inner: number; outer: number; opacity: number }[] 
 ];
 
 /** Faces du dé dans l'ordre des matériaux de BoxGeometry : +x, -x, +y, -y, +z, -z. */
-const DIE_FACES: readonly { value: number; normal: Vector3 }[] = [
+export const DIE_FACES: readonly { value: number; normal: Vector3 }[] = [
   { value: 3, normal: new Vector3(1, 0, 0) },
   { value: 4, normal: new Vector3(-1, 0, 0) },
   { value: 1, normal: new Vector3(0, 1, 0) },
@@ -245,21 +245,8 @@ export class LudoView {
     this.owned.push(topGeo, topMat, baseGeo, baseMat);
 
     // Pions : silhouette commune, couleur + lettre sur le dessus.
-    const bodyGeo = new LatheGeometry(
-      [
-        [0, 0],
-        [0.3, 0],
-        [0.3, 0.06],
-        [0.22, 0.12],
-        [0.14, 0.3],
-        [0.12, 0.42],
-        [0.21, 0.5],
-        [0.21, 0.56],
-        [0, 0.56],
-      ].map(([r, y]) => new Vector2(r, y)),
-      24,
-    );
-    const labelGeo = new CircleGeometry(0.19, 24).rotateX(-Math.PI / 2).translate(0, 0.562, 0);
+    const bodyGeo = createTokenBodyGeometry();
+    const labelGeo = createTokenLabelGeometry();
     // Zone tactile : un cylindre invisible plus large et plus haut que le pion.
     const hitGeo = new CylinderGeometry(0.46, 0.46, 1.1, 12).translate(0, 0.55, 0);
     const hitMat = new MeshBasicMaterial({ visible: false });
@@ -1031,9 +1018,32 @@ function restHeight(q: Quaternion): number {
 }
 
 /** Orientation du dé montrant `value` sur la face du dessus, tournée de `yaw` autour de la verticale. */
-function dieQuaternion(value: number, yaw: number): Quaternion {
+export function dieQuaternion(value: number, yaw: number): Quaternion {
   const face = DIE_FACES.find((f) => f.value === value) ?? DIE_FACES[2];
   const up = new Vector3(0, 1, 0);
   const align = new Quaternion().setFromUnitVectors(face?.normal ?? up, up);
   return new Quaternion().setFromAxisAngle(up, yaw).multiply(align);
+}
+
+/** Silhouette commune des pions (partagée par la scène et les vignettes de la boutique). */
+export function createTokenBodyGeometry(): LatheGeometry {
+  return new LatheGeometry(
+    [
+      [0, 0],
+      [0.3, 0],
+      [0.3, 0.06],
+      [0.22, 0.12],
+      [0.14, 0.3],
+      [0.12, 0.42],
+      [0.21, 0.5],
+      [0.21, 0.56],
+      [0, 0.56],
+    ].map(([r, y]) => new Vector2(r, y)),
+    24,
+  );
+}
+
+/** Disque du dessus d'un pion, où s'affichent sa lettre et son numéro. */
+export function createTokenLabelGeometry(): CircleGeometry {
+  return new CircleGeometry(0.19, 24).rotateX(-Math.PI / 2).translate(0, 0.562, 0);
 }
