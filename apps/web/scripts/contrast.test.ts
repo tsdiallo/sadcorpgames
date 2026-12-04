@@ -5,7 +5,14 @@ import { contrast, parseColor, readThemes, worstContrast } from './contrast';
 const css = readFileSync(new URL('../src/styles/main.css', import.meta.url), 'utf8');
 
 /** Jetons utilisés comme couleur de texte courant (4,5:1 minimum). */
-const TEXT_TOKENS = ['--text', '--text-muted', '--accent-ink', '--success', '--danger'];
+const TEXT_TOKENS = [
+  '--text',
+  '--text-muted',
+  '--accent-ink',
+  '--accent-2',
+  '--success',
+  '--danger',
+];
 
 describe('outils de contraste', () => {
   it('lit les formats de couleur des jetons', () => {

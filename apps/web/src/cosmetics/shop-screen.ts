@@ -1,3 +1,5 @@
+import { countUp } from '../ui/count-up';
+import { readJson, writeJson } from '../persist/storage';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
 import { play, playMotif, setSoundPack, unlock } from '../ui/sound';
@@ -98,12 +100,7 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
           )
         : null;
     const balances = state.balance
-      ? h(
-          'div',
-          { class: 'balances', 'aria-label': 'Soldes' },
-          h('span', { class: 'balance' }, `${state.balance.jetons} Jetons`),
-          h('span', { class: 'balance' }, `${state.balance.eclats} Éclats`),
-        )
+      ? balanceRow(state.balance)
       : h(
           'p',
           { class: 'panel-box' },
@@ -550,4 +547,27 @@ function dot(color: string, metalness: number, emissive?: string): HTMLElement {
   d.style.background = `radial-gradient(circle at 35% 30%, ${shine}, ${color} 55%)`;
   if (emissive) d.style.boxShadow = `0 0 10px ${emissive}`;
   return d;
+}
+
+/**
+ * Soldes de la boutique (Lot 2bis-b) : après un achat ou un gain, les nombres défilent depuis la
+ * dernière valeur vue sur cet appareil (même mémoire que l'accueil).
+ */
+function balanceRow(balance: { jetons: number; eclats: number }): HTMLElement {
+  const last = readJson('wallet:last') as { jetons?: number; eclats?: number } | null;
+  const jetons = h('span', {});
+  const eclats = h('span', {});
+  const row = h(
+    'div',
+    {
+      class: 'balances',
+      'aria-label': `Soldes : ${balance.jetons} Jetons, ${balance.eclats} Éclats`,
+    },
+    h('span', { class: 'balance' }, jetons, ' Jetons'),
+    h('span', { class: 'balance' }, eclats, ' Éclats'),
+  );
+  countUp(jetons, last?.jetons ?? balance.jetons, balance.jetons, String);
+  countUp(eclats, last?.eclats ?? balance.eclats, balance.eclats, String);
+  writeJson('wallet:last', balance);
+  return row;
 }

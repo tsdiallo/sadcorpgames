@@ -35,10 +35,10 @@ export interface Route {
 }
 
 /**
- * Fondu de la page entre deux écrans (400–800 ms au total avec la transition 3D de sortie,
+ * Fondu de la page entre deux écrans (240 ms, Lot 2bis-b ; plus la transition 3D de sortie,
  * section 3.3). Une navigation demandée pendant une transition est gardée et jouée ensuite.
  */
-const FADE_MS = 420;
+const FADE_MS = 240;
 
 export class Router {
   private current: Screen | null = null;

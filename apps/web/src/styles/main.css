@@ -1,72 +1,104 @@
 /*
- * Jetons de design — direction « verre liquide ».
- * Thème sombre par défaut ; le thème clair redéfinit les mêmes jetons, les composants n'utilisent
- * que des jetons. Contrastes vérifiés par scripts/contrast.test.ts sur la pire composition (verre
- * posé sur l'arrêt le plus défavorable du dégradé, halo compris) : texte ≥ 4,5:1.
+ * Système de design (Lot 2bis-b) — piste « Terre & indigo » : fonds terre chaude, accent ocre,
+ * second accent indigo, crème en clair. Les composants n'utilisent que ces jetons.
+ * Thème sombre par défaut ; le thème clair redéfinit les mêmes jetons. Contrastes vérifiés par
+ * scripts/contrast.test.ts sur la pire composition (verre posé sur l'arrêt le plus défavorable du
+ * dégradé, halo compris) : texte ≥ 4,5:1 (AA), focus ≥ 3:1.
  * Les couleurs lues par ce test et par la scène 3D s'écrivent en #hex ou en rgba(r, g, b, a).
  */
+@font-face {
+  /* Fraunces (OFL-1.1), titres seulement : 18 Ko, latin, graisse 600. */
+  font-family: 'Fraunces';
+  src: url('/fonts/fraunces-latin-600.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  /* Fond : dégradé profond et deux halos très diffus (accent, bleu nuit). */
-  --bg: #0b0e14;
-  --bg-2: #141a26;
-  --halo-accent: rgba(227, 194, 126, 0.12);
-  --halo-blue: rgba(58, 92, 170, 0.22);
+  /* Fond : dégradé terre et deux halos très diffus (ocre, indigo). */
+  --bg: #14110f;
+  --bg-2: #1c1714;
+  --halo-accent: rgba(224, 138, 51, 0.1);
+  --halo-blue: rgba(79, 107, 216, 0.14);
   /* Surfaces */
-  --surface: #161b26;
-  --surface-2: #1e2533;
-  --border: #2c3445;
-  --glass-bg: rgba(255, 255, 255, 0.06);
-  --glass-edge: rgba(255, 255, 255, 0.14);
-  --glass-solid: rgba(17, 21, 30, 0.95);
+  --surface: #221c18;
+  --surface-2: #2b231e;
+  --border: #3d3129;
+  --glass-bg: rgba(255, 244, 228, 0.06);
+  --glass-edge: rgba(255, 244, 228, 0.14);
+  --glass-solid: rgba(28, 23, 20, 0.95);
   --glass-blur: blur(18px) saturate(140%);
-  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
   --pill-bg: var(--glass-solid);
   /* Texte et états */
-  --text: #e8ecf4;
-  --text-muted: #a4adbf;
-  --accent: #e3c27e;
-  --accent-ink: #e3c27e;
-  --accent-text: #1a1406;
-  --danger: #ff8a80;
-  --success: #7fd8a4;
-  --focus: #7cb7ff;
+  --text: #f4ebdd;
+  --text-muted: #bcae9b;
+  --accent: #e08a33;
+  --accent-ink: #f0a75e;
+  --accent-text: #1e120a;
+  --accent-2: #8ea2f2;
+  --danger: #ff8f7a;
+  --success: #8fd6a0;
+  --focus: #8ea2f2;
   --link: var(--accent-ink);
-  /* Formes, typographie, mouvement */
-  --radius: 20px;
+  /* Typographie : titres Fraunces, texte police du système (aucun téléchargement). */
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --fs-xs: 0.78rem;
+  --fs-sm: 0.9rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.6rem;
+  --fs-2xl: clamp(1.9rem, 6vw, 2.4rem);
+  --weight-strong: 600;
+  /* Espacements (multiples de 4) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --gap: var(--space-4);
+  /* Rayons */
+  --radius-xs: 8px;
   --radius-sm: 12px;
-  --gap: 16px;
+  --radius: 18px;
+  --radius-pill: 999px;
   --panel-width: 340px;
   --touch: 44px;
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --weight-strong: 600;
+  /* Mouvement (Lot 2bis-b) : 150–300 ms, ressorts doux ; coupé en mouvement réduit. */
   --spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 160ms;
   --dur: 220ms;
-  --fade: 420ms;
+  --dur-slow: 300ms;
+  --fade: 240ms;
   color-scheme: dark;
 }
 
-/* Thème clair (bascule sur l'accueil, mémorisée). L'or doux reste en fond ; en texte, or foncé. */
+/* Thème clair : crème et terre, ocre foncé pour le texte d'accent, indigo profond. */
 :root[data-theme='light'] {
-  --bg: #eef0f5;
-  --bg-2: #e9ecf3;
-  --halo-accent: rgba(227, 194, 126, 0.25);
-  --halo-blue: rgba(110, 140, 210, 0.08);
-  --surface: #ffffff;
-  --surface-2: #f3f4f8;
-  --border: #d4d8e2;
-  --glass-bg: rgba(255, 255, 255, 0.55);
+  --bg: #f5ede1;
+  --bg-2: #efe4d4;
+  --halo-accent: rgba(224, 138, 51, 0.16);
+  --halo-blue: rgba(47, 63, 158, 0.06);
+  --surface: #fffaf2;
+  --surface-2: #f3e8d8;
+  --border: #e0cfb8;
+  --glass-bg: rgba(255, 250, 242, 0.6);
   --glass-edge: rgba(255, 255, 255, 0.85);
-  --glass-solid: rgba(250, 251, 253, 0.95);
-  --glass-shadow: 0 10px 30px rgba(30, 40, 70, 0.1);
-  --text: #151922;
-  --text-muted: #4c5566;
-  --accent: #e3c27e;
-  --accent-ink: #8a5a00;
-  --accent-text: #1a1406;
-  --danger: #b42318;
-  --success: #19693a;
-  --focus: #1a5fd6;
+  --glass-solid: rgba(255, 250, 242, 0.95);
+  --glass-shadow: 0 10px 30px rgba(60, 40, 20, 0.1);
+  --text: #2a1f17;
+  --text-muted: #67563f;
+  --accent: #e08a33;
+  --accent-ink: #94480a;
+  --accent-text: #1e120a;
+  --accent-2: #2f3f9e;
+  --danger: #a8321f;
+  --success: #2f6b3a;
+  --focus: #2f3f9e;
   color-scheme: light;
 }
 
@@ -198,6 +230,13 @@ h2,
 h3 {
   line-height: 1.2;
   margin: 0 0 0.5em;
+}
+
+/* Titres en Fraunces (Lot 2bis-b) ; le texte courant reste en police du système. */
+h1,
+h2 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
 }
 
 a {
@@ -3246,4 +3285,91 @@ html.in-game .app-nav {
 
 details.advanced {
   margin-top: 16px;
+}
+
+/* --- Lot 2bis-b : mouvement. 150–300 ms, ressorts doux, rien ne bloque une action (les
+ * animations ne retiennent ni le clic ni le défilement). Coupé en mouvement réduit. --- */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Chaque nouvel écran arrive en douceur. */
+#main > * {
+  animation: page-in var(--dur-slow) var(--ease-out) both;
+}
+
+/* Cartes et panneaux : apparition en léger décalé. */
+.game-card,
+.page .panel-box,
+.hub .resume {
+  animation: card-in var(--dur-slow) var(--ease-out) both;
+}
+
+.hub-cards > :nth-child(2),
+.page .panel-box:nth-of-type(2) {
+  animation-delay: 60ms;
+}
+
+.page .panel-box:nth-of-type(3) {
+  animation-delay: 120ms;
+}
+
+/* Boutons : réponse immédiate au tap, retour en ressort. */
+.btn,
+.app-nav-link,
+.die-fab {
+  transition:
+    transform var(--dur-fast) var(--spring),
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+
+.btn:active:not(:disabled),
+.app-nav-link:active {
+  transform: scale(0.96);
+  transition-duration: 80ms;
+}
+
+/* Compteurs de Jetons et d'Éclats animés (ui/count-up.ts) : chiffres à chasse fixe. */
+.count-up {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #main > *,
+  .game-card,
+  .page .panel-box,
+  .hub .resume {
+    animation: none;
+  }
+}
+
+:root.reduce-motion #main > *,
+:root.reduce-motion .game-card,
+:root.reduce-motion .page .panel-box,
+:root.reduce-motion .hub .resume {
+  animation: none;
+}
+
+/* Second accent (indigo) : l'invitation, action sociale, se distingue du jeu en solo. */
+.game-card-body .btn-row .btn:last-child {
+  color: var(--accent-2);
 }
