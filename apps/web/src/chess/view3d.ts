@@ -463,6 +463,11 @@ export class ChessView {
     this.tension.set(critical);
   }
 
+  /** Bande du bas réservée au panneau de fin (Lot 2c) : le plateau se cadre au-dessus. */
+  setBottomInset(px: number): void {
+    this.stage.setBottomInset(px);
+  }
+
   setReducedMotion(reduced: boolean): void {
     this.stage.reducedMotion = reduced;
     this.refreshLiving();

@@ -630,6 +630,11 @@ export class LudoView {
     mat.emissiveIntensity = st?.emissive ? (st.emissiveIntensity ?? 0.2) : 0;
   }
 
+  /** Bande du bas réservée au panneau de fin (Lot 2c) : le plateau se cadre au-dessus. */
+  setBottomInset(px: number): void {
+    this.stage.setBottomInset(px);
+  }
+
   setReducedMotion(reduced: boolean): void {
     this.stage.reducedMotion = reduced;
     this.refreshHunterTicker();
