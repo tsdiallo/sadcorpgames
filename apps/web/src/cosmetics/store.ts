@@ -33,6 +33,8 @@ export type { Look as Style, MatStyle, ParticleStyle, Rarity, Season, Slot } fro
 export interface CatalogItem extends ServedItem {
   availability: 'available' | 'past' | 'upcoming' | 'default';
   owned: boolean;
+  /** Date d'obtention (ISO), pour un objet possédé hors objets de base (Lot 1.5). */
+  acquiredAt?: string;
 }
 
 export interface CosmeticsState {

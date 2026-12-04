@@ -1793,6 +1793,10 @@ progress.achievement-progress {
 .shop-item.rarity-legendaire {
   border-color: #d9a23d;
 }
+/* Objet possédé : le prix reste affiché pour mémoire, grisé (« Possédé » le dit en lettres). */
+.shop-price.is-owned {
+  color: var(--text-muted);
+}
 .shop-badges {
   display: flex;
   flex-wrap: wrap;

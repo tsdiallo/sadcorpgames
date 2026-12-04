@@ -91,17 +91,32 @@ export class CosmeticsService {
 
   /** Catalogue complet (saisons passées comprises), avec possession si un compte est donné. */
   async catalog(userId: string | null) {
-    const owned = userId ? await this.ownedIds(userId) : new Set<string>();
+    const owned = userId ? await this.ownedSince(userId) : new Map<string, Date>();
     const now = new Date();
     return {
       catalogVersion: CATALOG_VERSION,
       seasons: SEASONS,
-      items: CATALOG.map((item) => ({
-        ...item,
-        availability: availability(item, now),
-        owned: Boolean(item.isDefault) || owned.has(item.id),
-      })),
+      items: CATALOG.map((item) => {
+        const since = owned.get(item.id);
+        return {
+          ...item,
+          availability: availability(item, now),
+          owned: Boolean(item.isDefault) || since !== undefined,
+          // Lot 1.5 : date d'obtention (achat, succès, geste du support) ; absente pour les
+          // objets de base, possédés d'office.
+          ...(since ? { acquiredAt: since.toISOString() } : {}),
+        };
+      }),
     };
+  }
+
+  /** Objets possédés, avec leur date d'obtention. */
+  async ownedSince(userId: string): Promise<Map<string, Date>> {
+    const r = await this.pool.query<{ item_id: string; acquired_at: Date }>(
+      'SELECT item_id, acquired_at FROM inventories WHERE user_id = $1',
+      [userId],
+    );
+    return new Map(r.rows.map((x) => [x.item_id, new Date(x.acquired_at)]));
   }
 
   async ownedIds(userId: string): Promise<Set<string>> {

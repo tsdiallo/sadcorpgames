@@ -238,6 +238,22 @@ describe.skipIf(!dbAvailable)('boutique et équipement (PostgreSQL réel)', () =
     expect(await code(shop.buy(u, 'set-metal-brosse', 'jetons'))).toBe('ok');
   });
 
+  it('date d’obtention : présente après un achat, absente pour un objet de base ou sans compte', async () => {
+    const u = await player(3000);
+    const before = Date.now();
+    await shop.buy(u, 'set-staunton-laque', 'jetons');
+    const cat = await shop.catalog(u);
+    const bought = cat.items.find((i) => i.id === 'set-staunton-laque');
+    expect(bought?.owned).toBe(true);
+    expect(Date.parse(bought?.acquiredAt ?? '')).toBeGreaterThanOrEqual(before - 5_000);
+    const base = cat.items.find((i) => i.id === 'default-dice');
+    expect(base?.owned).toBe(true);
+    expect(base).not.toHaveProperty('acquiredAt');
+    expect(cat.items.find((i) => i.id === 'set-obsidienne')).not.toHaveProperty('acquiredAt');
+    const anon = await shop.catalog(null);
+    expect(anon.items.some((i) => 'acquiredAt' in i)).toBe(false);
+  });
+
   it('saison passée : visible au catalogue, mais plus en vente ; objet de base : pas à vendre', async () => {
     const u = await player(10_000);
     const cat = await shop.catalog(u);

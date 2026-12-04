@@ -6,6 +6,7 @@ import { packsSection } from '../payments/packs';
 import { openItemPreview, previewLook } from './item-preview';
 import type * as ThumbnailsModule from './thumbnails';
 import { applyMySounds } from './looks';
+import { ownershipLine } from './ownership';
 import {
   RARITY_LABEL,
   SLOT_LABEL,
@@ -39,13 +40,6 @@ const SLOT_ORDER: Slot[] = [
   'sounds',
   'frame',
 ];
-
-const AVAILABILITY_LABEL: Record<CatalogItem['availability'], string> = {
-  available: 'En vente',
-  past: 'Saison passée — plus en vente',
-  upcoming: 'À venir',
-  default: 'Inclus',
-};
 
 export const shopScreen: ScreenFactory = (root, ctx) => {
   let disposed = false;
@@ -252,10 +246,7 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
           );
         }
       }
-      const prices = [
-        item.priceJetons ? `${item.priceJetons} Jetons` : null,
-        item.priceEclats ? `${item.priceEclats} Éclats` : null,
-      ].filter(Boolean);
+      const line = ownershipLine(item);
       return h(
         'li',
         { class: `shop-item rarity-${item.rarity}${isEquipped ? ' is-equipped' : ''}` },
@@ -272,9 +263,15 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
         h('p', { class: 'muted' }, item.description),
         h(
           'p',
-          {},
-          owned ? 'Possédé' : AVAILABILITY_LABEL[item.availability],
-          !owned && prices.length ? ` · ${prices.join(' ou ')}` : '',
+          { class: 'shop-status' },
+          h('span', {}, line.status),
+          line.price
+            ? h(
+                'span',
+                { class: line.priceMuted ? 'shop-price is-owned' : 'shop-price' },
+                ` · ${line.price}`,
+              )
+            : null,
         ),
         actions.length ? h('div', { class: 'btn-row' }, ...actions) : null,
       );
