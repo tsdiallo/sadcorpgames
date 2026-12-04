@@ -27,13 +27,16 @@ import {
 import { skinMaterial, tinted } from '../scene/skin-material';
 import {
   COLORS,
+  hunterRank,
   type LudoColor,
   type LudoEvent,
   type LudoGameState,
   type TokenPosition,
   type TokenRef,
 } from '@jeux/ludo-core';
-import type { MatStyle, ParticleStyle } from '../cosmetics/store';
+import type { HunterStyle, MatStyle, ParticleStyle } from '../cosmetics/store';
+import { HunterMarks, hunterTrail, rankLossBurst } from './hunter-marks';
+import { haptic } from '../ui/haptics';
 import { BoardStage } from '../scene/board-stage';
 import { FxLayer } from '../scene/effects';
 import { getRenderer } from '../scene/renderer';
@@ -81,6 +84,8 @@ export interface LudoLook {
   aura?: ParticleStyle | null;
   trail?: ParticleStyle | null;
   finisher?: ParticleStyle | null;
+  /** Rang de chasseur (Lot 3) : forme évoluée des pions de chaque couleur (skin équipé). */
+  hunters?: Partial<Record<LudoColor, HunterStyle | null>>;
 }
 
 interface TokenMesh {
@@ -191,6 +196,9 @@ export class LudoView {
   private readonly look: LudoLook;
   private readonly fx: FxLayer;
   private benchTimer: number | undefined;
+  /** Rang de chasseur : marques des pions (lueur, aura, forme évoluée, pastille). */
+  private readonly hunters: HunterMarks;
+  private stopHunterTicker: (() => void) | null = null;
 
   constructor(container: HTMLElement, initial: LudoGameState, options: LudoViewOptions) {
     this.lastSeq = initial.nextSeq - 1; // on n'anime pas l'historique d'une partie reprise
@@ -205,6 +213,7 @@ export class LudoView {
     });
     this.stage.onTap = (x, y) => this.onTap(x, y);
     this.fx = new FxLayer(this.stage.scene, this.stage.tweens, () => this.stage.reducedMotion);
+    this.hunters = new HunterMarks((c) => this.look.hunters?.[c]);
     const renderer = getRenderer();
 
     this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6));
@@ -556,6 +565,7 @@ export class LudoView {
 
   setReducedMotion(reduced: boolean): void {
     this.stage.reducedMotion = reduced;
+    this.refreshHunterTicker();
   }
 
   /** Rythme des animations (option « Animations rapides ») : vaut pour les prochains événements. */
@@ -621,6 +631,8 @@ export class LudoView {
     if (this.disposed) return;
     this.disposed = true;
     this.stopPulse?.();
+    this.stopHunterTicker?.();
+    this.hunters.dispose();
     this.stage.dispose();
     for (const m of this.fadeMaterials) m.dispose();
     for (const o of this.owned) o.dispose();
@@ -645,10 +657,15 @@ export class LudoView {
       case 'move': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
-        if (this.mine(event.color)) {
+        const ms = event.path.length * this.t.stepMs;
+        const key = `${event.color}:${event.token}`;
+        if (this.mine(event.color) && this.look.trail) {
           // Traînée (cosmétique) derrière MES pions.
-          const ms = event.path.length * this.t.stepMs;
-          this.fx.trail(() => t.group.position.clone(), this.look.trail ?? null, ms);
+          this.fx.trail(() => t.group.position.clone(), this.look.trail, ms);
+        } else if (this.hunters.rankOf(key) >= 3) {
+          // Rang de chasseur 3 : traînée dans l'accent de sa forme, pour tous les joueurs.
+          const style = hunterTrail(this.look.hunters?.[event.color]);
+          this.fx.trail(() => t.group.position.clone(), style, ms);
         }
         await this.walk(t, event.color, event.token, event.path, state);
         return;
@@ -660,14 +677,17 @@ export class LudoView {
           if (at) this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
         }
         play('capture');
-        // Le pion pris rentre à son écurie par un grand saut (on voit où il retourne).
+        // Le pion pris rentre à son écurie par un grand saut (on voit où il retourne). S'il avait
+        // un rang de chasseur, il le perd sous nos yeux : ses marques éclatent à sa couleur.
         await Promise.all(
           event.captured.map(async (c) => {
             const t = this.tokens.get(`${c.color}:${c.token}`);
             if (!t) return;
+            this.loseRank(t);
             await this.sendHome(t, this.targetOf(state, c.color, c.token));
           }),
         );
+        await this.gainRank(event.color, event.token, state);
         return;
       case 'finish': {
         play('finish');
@@ -681,6 +701,51 @@ export class LudoView {
       }
       default:
         return;
+    }
+  }
+
+  /** Pion pris : ses marques de rang éclatent (rien en mode réduit, où elles disparaissent). */
+  private loseRank(t: TokenMesh): void {
+    const key = `${t.ref.color}:${t.ref.token}`;
+    const rank = this.hunters.rankOf(key);
+    if (rank === 0) return;
+    const p = t.group.position;
+    this.fx.burst({ x: p.x, y: 0.3, z: p.z }, rankLossBurst(t.ref.color, rank), 'finisher');
+    play('rank-lost');
+    this.hunters.set(key, t.group, t.ref.color, 0);
+    this.refreshHunterTicker();
+  }
+
+  /**
+   * Montée de rang du pion qui vient de prendre : marques posées, son ascendant, vibration légère
+   * (mes pions seulement) et courte pause visuelle (moins de 0,4 s, sautée en mode réduit).
+   */
+  private async gainRank(color: LudoColor, token: number, state: LudoGameState): Promise<void> {
+    const key = `${color}:${token}`;
+    const t = this.tokens.get(key);
+    if (!t) return;
+    const before = this.hunters.rankOf(key);
+    const after = hunterRank(state, color, token);
+    if (after <= before) return;
+    this.hunters.set(key, t.group, color, after);
+    this.refreshHunterTicker();
+    play('rank-up');
+    if (this.mine(color)) haptic(25);
+    this.stage.markDirty();
+    if (this.stage.reducedMotion) return;
+    const s = t.group.scale.x;
+    await this.pop(t, s, s * 1.28, 140);
+    await this.pop(t, s * 1.28, s, 180);
+  }
+
+  /** L'aura et la forme évoluée tournent doucement (jamais en mode réduit). */
+  private refreshHunterTicker(): void {
+    const wanted = this.hunters.animated && !this.stage.reducedMotion;
+    if (wanted && !this.stopHunterTicker) {
+      this.stopHunterTicker = this.stage.addTicker((now) => this.hunters.tick(now));
+    } else if (!wanted && this.stopHunterTicker) {
+      this.stopHunterTicker();
+      this.stopHunterTicker = null;
     }
   }
 
@@ -874,7 +939,9 @@ export class LudoView {
       t.group.position.set(target.x, 0, target.z);
       t.group.scale.setScalar(target.scale);
       t.group.visible = true;
+      this.hunters.set(key, t.group, t.ref.color, hunterRank(state, t.ref.color, t.ref.token));
     }
+    this.refreshHunterTicker();
     this.placeBadges(state);
     // Le dé affiché est toujours la valeur appliquée par ludo-core.
     if (state.dice.value !== null && state.dice.value !== this.dieValue) {

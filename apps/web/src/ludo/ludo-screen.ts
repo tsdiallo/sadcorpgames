@@ -46,7 +46,7 @@ import { ludoTurnTimer } from '../net/timers';
 import { joinRoomFlow } from '../net/join';
 import { OnlineSession, describeOnlineError } from '../net/session';
 import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
-import { describeEvent } from './describe';
+import { describeEvent, describeRanks } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
 import { appendEvents, loadLog, saveLog, type LogEntry } from './move-log';
 import {
@@ -1183,6 +1183,10 @@ function gameScreen(
     const fresh = g.events.filter((e) => e.seq > lastAnnounced);
     lastAnnounced = g.nextSeq - 1;
     const lines = fresh.map(describeEvent).filter((l): l is string => l !== null);
+    // Rang de chasseur : montée et perte de rang annoncées comme le reste (lecteurs d'écran).
+    for (const e of fresh) {
+      if (e.type === 'capture') lines.push(...describeRanks(e, previous.game, g));
+    }
     const captures = fresh.filter((e) => e.type === 'capture').map(describeEvent);
     rolling = live && fresh.some((e) => e.type === 'roll');
     render(); // boutons grisés pendant l'animation, résultat masqué pendant le lancer

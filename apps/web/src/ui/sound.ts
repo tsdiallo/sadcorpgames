@@ -10,7 +10,8 @@ import { readJson, writeJson } from '../persist/storage';
  * Sourdine : bouton sur l'accueil, choix mémorisé. Par défaut, son actif sur ordinateur et coupé
  * sur mobile (appareils tactiles).
  */
-export type SoundName = 'place' | 'capture' | 'dice' | 'step' | 'finish' | 'check' | 'turn';
+export type SoundName =
+  'place' | 'capture' | 'dice' | 'step' | 'finish' | 'check' | 'turn' | 'rank-up' | 'rank-lost';
 
 const KEY = 'settings:sound';
 let ctx: AudioContext | null = null;
@@ -140,6 +141,15 @@ export function play(name: SoundName, delaySeconds = 0): void {
       return;
     case 'finish':
       [523, 659, 784].forEach((f, i) => tone(t + i * 0.09, f, 0.1, 0.14));
+      return;
+    case 'rank-up':
+      // Rang de chasseur (Lot 3) : trois notes qui montent vite, plus courtes que l'arrivée.
+      [587, 740, 988].forEach((f, i) => tone(t + i * 0.06, f, 0.09, 0.1));
+      return;
+    case 'rank-lost':
+      // Le pion pris perd son rang : deux notes qui retombent, sous le bruit de la prise.
+      tone(t + 0.12, 494, 0.07, 0.14);
+      tone(t + 0.24, 330, 0.07, 0.22);
       return;
     case 'dice':
       // Calé sur l'animation du dé : chute, trois rebonds (36 %, 62 %, 80 %, 90 % de 1,05 s).

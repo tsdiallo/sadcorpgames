@@ -27,7 +27,15 @@ import type {
  * @jeux/cosmetics, Lot 0) au lieu d'être recopiés ici. Import de types seulement : rien de plus
  * dans le code envoyé au navigateur.
  */
-export type { Look as Style, MatStyle, ParticleStyle, Rarity, Season, Slot } from '@jeux/cosmetics';
+export type {
+  HunterStyle,
+  Look as Style,
+  MatStyle,
+  ParticleStyle,
+  Rarity,
+  Season,
+  Slot,
+} from '@jeux/cosmetics';
 
 /** Objet tel que le serveur le sert : le manifeste, plus sa disponibilité et sa possession. */
 export interface CatalogItem extends ServedItem {

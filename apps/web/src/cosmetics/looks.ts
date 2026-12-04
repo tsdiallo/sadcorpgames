@@ -70,9 +70,12 @@ export function ludoLook(
   const dice = myStyle('dice');
   const mine = myStyle('ludo-tokens');
   const tokens: LudoLook['tokens'] = {};
+  const hunters: LudoLook['hunters'] = {};
   for (const c of present) {
     const st = !online || own.includes(c) ? mine : otherStyle('ludo-tokens', others[c]);
     tokens[c] = st ? st.mat : null;
+    // Forme évoluée au rang 3 : celle du skin de chaque joueur, visible de tous comme ses pions.
+    hunters[c] = st?.hunter ?? null;
   }
   return {
     board: board ? { paper: board.paper, base: board.base } : null,
@@ -80,6 +83,7 @@ export function ludoLook(
       ? { body: dice.body, pip: dice.pip, ...(dice.edge ? { edge: dice.edge } : {}) }
       : null,
     tokens,
+    hunters,
     ownColors: own,
     ...effects(),
   };

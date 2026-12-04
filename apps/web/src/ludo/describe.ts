@@ -1,4 +1,12 @@
-import { COLOR_NAMES_FR, type LudoEvent, type TokenPosition } from '@jeux/ludo-core';
+import {
+  COLOR_LETTERS,
+  COLOR_NAMES_FR,
+  hunterRank,
+  type LudoColor,
+  type LudoEvent,
+  type LudoGameState,
+  type TokenPosition,
+} from '@jeux/ludo-core';
 
 /**
  * Phrases françaises pour l'historique court du HUD et la région aria-live, à partir de la file
@@ -42,6 +50,27 @@ export function describeCapture(e: Extract<LudoEvent, { type: 'capture' }>): str
   if (n === 1) return `${who} a pris un pion ${COLOR_NAMES_FR[e.captured[0]?.color ?? e.color]}.`;
   const colors = [...new Set(e.captured.map((c) => COLOR_NAMES_FR[c.color]))];
   return `${who} a pris ${n} pions (${colors.join(', ')}).`;
+}
+
+/**
+ * Rang de chasseur (Lot 3) dit en toutes lettres, pour l'annonce et l'historique : « Le pion R1
+ * passe au rang 2. », « Le pion V3 perd son rang 3. ». Compare l'état d'avant et d'après la prise.
+ */
+export function describeRanks(
+  e: Extract<LudoEvent, { type: 'capture' }>,
+  before: LudoGameState,
+  after: LudoGameState,
+): string[] {
+  const out: string[] = [];
+  const name = (color: LudoColor, token: number): string => `${COLOR_LETTERS[color]}${token + 1}`;
+  for (const c of e.captured) {
+    const lost = hunterRank(before, c.color, c.token);
+    if (lost > 0) out.push(`Le pion ${name(c.color, c.token)} perd son rang ${lost}.`);
+  }
+  const was = hunterRank(before, e.color, e.token);
+  const now = hunterRank(after, e.color, e.token);
+  if (now > was) out.push(`Le pion ${name(e.color, e.token)} passe au rang ${now}.`);
+  return out;
 }
 
 function intoHome(from: TokenPosition, to: TokenPosition): boolean {
