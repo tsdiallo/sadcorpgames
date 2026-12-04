@@ -11,7 +11,19 @@ import { readJson, writeJson } from '../persist/storage';
  * sur mobile (appareils tactiles).
  */
 export type SoundName =
-  'place' | 'capture' | 'dice' | 'step' | 'finish' | 'check' | 'turn' | 'rank-up' | 'rank-lost';
+  | 'place'
+  | 'capture'
+  | 'dice'
+  | 'step'
+  | 'finish'
+  | 'check'
+  | 'turn'
+  | 'rank-up'
+  | 'rank-lost'
+  | 'combo'
+  | 'heartbeat'
+  | 'promote'
+  | 'win';
 
 const KEY = 'settings:sound';
 let ctx: AudioContext | null = null;
@@ -150,6 +162,25 @@ export function play(name: SoundName, delaySeconds = 0): void {
       // Le pion pris perd son rang : deux notes qui retombent, sous le bruit de la prise.
       tone(t + 0.12, 494, 0.07, 0.14);
       tone(t + 0.24, 330, 0.07, 0.22);
+      return;
+    case 'combo':
+      // Série de prises (Lot 4) : deux notes vives, plus hautes à chaque prise de la série.
+      tone(t, 784, 0.08, 0.08);
+      tone(t + 0.07, 1047, 0.09, 0.12);
+      return;
+    case 'heartbeat':
+      // Tension (Lot 4) : battement sourd, deux coups graves.
+      thud(t, 70, 0.3, 0.14);
+      thud(t + 0.2, 62, 0.22, 0.16);
+      return;
+    case 'promote':
+      // Promotion (Lot 4) : arpège clair qui monte.
+      [523, 784, 1047].forEach((f, i) => tone(t + i * 0.05, f, 0.08, 0.16));
+      return;
+    case 'win':
+      // Victoire (Lot 4) : quatre notes, la dernière tenue.
+      [523, 659, 784].forEach((f, i) => tone(t + i * 0.1, f, 0.1, 0.12));
+      tone(t + 0.3, 1047, 0.11, 0.45);
       return;
     case 'dice':
       // Calé sur l'animation du dé : chute, trois rebonds (36 %, 62 %, 80 %, 90 % de 1,05 s).

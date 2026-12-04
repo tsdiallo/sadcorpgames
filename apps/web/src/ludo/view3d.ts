@@ -38,7 +38,18 @@ import type { HunterStyle, MatStyle, ParticleStyle } from '../cosmetics/store';
 import { HunterMarks, hunterTrail, rankLossBurst } from './hunter-marks';
 import { haptic } from '../ui/haptics';
 import { BoardStage } from '../scene/board-stage';
-import { FxLayer } from '../scene/effects';
+import { FxLayer, type FxOwner } from '../scene/effects';
+import { showMomentBanner } from '../scene/moment-banner';
+import { punch } from '../scene/motion';
+import { StageTension } from '../scene/tension';
+import {
+  ComboTracker,
+  comboLabel,
+  fireworkStyle,
+  shardsStyle,
+  tenseColors,
+  victoryStyle,
+} from './moments';
 import { getRenderer } from '../scene/renderer';
 import { easeOutCubic } from '../scene/tween';
 import { play } from '../ui/sound';
@@ -199,6 +210,10 @@ export class LudoView {
   /** Rang de chasseur : marques des pions (lueur, aura, forme évoluée, pastille). */
   private readonly hunters: HunterMarks;
   private stopHunterTicker: (() => void) | null = null;
+  /** Moments forts (Lot 4) : séries de prises, tension du dernier pion. */
+  private readonly combo = new ComboTracker();
+  private readonly tension: StageTension;
+  private tense: LudoColor[] = [];
 
   constructor(container: HTMLElement, initial: LudoGameState, options: LudoViewOptions) {
     this.lastSeq = initial.nextSeq - 1; // on n'anime pas l'historique d'une partie reprise
@@ -216,8 +231,13 @@ export class LudoView {
     this.hunters = new HunterMarks((c) => this.look.hunters?.[c]);
     const renderer = getRenderer();
 
-    this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6));
+    const hemi = new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6);
+    this.stage.scene.add(hemi);
     const key = new DirectionalLight(0xffffff, 2);
+    this.tension = new StageTension(this.stage, [
+      { light: hemi, base: 1.6 },
+      { light: key, base: 2 },
+    ]);
     key.position.set(6, 14, 9);
     if (this.stage.shadows) {
       // Ombres portées douces (bonus, bureau uniquement) : cadrées sur le plateau.
@@ -635,6 +655,7 @@ export class LudoView {
     this.stopPulse?.();
     this.stopHunterTicker?.();
     this.hunters.dispose();
+    this.fx.dispose();
     this.stage.dispose();
     for (const m of this.fadeMaterials) m.dispose();
     for (const o of this.owned) o.dispose();
@@ -645,15 +666,21 @@ export class LudoView {
   // Animations d'événements
 
   private async animate(event: LudoEvent, state: LudoGameState): Promise<void> {
+    const combo = this.combo.see(event);
     switch (event.type) {
       case 'roll':
+        // Tension : le joueur dont le dernier pion touche au but lance, battement sourd.
+        if (this.tense.includes(event.color)) play('heartbeat');
         await this.rollDie(event.color, event.value, event.seed);
         return;
       case 'enter': {
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
-        await this.hop(t, this.targetOf(state, event.color, event.token), this.t.enterMs, 0.8);
+        const to = this.targetOf(state, event.color, event.token);
+        await this.hop(t, to, this.t.enterMs, 0.8);
         play('place');
+        // Sortie avec un 6 : petit flash à la couleur du joueur (coupé en mode réduit).
+        this.fx.flash(to, LUDO_COLORS_ACTIVE[event.color], this.owner(event.color), 1.1);
         return;
       }
       case 'move': {
@@ -672,11 +699,27 @@ export class LudoView {
         await this.walk(t, event.color, event.token, event.path, state);
         return;
       }
-      case 'capture':
-        if (this.mine(event.color)) {
-          // Aura de prise (cosmétique) : la règle de prise, elle, est inchangée.
-          const at = this.tokens.get(`${event.color}:${event.token}`)?.group.position;
-          if (at) this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
+      case 'capture': {
+        const hunter = this.tokens.get(`${event.color}:${event.token}`);
+        const at = hunter?.group.position;
+        if (at) {
+          // Impact : éclats à la couleur du capteur, pour tous (jeu de base).
+          this.fx.burst(
+            { x: at.x, y: 0, z: at.z },
+            shardsStyle(event.color),
+            'moment',
+            this.owner(event.color),
+          );
+          if (this.mine(event.color)) {
+            // Aura de prise (cosmétique) : la règle de prise, elle, est inchangée.
+            this.fx.burst({ x: at.x, y: 0, z: at.z }, this.look.aura ?? null);
+          }
+        }
+        if (hunter) void this.punchToken(hunter);
+        if (combo >= 2) {
+          // Série de prises : « Combo ×N » (le texte dit tout, la couleur n'est qu'un liseré).
+          showMomentBanner(this.stage, comboLabel(combo), LUDO_COLORS_ACTIVE[event.color]);
+          play('combo', 0.05);
         }
         play('capture');
         // Le pion pris rentre à son écurie par un grand saut (on voit où il retourne). S'il avait
@@ -691,14 +734,34 @@ export class LudoView {
         );
         await this.gainRank(event.color, event.token, state);
         return;
+      }
       case 'finish': {
         play('finish');
         const t = this.tokens.get(`${event.color}:${event.token}`);
-        if (t && this.mine(event.color)) {
-          // Finisher (cosmétique) à l'arrivée d'un pion : rien n'attend sa fin.
-          const p = t.group.position;
+        if (!t) return;
+        const p = t.group.position;
+        // Feu d'artifice discret à l'arrivée (jeu de base, pour tous) : rien n'attend sa fin.
+        this.fx.burst(
+          { x: p.x, y: 0.5, z: p.z },
+          fireworkStyle(event.color),
+          'moment',
+          this.owner(event.color),
+        );
+        if (this.mine(event.color)) {
+          // Finisher (cosmétique) à l'arrivée d'un pion.
           this.fx.burst({ x: p.x, y: 0.2, z: p.z }, this.look.finisher ?? null, 'finisher');
         }
+        return;
+      }
+      case 'game-won': {
+        // Victoire : le finisher du gagnant (cosmétique s'il en a un, sinon celui du jeu de base)
+        // au centre du plateau, un flash et quatre notes. Rien n'attend sa fin.
+        const owner = this.owner(event.color);
+        const style =
+          (this.mine(event.color) ? this.look.finisher : null) ?? victoryStyle(event.color);
+        this.fx.burst({ x: 0, y: 0.4, z: 0 }, style, 'finisher', owner);
+        this.fx.flash({ x: 0, z: 0 }, LUDO_COLORS_ACTIVE[event.color], owner, 3);
+        play('win');
         return;
       }
       default:
@@ -753,6 +816,35 @@ export class LudoView {
 
   private mine(color: LudoColor): boolean {
     return this.look.ownColors.includes(color);
+  }
+
+  /** Mes effets passent avant ceux des adversaires (pool d'effets plafonné). */
+  private owner(color: LudoColor): FxOwner {
+    return this.mine(color) ? 'me' : 'other';
+  }
+
+  /** Impact du pion qui prend : il s'écrase, s'étire et se pose (courbes communes). */
+  private punchToken(t: TokenMesh): Promise<void> {
+    if (this.stage.reducedMotion) return Promise.resolve();
+    const s = t.group.scale.x;
+    return this.stage.tweens.run(
+      280,
+      (k) => {
+        const p = punch(k, 0.18);
+        t.group.scale.set(s * p.xz, s * p.y, s * p.xz);
+      },
+      (x) => x,
+    );
+  }
+
+  /**
+   * Tension : le dernier pion d'un joueur est à une case de la maison. La lumière se resserre ;
+   * un battement sourd quand elle commence (puis à chaque lancer de ce joueur).
+   */
+  private updateTension(state: LudoGameState): void {
+    const tense = state.winner === null ? tenseColors(state) : [];
+    this.tense = tense;
+    if (this.tension.set(tense.length > 0)) play('heartbeat');
   }
 
   /**
@@ -944,6 +1036,7 @@ export class LudoView {
       this.hunters.set(key, t.group, t.ref.color, hunterRank(state, t.ref.color, t.ref.token));
     }
     this.refreshHunterTicker();
+    this.updateTension(state);
     this.placeBadges(state);
     // Le dé affiché est toujours la valeur appliquée par ludo-core.
     if (state.dice.value !== null && state.dice.value !== this.dieValue) {
