@@ -5,6 +5,7 @@ import {
   DirectionalLight,
   Group,
   HemisphereLight,
+  PointLight,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -28,10 +29,12 @@ import {
 } from '@jeux/chess-core';
 import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
-import { easeOutCubic } from '../scene/tween';
 import type { MatStyle, ParticleStyle } from '../cosmetics/store';
 import { skinMaterial } from '../scene/skin-material';
-import { FxLayer } from '../scene/effects';
+import { FxLayer, type FxOwner } from '../scene/effects';
+import { impact, settle } from '../scene/motion';
+import { isMobileDevice } from '../scene/renderer';
+import { StageTension } from '../scene/tension';
 import { play } from '../ui/sound';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
 import { createPieceGeometries } from './pieces';
@@ -81,6 +84,17 @@ export interface ChessLook {
 
 const DEFAULT_PHI = 0.74; // angle depuis la verticale (~42°)
 const MOVE_MS = 300;
+/** Mat (Lot 4) : le coup qui mate passe au ralenti, puis le roi tombe. */
+const MATE_MOVE_MS = 540;
+const KING_FALL_MS = 680;
+/** Promotion : transformation lumineuse (gerbe claire et flash), dans les courbes communes. */
+const PROMOTE_STYLE: ParticleStyle = {
+  color: '#fff1b8',
+  count: 54,
+  size: 0.06,
+  spread: 0.95,
+  durationMs: 620,
+};
 const CAPTURE_MS = 320;
 const TURN_MS = 650;
 
@@ -144,6 +158,11 @@ export class ChessView {
   private readonly look: ChessLook;
   private readonly fx: FxLayer;
   private benchTimer: number | undefined;
+  /** Moments forts (Lot 4) : tension de la pendule, roi tombé au mat, pièces vivantes. */
+  private readonly tension: StageTension;
+  private fallen: Square | null = null;
+  private readonly glint = new PointLight(0xfff2dc, 0, 7, 2);
+  private stopLiving: (() => void) | null = null;
 
   constructor(container: HTMLElement, options: ChessViewOptions) {
     this.orientation = options.orientation;
@@ -172,7 +191,8 @@ export class ChessView {
     const renderer = getRenderer();
 
     // Lumières : pas d'ombres portées au MVP (perf mobile).
-    this.stage.scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5));
+    const hemi = new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5);
+    this.stage.scene.add(hemi);
     const key = new DirectionalLight(0xffffff, 2.2);
     key.position.set(5, 12, 7);
     if (this.stage.shadows) {
@@ -191,6 +211,15 @@ export class ChessView {
     const fill = new DirectionalLight(0x9fb4ff, 0.5);
     fill.position.set(-6, 6, -6);
     this.stage.scene.add(key, fill);
+    // Tension (pendule critique) : la lumière se resserre doucement.
+    this.tension = new StageTension(this.stage, [
+      { light: hemi, base: 1.5 },
+      { light: key, base: 2.2 },
+      { light: fill, base: 0.5 },
+    ]);
+    // Reflet qui glisse sur les pièces au repos (éteint en mode réduit).
+    this.glint.position.set(0, 3, 0);
+    this.stage.scene.add(this.glint);
 
     // Échiquier : socle + plateau texturé.
     drawBoard(this.boardCanvas, {
@@ -292,8 +321,19 @@ export class ChessView {
       prev.lastMove?.fenAfter === state.moves.at(-2)?.fenAfter;
     const move = state.lastMove;
     const finish = state.status === 'checkmate' && state.winner !== null;
-    if (live && isNextMove && move) this.enqueue(() => this.animateMove(move, finish));
-    else this.enqueue(() => this.sync(state.fen));
+    const mated = finish ? matedKing(state.fen, state.winner === 'w' ? 'b' : 'w') : null;
+    if (live && isNextMove && move) this.enqueue(() => this.animateMove(move, finish, mated));
+    else
+      this.enqueue(() => {
+        // Partie reprise sur un mat : le roi est déjà à terre (sans animation).
+        this.fallen = mated;
+        this.sync(state.fen);
+      });
+  }
+
+  /** Promesse tenue quand la file d'animations est vide (banc, tests). */
+  idle(): Promise<void> {
+    return this.queue;
   }
 
   /** Rejoue l'animation du dernier coup (« revoir le dernier coup »). */
@@ -386,8 +426,17 @@ export class ChessView {
     this.stage.onViewChange = fn;
   }
 
+  /**
+   * Tension de la pendule (Lot 4) : le temps restant du camp au trait est critique. Jamais
+   * l'évaluation de la position ni le matériel : seul le temps, que les deux joueurs voient.
+   */
+  setClockTension(critical: boolean): void {
+    this.tension.set(critical);
+  }
+
   setReducedMotion(reduced: boolean): void {
     this.stage.reducedMotion = reduced;
+    this.refreshLiving();
     if (reduced && this.stopPulse) {
       this.stopPulse();
       this.stopPulse = null;
@@ -400,6 +449,8 @@ export class ChessView {
     if (this.disposed) return;
     this.disposed = true;
     this.stopPulse?.();
+    this.stopLiving?.();
+    this.fx.dispose();
     this.stage.dispose();
     for (const o of this.owned) o.dispose();
     this.pieces.clear();
@@ -462,11 +513,50 @@ export class ChessView {
         const { x, z } = squareToWorld(square);
         existing.position.set(x, 0, z);
         existing.scale.setScalar(1);
+        existing.rotation.x = 0;
+        existing.rotation.z = 0;
       } else {
         this.pieces.set(square, this.createPiece(p.type, p.color, square));
       }
     }
+    // Roi mat : il reste couché.
+    const king = this.fallen ? this.pieces.get(this.fallen) : undefined;
+    if (king) king.rotation.z = KING_DOWN;
+    this.refreshLiving();
     this.stage.markDirty();
+  }
+
+  /**
+   * Pièces vivantes (Lot 4) : au repos, elles respirent à peine (±0,6 % en hauteur, chacune à son
+   * rythme) et un reflet glisse lentement sur elles. Cadencé à 30 images par seconde (20 sur
+   * mobile) ; coupé en mode réduit. Aucune pièce ne bouge de sa case.
+   */
+  private refreshLiving(): void {
+    const wanted = !this.stage.reducedMotion && !this.disposed;
+    if (wanted && !this.stopLiving) {
+      this.glint.intensity = 1.1;
+      this.stopLiving = this.stage.addTicker(
+        (now) => {
+          for (const [square, mesh] of this.pieces) {
+            if (this.drag?.mesh === mesh || square === this.fallen) continue;
+            const phase = square.charCodeAt(0) * 1.7 + square.charCodeAt(1) * 2.3;
+            mesh.scale.y = 1 + 0.006 * Math.sin(now / 950 + phase);
+          }
+          this.glint.position.set(4.2 * Math.sin(now / 5200), 2.6, 4.2 * Math.cos(now / 6900));
+        },
+        isMobileDevice() ? 50 : 33,
+      );
+    } else if (!wanted && this.stopLiving) {
+      this.stopLiving();
+      this.stopLiving = null;
+      this.glint.intensity = 0;
+      for (const mesh of this.pieces.values()) mesh.scale.y = mesh.scale.x;
+      this.stage.markDirty();
+    }
+  }
+
+  private fxOwner(color: Color): FxOwner {
+    return this.look.ownColors.includes(color) ? 'me' : 'other';
   }
 
   /**
@@ -498,7 +588,11 @@ export class ChessView {
     }, 250);
   }
 
-  private async animateMove(move: MoveRecord, finish = false): Promise<void> {
+  private async animateMove(
+    move: MoveRecord,
+    finish = false,
+    mated: Square | null = null,
+  ): Promise<void> {
     const mover = this.pieces.get(move.from);
     if (!mover) {
       this.sync(move.fenAfter);
@@ -512,15 +606,23 @@ export class ChessView {
     const mine = this.look.ownColors.includes(move.color);
     // Traînée (cosmétique) : seulement derrière MES pièces.
     if (mine) this.fx.trail(() => mover.position.clone(), this.look.trail ?? null, MOVE_MS);
+    // Roque : glissé fluide (roi et tour restent près du plateau, la tour suit le roi de peu).
+    const castle = Boolean(move.castleRook);
+    const lift = castle ? 0.05 : move.piece === 'n' ? 0.55 : 0.22;
     const jobs: Promise<void>[] = [
-      this.slide(mover, move.from, move.to, move.piece === 'n' ? 0.55 : 0.22),
+      this.slide(mover, move.from, move.to, lift, finish ? MATE_MOVE_MS : MOVE_MS),
     ];
     if (move.castleRook) {
       const rook = this.pieces.get(move.castleRook.from);
+      const rookTo = move.castleRook.to;
       if (rook) {
         this.pieces.delete(move.castleRook.from);
-        jobs.push(this.slide(rook, move.castleRook.from, move.castleRook.to, 0.22));
-        this.pieces.set(move.castleRook.to, rook);
+        jobs.push(
+          this.stage.tweens
+            .wait(this.stage.reducedMotion ? 0 : 60)
+            .then(() => this.slide(rook, move.castleRook?.from ?? rookTo, rookTo, 0.03)),
+        );
+        this.pieces.set(rookTo, rook);
       }
     }
     if (captured && mine && captureSquare) {
@@ -542,7 +644,12 @@ export class ChessView {
       this.fx.burst({ x: at.x, y: 0.2, z: at.z }, this.look.finisher ?? null, 'finisher');
     }
     play(captured ? 'capture' : 'place');
-    if (move.check) play('check', 0.08);
+    if (move.check) {
+      play('check', 0.08);
+      // Échec au roi : léger tremblement de caméra (coupé en mode réduit) ; le halo rouge pulsé
+      // autour du roi est posé par les surbrillances.
+      if (!finish) this.stage.shake(0.045, 340);
+    }
     this.pieces.set(move.to, mover);
     (mover.userData as PieceData).square = move.to;
 
@@ -552,26 +659,48 @@ export class ChessView {
       this.pieces.delete(move.to);
       const promoted = this.createPiece(move.promotion, move.color, move.to);
       this.pieces.set(move.to, promoted);
+      // Transformation lumineuse : flash et gerbe claire (pour tous), la nouvelle pièce jaillit.
+      const at = squareToWorld(move.to);
+      const owner = this.fxOwner(move.color);
+      this.fx.flash(at, PROMOTE_STYLE.color, owner, 1.2);
+      this.fx.burst({ x: at.x, y: 0.1, z: at.z }, PROMOTE_STYLE, 'moment', owner);
+      play('promote');
       await this.stage.tweens.run(
-        this.stage.reducedMotion ? 0 : 220,
+        this.stage.reducedMotion ? 0 : 360,
         (k) => {
-          promoted.scale.setScalar(0.4 + 0.6 * k);
+          promoted.scale.setScalar(0.4 + 0.6 * impact(k));
           this.stage.markDirty();
         },
-        easeOutCubic,
+        (t) => t,
       );
     }
+    if (finish && mated) await this.fellKing(mated);
     this.sync(move.fenAfter);
+  }
+
+  /** Mat : le roi vaincu bascule et se couche (ressort amorti des courbes communes). */
+  private async fellKing(square: Square): Promise<void> {
+    const king = this.pieces.get(square);
+    this.fallen = square;
+    if (!king) return;
+    await this.stage.tweens.run(
+      this.stage.reducedMotion ? 0 : KING_FALL_MS,
+      (k) => {
+        king.rotation.z = KING_DOWN * settle(k);
+        this.stage.markDirty();
+      },
+      (t) => t,
+    );
   }
 
   /**
    * Déplacement en arc court (le cavalier saute plus haut). Part de la position courante de la
    * pièce : après un glisser-déposer, elle repart donc de l'endroit où elle a été lâchée.
    */
-  private slide(mesh: Mesh, _from: Square, to: Square, lift: number): Promise<void> {
+  private slide(mesh: Mesh, _from: Square, to: Square, lift: number, ms = MOVE_MS): Promise<void> {
     const a = { x: mesh.position.x, y: mesh.position.y, z: mesh.position.z };
     const b = squareToWorld(to);
-    return this.stage.tweens.run(this.stage.reducedMotion ? 0 : MOVE_MS, (k) => {
+    return this.stage.tweens.run(this.stage.reducedMotion ? 0 : ms, (k) => {
       mesh.position.set(
         a.x + (b.x - a.x) * k,
         a.y * (1 - k) + Math.sin(Math.PI * k) * lift,
@@ -667,4 +796,12 @@ function squareFrame(innerHalf: number, outerHalf: number): BufferGeometry {
     1,
     Math.PI / 4,
   ).rotateX(-Math.PI / 2);
+}
+
+/** Roi mat couché : basculé presque à plat sur le côté. */
+const KING_DOWN = Math.PI * 0.47;
+
+/** Case du roi d'un camp dans une position (null s'il n'y en a pas). */
+function matedKing(fen: string, color: Color): Square | null {
+  return piecesOnBoard(fen).find((p) => p.type === 'k' && p.color === color)?.square ?? null;
 }

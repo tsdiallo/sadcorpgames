@@ -375,7 +375,9 @@ function gameScreen(
   const chat = online ? chatUi(online.session) : null;
   const players = online ? playersPanel(online.session, chat) : null;
   const alerts = online ? turnAlert(online.session) : null;
-  const timers = online ? chessClocks(online.session) : null;
+  // Tension (Lot 4) : branchée sur la vue dès qu'elle existe ; seul le temps compte.
+  const clockTension: { set: (critical: boolean) => void } = { set: () => {} };
+  const timers = online ? chessClocks(online.session, (c) => clockTension.set(c)) : null;
   // Présence vivante (lot 3) : coupée par défaut, active si les deux joueurs l'acceptent.
   const live = online ? livePresenceControl(online.session, 'chess') : null;
   const liveOut = online ? liveSender(online.session) : null;
@@ -461,6 +463,8 @@ function gameScreen(
       look: chessLook(ownColors, others, online !== undefined),
     });
     if (benchActive()) view.startFxBench();
+    const v = view;
+    clockTension.set = (critical) => v.setClockTension(critical);
   } catch (err) {
     if (!(err instanceof RendererUnavailableError)) console.error(err);
     return errorScreen(

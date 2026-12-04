@@ -26,8 +26,24 @@ export function formatClock(ms: number, mode: ChessClockMode): string {
 const SIDE_NAME = { w: 'Blancs', b: 'Noirs' } as const;
 const LOW_TIME = 20_000;
 
+/**
+ * Temps critique (Lot 4) : le camp au trait a moins de LOW_TIME. Seul le temps compte, jamais la
+ * position : la lumière du plateau se resserre sans rien révéler du jeu.
+ */
+export function clockCritical(
+  c: { mode: ChessClockMode; remaining: { w: number; b: number }; at: number } | null,
+  running: 'w' | 'b' | null,
+  now: number,
+): boolean {
+  if (!c || c.mode === 'none' || c.mode === 'corr-24h' || !running) return false;
+  return c.remaining[running] - (now - c.at) < LOW_TIME;
+}
+
 /** Deux pendules (Blancs, Noirs) ; masquées quand la partie n'en a pas. */
-export function chessClocks(session: OnlineSession): { element: HTMLElement; dispose: () => void } {
+export function chessClocks(
+  session: OnlineSession,
+  onCritical: (critical: boolean) => void = () => {},
+): { element: HTMLElement; dispose: () => void } {
   const element = h('div', {
     class: 'clocks',
     hidden: true,
@@ -40,11 +56,13 @@ export function chessClocks(session: OnlineSession): { element: HTMLElement; dis
     const playing = (session.state as { status?: string } | null)?.status === 'playing';
     if (!c || c.mode === 'none') {
       element.hidden = true;
+      onCritical(false);
       return;
     }
     element.hidden = false;
     const now = performance.now();
     const running = playing ? c.running : null;
+    onCritical(clockCritical(c, running, now));
     const sides = (['w', 'b'] as const).map((side) => {
       const left = c.remaining[side] - (running === side ? now - c.at : 0);
       const low = c.mode !== 'corr-24h' && left < LOW_TIME;
