@@ -1274,7 +1274,13 @@ export class RoomRegistry {
       // ou plus aucun membre du tout (tous partis avant le début).
       // Une partie en cours avec au moins un compte attend jusqu'à 24 h (reprise par compte).
       const resumable = room.keepsAlive();
-      const limit = resumable ? TIMINGS.accountResume : TIMINGS.roomExpiry;
+      // Salle inutilisée (jamais lancée, le créateur seul) : elle part plus vite (Lot 2bis).
+      const unused = !room.isStarted && room.members.length <= 1;
+      const limit = resumable
+        ? TIMINGS.accountResume
+        : unused
+          ? TIMINGS.unusedRoomExpiry
+          : TIMINGS.roomExpiry;
       const idle = now - room.lastActivity >= limit;
       if (idle || room.members.length === 0) {
         const ids = room.userIds();

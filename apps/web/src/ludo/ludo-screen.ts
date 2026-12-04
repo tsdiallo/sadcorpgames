@@ -1,3 +1,4 @@
+import { inviteScreen } from '../net/invite-screen';
 import {
   keepBoardClear,
   shareResultButton,
@@ -162,6 +163,91 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
     }
   };
 
+  /**
+   * Lancement direct depuis l'accueil (Lot 2bis) : `?jouer=dernier` (derniers réglages),
+   * `?jouer=ordi` (toi contre l'ordinateur), `?jouer=ami` (invitation : salle créée au partage).
+   */
+  const quickStart = async (kind: string): Promise<void> => {
+    const settings = loadSetup();
+    history.replaceState(null, '', '/ludo');
+    if (kind === 'ami' || (kind === 'dernier' && settings.online)) {
+      const count = h(
+        'select',
+        { class: 'select', 'aria-label': 'Nombre de joueurs' },
+        ...[2, 3, 4].map((n) => h('option', { value: String(n) }, `${n} joueurs`)),
+      ) as HTMLSelectElement;
+      show(() =>
+        inviteScreen(root, {
+          game: 'ludo',
+          title: 'Ludo en ligne',
+          onBack: () => ctx.navigate('/'),
+          advanced: h(
+            'fieldset',
+            {},
+            h('legend', {}, 'Joueurs'),
+            count,
+            h(
+              'p',
+              { class: 'muted small' },
+              'Places vides = l’ordinateur, si tu lances sans attendre.',
+            ),
+          ),
+          create: async () => {
+            const n = Number(count.value) as 2 | 3 | 4;
+            try {
+              const s = await OnlineSession.create('ludo', {
+                type: 'create_room',
+                game: 'ludo',
+                options: {
+                  playerCount: n,
+                  humans: n,
+                  aiLevel: settings.aiLevel,
+                  fullRanking: false,
+                  aiTakeover: 60,
+                  turnTimer: 'none',
+                  startMode: 'host',
+                },
+              });
+              return { link: `${location.origin}/ludo/room/${s.code}`, enter: () => enterRoom(s) };
+            } catch (err) {
+              toast(describeOnlineError(err), 6000);
+              return null;
+            }
+          },
+        }),
+      );
+      return;
+    }
+    if (loadLudoGame()) {
+      const ok = await confirmDialog({
+        title: 'Nouvelle partie ?',
+        message: 'Une partie de Ludo est sauvegardée sur cet appareil : elle sera effacée.',
+        confirmLabel: 'Effacer et commencer',
+        cancelLabel: 'Reprendre ma partie',
+        danger: true,
+      });
+      if (disposed) return;
+      if (!ok) {
+        const saved = loadLudoGame();
+        if (saved) startGame(saved);
+        else startSetup();
+        return;
+      }
+    }
+    clearLudoGame();
+    const vsComputer: LudoSetupSettings['seats'] = {
+      red: 'human',
+      green: 'ai-normal',
+      yellow: settings.aiLevel === 'easy' ? 'ai-easy' : 'ai-normal',
+      blue: 'ai-normal',
+    };
+    startGame(
+      localLudoGameFrom(
+        kind === 'ordi' ? { playerCount: 2, seats: vsComputer, fullRanking: false } : settings,
+      ),
+    );
+  };
+
   const roomCode = ctx.route['code'];
   const essai = ctx.params.get('essai');
   let disposed = false;
@@ -211,6 +297,8 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
         }),
       );
     });
+  } else if (ctx.params.get('jouer')) {
+    void quickStart(ctx.params.get('jouer') ?? '');
   } else if (ctx.params.get('resume') === '1') {
     const saved = loadLudoGame();
     if (saved) startGame(saved);
@@ -308,6 +396,24 @@ function loadSetup(): LudoSetupSettings {
     humans: typeof raw?.humans === 'number' && raw.humans >= 1 && raw.humans <= 4 ? raw.humans : 2,
     aiLevel: raw?.aiLevel === 'easy' ? 'easy' : 'normal',
   };
+}
+
+/** Partie locale à partir des réglages (configuration, ou lancement direct, Lot 2bis). */
+function localLudoGameFrom(
+  s: Pick<LudoSetupSettings, 'playerCount' | 'seats' | 'fullRanking'>,
+): LudoGameState {
+  const seats: SeatConfig[] = presentColors(s.playerCount).map((color) => {
+    const choice = s.seats[color];
+    return choice === 'human'
+      ? { color, type: 'human' }
+      : { color, type: 'ai', aiLevel: choice === 'ai-easy' ? 'easy' : 'normal' };
+  });
+  return createLudoGame({
+    id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()),
+    playerCount: s.playerCount,
+    seats,
+    fullRanking: s.fullRanking,
+  });
 }
 
 function setupScreen(
@@ -498,21 +604,7 @@ function setupScreen(
       if (!ok) return;
     }
     clearLudoGame();
-    const s = read();
-    const seats: SeatConfig[] = presentColors(s.playerCount).map((color) => {
-      const choice = s.seats[color];
-      return choice === 'human'
-        ? { color, type: 'human' }
-        : { color, type: 'ai', aiLevel: choice === 'ai-easy' ? 'easy' : 'normal' };
-    });
-    onStart(
-      createLudoGame({
-        id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()),
-        playerCount: s.playerCount,
-        seats,
-        fullRanking: s.fullRanking,
-      }),
-    );
+    onStart(localLudoGameFrom(read()));
   };
 
   replace(

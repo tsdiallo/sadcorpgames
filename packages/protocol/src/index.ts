@@ -637,6 +637,11 @@ export const TIMINGS = {
   waitingGrace: 60_000,
   /** Salle vide ou inactive détruite après ce délai. */
   roomExpiry: 15 * 60_000,
+  /**
+   * Lot 2bis : salle jamais lancée où personne n'a rejoint le créateur (invitation partagée mais
+   * pas suivie) : supprimée après 5 minutes d'inactivité.
+   */
+  unusedRoomExpiry: 5 * 60_000,
   /** Inactivité d'un joueur au trait : avertissement puis abandon. */
   turnInactivity: 5 * 60_000,
   turnInactivityWarning: 60_000,

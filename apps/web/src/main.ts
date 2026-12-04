@@ -7,8 +7,11 @@ import { initDebugOverlay } from './scene/debug';
 import { initMusic } from './ui/music';
 import { audioContext, onFirstGesture } from './ui/sound';
 import { initTheme } from './ui/theme';
+import { initAppNav } from './ui/app-nav';
+import { settingsScreen } from './hub/settings-screen';
 
 initTheme();
+initAppNav();
 initMusic({ onFirstGesture, audioContext });
 void initDebugOverlay();
 
@@ -41,6 +44,11 @@ const router = new Router(
       title: 'Ludo en ligne — Salle de jeux 3D',
       load: () =>
         Promise.all([import('./ludo/ludo-screen'), cosmeticsReady()]).then(([m]) => m.ludoScreen),
+    },
+    {
+      path: '/reglages',
+      title: 'Réglages — Salle de jeux 3D',
+      load: () => Promise.resolve(settingsScreen),
     },
     {
       path: '/boutique',

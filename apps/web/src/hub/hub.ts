@@ -1,50 +1,18 @@
 import { hasChessSave, hasLudoSave } from '../persist/chess-save-peek';
+import { readJson } from '../persist/storage';
+import { AI_LEVELS } from '../chess/engine/levels';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
 import { invitesApi, renderInvitationList } from '../net/invitations';
 import { presence } from '../net/presence';
-import { audioControls } from '../ui/audio-controls';
-import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
-import { getTheme, toggleTheme } from '../ui/theme';
 
 /**
- * Écran d'accueil, minimaliste : le titre, deux grandes cartes (Échecs, Ludo) et une icône de menu
- * (Compte, Amis, Mes parties, Succès, Boutique, Son, Thème ; Admin pour les administrateurs, le
- * serveur gardant ses propres contrôles). Reprises de partie et invitations s'affichent au besoin.
+ * Écran d'accueil : le titre, deux grandes cartes illustrées (Échecs, Ludo) pour jouer en un tap,
+ * et, pour un compte, une icône de menu (Amis, Mes parties, Succès ; Admin pour les
+ * administrateurs). Profil, Boutique et Réglages sont dans la barre de navigation (Lot 2bis).
+ * Reprises de partie et invitations s'affichent au besoin.
  */
 export const hubScreen: ScreenFactory = (root) => {
-  // Bascule de thème clair / sombre (sombre par défaut, choix mémorisé).
-  const themeButton = h('button', { class: 'btn', type: 'button' });
-  const syncThemeButton = (): void => {
-    const dark = getTheme() === 'dark';
-    themeButton.textContent = dark ? '☀ Thème clair' : '☾ Thème sombre';
-    themeButton.setAttribute(
-      'aria-label',
-      dark ? 'Passer au thème clair' : 'Passer au thème sombre',
-    );
-  };
-  themeButton.addEventListener('click', () => {
-    toggleTheme();
-    syncThemeButton();
-  });
-  syncThemeButton();
-
-  // Sourdine (bonus sons) : choix mémorisé ; par défaut coupé sur appareil tactile.
-  const soundButton = h('button', { class: 'btn', type: 'button' });
-  const syncSoundButton = (): void => {
-    const on = isSoundEnabled();
-    soundButton.textContent = on ? '🔊 Son : activé' : '🔇 Son : coupé';
-    soundButton.setAttribute('aria-pressed', String(on));
-    soundButton.setAttribute('aria-label', on ? 'Couper le son' : 'Activer le son');
-  };
-  soundButton.addEventListener('click', () => {
-    setSoundEnabled(!isSoundEnabled());
-    syncSoundButton();
-  });
-  syncSoundButton();
-
-  // Compte (facultatif) : « Se connecter » ou le pseudo du joueur connecté.
-  const accountLink = h('a', { class: 'btn', href: '/compte', 'data-link': true }, '👤 Compte');
   // Amis (G3) : visible une fois connecté, avec le nombre de demandes reçues.
   const friendsBadge = h('span', { class: 'count-badge', hidden: true });
   const friendsLink = h(
@@ -67,8 +35,6 @@ export const hubScreen: ScreenFactory = (root) => {
     'data-link': true,
     hidden: true,
   });
-  // Boutique (G7) : catalogue visible sans compte ; achat et équipement avec un compte.
-  const shopLink = h('a', { class: 'btn', href: '/boutique', 'data-link': true }, '🛍 Boutique');
   // Administration : lien visible seulement pour un compte administrateur.
   const adminLink = h(
     'a',
@@ -182,9 +148,9 @@ export const hubScreen: ScreenFactory = (root) => {
     )
     .then((data) => {
       const pseudo = data?.user?.displayUsername;
-      accountLink.textContent = pseudo ? `👤 ${pseudo}` : '👤 Se connecter';
       friendsLink.hidden = !pseudo;
       gamesLink.hidden = !pseudo;
+      menuButton.hidden = !pseudo;
       if (pseudo) {
         refreshFriends();
         refreshInvites();
@@ -193,10 +159,6 @@ export const hubScreen: ScreenFactory = (root) => {
         refreshAdmin();
       }
       void presence.sync(Boolean(pseudo));
-      accountLink.setAttribute(
-        'aria-label',
-        pseudo ? `Mon compte (${pseudo})` : 'Se connecter ou créer un compte',
-      );
     })
     .catch(() => {
       /* serveur de comptes absent : le lien mène à un écran explicatif */
@@ -225,15 +187,10 @@ export const hubScreen: ScreenFactory = (root) => {
   const menuPanel = h(
     'nav',
     { class: 'hub-menu', id: 'hub-menu', 'aria-label': 'Menu', hidden: true },
-    accountLink,
     friendsLink,
     gamesLink,
     walletLink,
-    shopLink,
     adminLink,
-    soundButton,
-    themeButton,
-    h('div', { class: 'hub-menu-audio' }, audioControls()),
   );
   const menuButton = h(
     'button',
@@ -246,6 +203,8 @@ export const hubScreen: ScreenFactory = (root) => {
     },
     h('span', { 'aria-hidden': 'true' }, '☰'),
   );
+  // Invité : rien dans ce menu (Profil, Boutique et Réglages sont dans la barre de navigation).
+  menuButton.hidden = true;
   const setMenu = (open: boolean): void => {
     menuPanel.hidden = !open;
     menuButton.setAttribute('aria-expanded', String(open));
@@ -279,22 +238,24 @@ export const hubScreen: ScreenFactory = (root) => {
       onlineResume,
       resume,
       h(
-        'nav',
-        { class: 'hub-cards', 'aria-label': 'Jeux' },
-        h(
-          'a',
-          { class: 'card', href: '/chess', 'data-link': true },
-          h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '♞'),
-          h('h2', {}, 'Échecs'),
-          h('p', {}, 'Contre l’ordinateur, à deux ou en ligne.'),
-        ),
-        h(
-          'a',
-          { class: 'card', href: '/ludo', 'data-link': true },
-          h('span', { class: 'card-icon', 'aria-hidden': 'true' }, '🎲'),
-          h('h2', {}, 'Ludo'),
-          h('p', {}, 'De 2 à 4 joueurs.'),
-        ),
+        'div',
+        { class: 'hub-cards' },
+        gameCard({
+          game: 'chess',
+          title: 'Échecs',
+          image: '/cards/echecs.webp',
+          alt: 'Échiquier en 3D, partie en cours',
+          play: 'Jouer aux échecs',
+          last: lastChessSettings(),
+        }),
+        gameCard({
+          game: 'ludo',
+          title: 'Ludo',
+          image: '/cards/ludo.webp',
+          alt: 'Plateau de Ludo en 3D, pions en course',
+          play: 'Jouer au Ludo',
+          last: lastLudoSettings(),
+        }),
       ),
       h(
         'footer',
@@ -325,3 +286,71 @@ export const hubScreen: ScreenFactory = (root) => {
     },
   };
 };
+
+/** Derniers réglages des échecs, en clair (lus sans charger le jeu). */
+function lastChessSettings(): string {
+  const raw = readJson('settings:chess') as { mode?: string; aiLevel?: string } | null;
+  if (raw?.mode === 'ai') {
+    const level = AI_LEVELS.find((l) => l.id === raw.aiLevel) ?? AI_LEVELS[0];
+    return `Contre l’ordinateur · ${level?.label ?? ''}`;
+  }
+  if (raw?.mode === 'online') return 'En ligne avec un ami';
+  return 'À deux sur cet appareil';
+}
+
+/** Derniers réglages du Ludo, en clair. */
+function lastLudoSettings(): string {
+  const raw = readJson('settings:ludo') as { playerCount?: number; online?: boolean } | null;
+  if (raw?.online) return 'En ligne avec des amis';
+  const n = raw?.playerCount === 3 || raw?.playerCount === 4 ? raw.playerCount : 2;
+  return `${n} joueurs sur cet appareil`;
+}
+
+/**
+ * Carte d'un jeu (Lot 2bis) : image du plateau, « Jouer » en un tap avec les derniers réglages,
+ * puis « Contre l'ordinateur » et « Inviter un ami » ; les réglages complets sont à un tap de plus.
+ */
+function gameCard(o: {
+  game: 'chess' | 'ludo';
+  title: string;
+  image: string;
+  alt: string;
+  play: string;
+  last: string;
+}): HTMLElement {
+  const base = `/${o.game}`;
+  return h(
+    'section',
+    { class: 'game-card', 'aria-labelledby': `card-${o.game}` },
+    h('img', {
+      class: 'game-card-img',
+      src: o.image,
+      alt: o.alt,
+      width: '800',
+      height: '450',
+      decoding: 'async',
+    }),
+    h(
+      'div',
+      { class: 'game-card-body' },
+      h('h2', { id: `card-${o.game}` }, o.title),
+      h(
+        'a',
+        { class: 'btn btn-primary btn-large', href: `${base}?jouer=dernier`, 'data-link': true },
+        o.play,
+      ),
+      h('p', { class: 'muted small game-card-last' }, o.last),
+      h(
+        'div',
+        { class: 'btn-row' },
+        h(
+          'a',
+          { class: 'btn', href: `${base}?jouer=ordi`, 'data-link': true },
+          'Contre l’ordinateur',
+        ),
+        h('a', { class: 'btn', href: `${base}?jouer=ami`, 'data-link': true }, 'Inviter un ami'),
+      ),
+      h('a', { class: 'game-card-more', href: base, 'data-link': true }, 'Plus d’options'),
+    ),
+  );
+}

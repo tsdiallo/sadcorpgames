@@ -59,7 +59,8 @@ import { COLOR_NAME, describeMove, describeResult, sanToFrench } from './notatio
 import { handleSquareClick } from './selection';
 import { cancelEffect, noteEffect } from '../scene/probe';
 import { gameHeading, hasEngineOpponent, opponentLoading, type ChessGameMode } from './game-mode';
-import { newId, setupScreen } from './setup-screen';
+import { clockPicker, localGameFrom, newId, setupScreen } from './setup-screen';
+import { inviteScreen } from '../net/invite-screen';
 import { ChessEventSource, GameEventBus } from '../game/game-events';
 import { ChessView } from './view3d';
 import { fenColorAt, livePresenceControl, liveSender, onLiveSignal } from '../net/live-presence';
@@ -176,6 +177,65 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
     }
   };
 
+  /**
+   * Lancement direct depuis l'accueil (Lot 2bis) : `?jouer=dernier` (derniers réglages),
+   * `?jouer=ordi` (contre l'ordinateur, dernier niveau), `?jouer=ami` (invitation : la salle
+   * n'est créée qu'au partage).
+   */
+  const quickStart = async (kind: string): Promise<void> => {
+    const settings = loadChessSettings();
+    // Adresse propre : un rechargement rouvre l'écran des échecs, pas une nouvelle partie.
+    history.replaceState(null, '', '/chess');
+    if (kind === 'ami' || (kind === 'dernier' && settings.mode === 'online')) {
+      const clock = clockPicker();
+      show(() =>
+        inviteScreen(root, {
+          game: 'chess',
+          title: 'Échecs en ligne',
+          onBack: () => ctx.navigate('/'),
+          advanced: h('fieldset', {}, h('legend', {}, 'Pendule'), clock.select),
+          create: async () => {
+            try {
+              const s = await OnlineSession.create('chess', {
+                type: 'create_room',
+                game: 'chess',
+                options: { hostColor: 'w', startMode: 'host', clock: clock.read() },
+              });
+              return {
+                link: `${location.origin}/chess/room/${s.code}`,
+                enter: () => enterRoom(s),
+              };
+            } catch (err) {
+              toast(describeOnlineError(err), 6000);
+              return null;
+            }
+          },
+        }),
+      );
+      return;
+    }
+    const mode = kind === 'ordi' || settings.mode === 'ai' ? 'ai' : 'local-hotseat';
+    if (loadChessGame()) {
+      const ok = await confirmDialog({
+        title: 'Nouvelle partie ?',
+        message: 'Une partie est sauvegardée sur cet appareil : elle sera effacée.',
+        confirmLabel: 'Effacer et commencer',
+        cancelLabel: 'Reprendre ma partie',
+        danger: true,
+      });
+      if (disposed) return;
+      if (!ok) {
+        const saved = loadChessGame();
+        if (saved) startGame(saved);
+        else startSetup();
+        return;
+      }
+    }
+    clearChessGame();
+    saveChessSettings({ ...settings, mode });
+    startGame(localGameFrom(mode, settings));
+  };
+
   const roomCode = ctx.route['code'];
   const fen = ctx.params.get('fen');
   const essai = ctx.params.get('essai');
@@ -216,6 +276,8 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
       }
       startGame(createGame({ id: newId(), mode: 'local-hotseat' }));
     });
+  } else if (ctx.params.get('jouer')) {
+    void quickStart(ctx.params.get('jouer') ?? '');
   } else if (ctx.params.get('resume') === '1') {
     const saved = loadChessGame();
     if (saved) startGame(saved);

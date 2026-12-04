@@ -543,6 +543,31 @@ describe('registre et sécurité', () => {
     expect(h.registry.size).toBe(0);
   });
 
+  it('salle inutilisée (créateur seul, jamais lancée) : détruite après 5 minutes', () => {
+    const h = harness();
+    const c = h.client();
+    c.send({ type: 'create_room', game: 'chess', options: { startMode: 'host' } });
+    expect(h.registry.size).toBe(1);
+    vi.advanceTimersByTime(TIMINGS.unusedRoomExpiry - 1000);
+    h.registry.sweep();
+    expect(h.registry.size).toBe(1);
+    vi.advanceTimersByTime(2000);
+    h.registry.sweep();
+    expect(h.registry.size).toBe(0);
+  });
+
+  it('salle d’attente avec un ami : gardée au-delà de 5 minutes', () => {
+    const h = harness();
+    const a = h.client('10.0.4.1');
+    a.send({ type: 'create_room', game: 'chess', options: { startMode: 'host' } });
+    const code = a.socket.last('room_created')?.code ?? '';
+    const b = h.client('10.0.4.2');
+    b.send({ type: 'join_room', code });
+    vi.advanceTimersByTime(TIMINGS.unusedRoomExpiry + 1000);
+    h.registry.sweep();
+    expect(h.registry.size).toBe(1);
+  });
+
   it('rafale de créations de salles : limitée par IP', () => {
     const h = harness();
     const c = h.client('10.9.9.9');
