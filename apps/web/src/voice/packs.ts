@@ -39,18 +39,19 @@ export const BASE_LINES: Record<VoiceLineId, VoiceLine> = {
 };
 
 /**
- * Pack Griot : expressions en wolof PROPOSÉES, en attente de validation (textes et prononciation).
- * Tant qu'elles ne sont pas validées, le pack dit les répliques de base avec sa propre voix.
+ * Pack Griot : expressions en wolof, validées par le responsable du projet (Lot 5). Lues par une
+ * voix française du navigateur (aucune voix wolof système). Une réplique repassée à `false`
+ * retomberait sur la réplique de base.
  */
 export const GRIOT_LINES: Record<VoiceLineId, VoiceLine> = {
-  capture: { text: 'Jàpp naa la !', lang: 'wo', validated: false, gloss: 'Je t’ai attrapé !' },
-  check: { text: 'Moytul sa buur !', lang: 'wo', validated: false, gloss: 'Attention à ton roi !' },
-  'well-played': { text: 'Baax na lool !', lang: 'wo', validated: false, gloss: 'Très bien !' },
-  combo: { text: 'Beneen !', lang: 'wo', validated: false, gloss: 'Encore un !' },
+  capture: { text: 'Jàpp naa la !', lang: 'wo', validated: true, gloss: 'Je t’ai attrapé !' },
+  check: { text: 'Moytul sa buur !', lang: 'wo', validated: true, gloss: 'Attention à ton roi !' },
+  'well-played': { text: 'Baax na lool !', lang: 'wo', validated: true, gloss: 'Très bien !' },
+  combo: { text: 'Beneen !', lang: 'wo', validated: true, gloss: 'Encore un !' },
   home: {
     text: 'Ñu ngi dellu kër !',
     lang: 'wo',
-    validated: false,
+    validated: true,
     gloss: 'On rentre à la maison !',
   },
 };

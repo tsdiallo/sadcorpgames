@@ -1045,12 +1045,12 @@ Répliques courtes aux moments forts, dites par un **pack de voix** équipé com
 | Deux prises de suite (Ludo)        | « Combo ! »             |
 | Pion à la maison (Ludo)            | « On rentre ! »         |
 
-| Pack         | Prix          | Voix                                                           |
-| ------------ | ------------- | -------------------------------------------------------------- |
-| Commentateur | Objet de base | Synthèse du navigateur, débit vif                              |
-| Robot        | 250 Jetons    | Synthèse grave et métallique, précédée d'un bip (WebAudio)     |
-| Griot        | 250 Jetons    | Synthèse grave et posée ; répliques en wolof une fois validées |
-| Ma voix      | Inclus        | Enregistrements du joueur, sur cet appareil seulement          |
+| Pack         | Prix          | Voix                                                       |
+| ------------ | ------------- | ---------------------------------------------------------- |
+| Commentateur | Objet de base | Synthèse du navigateur, débit vif                          |
+| Robot        | 250 Jetons    | Synthèse grave et métallique, précédée d'un bip (WebAudio) |
+| Griot        | 250 Jetons    | Synthèse grave et posée, répliques en wolof (validées)     |
+| Ma voix      | Inclus        | Enregistrements du joueur, sur cet appareil seulement      |
 
 - **Sources gratuites et locales** : `speechSynthesis` du navigateur, aucun fichier de voix dans
   le dépôt, aucun service payant ni en ligne (détails dans `ASSETS_LICENCES.md`).

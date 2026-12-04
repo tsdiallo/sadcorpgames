@@ -6,8 +6,12 @@ import { BASE_LINES, GRIOT_LINES, lineOf, VOICE_LINES } from './packs';
 
 function setup(patch: Partial<AudioSettings> = {}, soundOn = true) {
   const said: string[] = [];
+  const langs: string[] = [];
   const speaker: Speaker = {
-    speak: (text) => said.push(text),
+    speak: (text, lang) => {
+      said.push(text);
+      langs.push(lang);
+    },
     beep: () => said.push('bip'),
     playClip: () => said.push('clip'),
   };
@@ -20,7 +24,7 @@ function setup(patch: Partial<AudioSettings> = {}, soundOn = true) {
     now: () => t,
     clip: (line) => clips.get(line) ?? null,
   });
-  return { d, said, clips, advance: (ms: number) => (t += ms) };
+  return { d, said, langs, clips, advance: (ms: number) => (t += ms) };
 }
 
 const offline = { online: false, mine: true };
@@ -89,6 +93,14 @@ describe('voix : packs', () => {
       expect(line.validated).toBe(true);
       if (!GRIOT_LINES[id].validated) expect(line).toBe(BASE_LINES[id]);
     }
+  });
+
+  it('le Griot dit ses cinq répliques validées en wolof, lues par une voix française', () => {
+    const { d, said, langs } = setup();
+    expect(d.say('check', 'griot', offline)?.text).toBe('Moytul sa buur !');
+    expect(said).toEqual(['Moytul sa buur !']);
+    expect(langs).toEqual(['fr-FR']);
+    for (const id of VOICE_LINES) expect(lineOf('griot', id)).toBe(GRIOT_LINES[id]);
   });
 
   it('les répliques de base sont validées et chaque réplique en wolof porte son sens', () => {
