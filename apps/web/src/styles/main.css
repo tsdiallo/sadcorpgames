@@ -493,6 +493,7 @@ legend {
 }
 
 .check input {
+  flex: none;
   width: 22px;
   height: 22px;
   accent-color: var(--accent);
@@ -2714,4 +2715,62 @@ dialog.end-screen {
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
+}
+
+/* Lot 5 : sous-titre d'une réplique de voix, en bas du cadre, hors plateau et sans pointeur. */
+.voice-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  max-width: min(90%, 24rem);
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font-size: 0.95rem;
+  pointer-events: none;
+  z-index: 3;
+  animation: voice-caption 1.8s ease-out forwards;
+}
+
+@keyframes voice-caption {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0.4rem);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-caption {
+    animation: none;
+  }
+}
+
+/* Lot 5 : atelier « Ma voix ». */
+.my-voice-lines {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.my-voice-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+}
+
+.my-voice-line .btn-row {
+  grid-column: 1 / -1;
 }

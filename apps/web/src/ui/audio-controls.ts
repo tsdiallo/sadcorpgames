@@ -37,6 +37,16 @@ export function audioControls(): HTMLElement {
   };
   const musicVolume = slider('music', s.musicVolume);
   const sfxVolume = slider('sfx', s.sfxVolume);
+  const voiceVolume = slider('voice', s.voiceVolume);
+  const check = (key: string, on: boolean): HTMLInputElement => {
+    const input = h('input', { type: 'checkbox', id: `${id}-${key}` });
+    input.checked = on;
+    return input;
+  };
+  // Lot 5 : voix. Hors ligne actives, en ligne coupées, celles des autres sur choix.
+  const voicesOffline = check('voices-offline', s.voicesOffline);
+  const voicesOnline = check('voices-online', s.voicesOnline);
+  const othersVoices = check('voices-others', s.othersVoices);
 
   toggle.addEventListener('change', () => m.setEnabled(toggle.checked));
   mood.addEventListener('change', () => {
@@ -50,6 +60,20 @@ export function audioControls(): HTMLElement {
     m.setSfxVolume(Number(sfxVolume.value) / 100);
     play('place');
   });
+
+  voiceVolume.addEventListener('change', () => {
+    m.setVoices({ voiceVolume: Number(voiceVolume.value) / 100 });
+    void import('../voice/runtime').then((v) => v.previewVoice());
+  });
+  voicesOffline.addEventListener('change', () =>
+    m.setVoices({ voicesOffline: voicesOffline.checked }),
+  );
+  voicesOnline.addEventListener('change', () =>
+    m.setVoices({ voicesOnline: voicesOnline.checked }),
+  );
+  othersVoices.addEventListener('change', () =>
+    m.setVoices({ othersVoices: othersVoices.checked }),
+  );
 
   return h(
     'div',
@@ -67,6 +91,20 @@ export function audioControls(): HTMLElement {
       { class: 'audio-field', for: sfxVolume.id },
       h('span', {}, 'Volume des effets'),
       sfxVolume,
+    ),
+    h(
+      'label',
+      { class: 'audio-field', for: voiceVolume.id },
+      h('span', {}, 'Volume des voix'),
+      voiceVolume,
+    ),
+    h('label', { class: 'check', for: voicesOffline.id }, voicesOffline, 'Voix hors ligne'),
+    h('label', { class: 'check', for: voicesOnline.id }, voicesOnline, 'Voix en ligne'),
+    h(
+      'label',
+      { class: 'check', for: othersVoices.id },
+      othersVoices,
+      'Voix des autres joueurs (en ligne)',
     ),
   );
 }

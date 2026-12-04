@@ -23,7 +23,7 @@ const LUDO_COLORS = ['red', 'green', 'yellow', 'blue'] as const;
 export function previewLook(item: Pick<CatalogItem, 'slot' | 'style'>): PreviewLook | null {
   const game = trialGame(item);
   const s = item.style;
-  if (!game || s.slot === 'sounds' || s.slot === 'frame') return null;
+  if (!game || s.slot === 'sounds' || s.slot === 'frame' || s.slot === 'voice') return null;
   if (game === 'ludo') {
     const look: LudoLook = { ownColors: [...LUDO_COLORS] };
     if (s.slot === 'ludo-board') look.board = { paper: s.paper, base: s.base };

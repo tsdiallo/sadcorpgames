@@ -63,9 +63,9 @@ const PARTICLE_BOOST = 1.6;
 
 type Slot = CatalogItem['slot'];
 
-/** Emplacements qui ont une vignette 3D (les sons et les cadres gardent leur aperçu CSS). */
+/** Emplacements qui ont une vignette 3D (sons, cadres et voix gardent leur aperçu CSS). */
 export function hasThumbnail(slot: Slot): boolean {
-  return slot !== 'sounds' && slot !== 'frame';
+  return slot !== 'sounds' && slot !== 'frame' && slot !== 'voice';
 }
 
 /** Clé de cache : change dès que l'apparence de l'objet change (pas seulement son identifiant). */

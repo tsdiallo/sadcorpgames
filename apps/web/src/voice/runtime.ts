@@ -5,7 +5,7 @@ import { music } from '../ui/music';
 import { audioContext, isSoundEnabled } from '../ui/sound';
 import { CueSelector, VoiceDirector, type Speaker } from './director';
 import { loadMyVoice, myClip } from './my-voice';
-import type { VoicePackId } from './packs';
+import { lineOf, PACK_STYLE, type VoiceLineId, type VoicePackId } from './packs';
 
 /**
  * Voix dans le navigateur (Lot 5) : synthèse locale (`speechSynthesis`), bip du Robot en WebAudio,
@@ -64,6 +64,30 @@ export function voiceDirector(speaker: Speaker = browserSpeaker): VoiceDirector 
     clip: myClip,
   });
   return director;
+}
+
+/**
+ * Fait entendre mon pack au niveau choisi (réglage du volume, boutique). Passe outre l'anti-spam
+ * et les interrupteurs : c'est un aperçu demandé, pas une réplique de partie.
+ */
+export function previewVoice(pack: VoicePackId = myVoicePack(), line: VoiceLineId = 'check'): void {
+  void loadMyVoice().then(() => {
+    const volume = music().settings.voiceVolume;
+    if (volume <= 0) return;
+    if (pack === 'ma-voix') {
+      const clip = myClip(line);
+      if (clip) browserSpeaker.playClip(clip, volume);
+      return;
+    }
+    const l = lineOf(pack, line);
+    const style = PACK_STYLE[pack];
+    if (style.beep) browserSpeaker.beep(volume);
+    browserSpeaker.speak(l.text, l.lang === 'wo' ? 'fr-FR' : l.lang, {
+      rate: style.rate,
+      pitch: style.pitch,
+      volume,
+    });
+  });
 }
 
 /** Mon pack équipé (l'objet de base est le Commentateur). */

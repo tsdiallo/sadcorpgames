@@ -38,6 +38,7 @@ const SLOT_ORDER: Slot[] = [
   'trail',
   'finisher',
   'sounds',
+  'voice',
   'frame',
 ];
 
@@ -220,6 +221,36 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
           ),
         );
       }
+      if (item.style.slot === 'voice') {
+        const pack = item.style.pack;
+        actions.push(
+          h(
+            'button',
+            {
+              class: 'btn btn-small',
+              type: 'button',
+              onclick: () => {
+                unlock();
+                void import('../voice/runtime').then((v) => v.previewVoice(pack, 'capture'));
+              },
+            },
+            '▶ Écouter',
+          ),
+        );
+        if (pack === 'ma-voix') {
+          actions.push(
+            h(
+              'button',
+              {
+                class: 'btn btn-small',
+                type: 'button',
+                onclick: () => void import('../voice/my-voice-dialog').then((d) => d.openMyVoice()),
+              },
+              '🎙 Enregistrer mes répliques',
+            ),
+          );
+        }
+      }
       if (previewLook(item)) {
         const game = trialGame(item);
         const tryIt = game
@@ -299,7 +330,7 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
         h(
           'p',
           { class: 'muted' },
-          'Ce que voient les autres : ton set d’échecs et tes pions de Ludo. Tes effets (aura, traînée, finisher) et tes sons ne sont visibles et audibles que pour toi.',
+          'Ce que voient les autres : ton set d’échecs et tes pions de Ludo. Tes effets (aura, traînée, finisher) et tes sons ne sont visibles et audibles que pour toi. Ton pack de voix n’est entendu que par les joueurs qui ont activé les voix des autres ; « Ma voix » ne quitte jamais cet appareil.',
         ),
       ),
     );
@@ -416,7 +447,7 @@ let thumbs: Promise<ThumbsModule> | null = null;
  */
 function thumbnail(item: CatalogItem): HTMLElement {
   const box = preview(item.style);
-  if (item.slot === 'sounds' || item.slot === 'frame') return box;
+  if (item.slot === 'sounds' || item.slot === 'frame' || item.slot === 'voice') return box;
   thumbs ??= import('./thumbnails');
   void thumbs
     .then((m) => m.cachedThumbnail(item) ?? m.thumbnailFor(item))
@@ -472,6 +503,16 @@ function preview(style: Style): HTMLElement {
     }
     case 'sounds':
       box.textContent = style.wave === 'square' ? '♪ ⊓⊔' : style.wave === 'sine' ? '♪ ∿' : '♪ ⋀⋁';
+      break;
+    case 'voice':
+      box.textContent =
+        style.pack === 'robot'
+          ? '🤖 « Échec ! »'
+          : style.pack === 'griot'
+            ? '🪘 « Échec ! »'
+            : style.pack === 'ma-voix'
+              ? '🎙 « … »'
+              : '🎤 « Échec ! »';
       break;
     case 'frame':
       box.append(h('span', { class: 'shop-frame' }, '♟'));

@@ -40,6 +40,7 @@ import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
 import { chatUi } from '../net/chat';
+import { attachVoices, otherVoicePack } from '../voice/runtime';
 import { turnAlert } from '../net/turn-alert';
 import { endPanel, watchRounds } from '../net/endgame';
 import { ludoTurnTimer } from '../net/timers';
@@ -1171,6 +1172,17 @@ function gameScreen(
     () => document.hidden,
   );
   eventSource.feed(initial); // premier état : rien n'est rejoué
+  // Lot 5 : voix des moments forts, branchées sur le même bus (jamais sur un rattrapage).
+  const offVoices = attachVoices(gameEvents, {
+    online: online !== undefined,
+    mine: (c) => (humans as readonly string[]).includes(c),
+    colors: () => initial.players.map((p) => p.color),
+    otherPack: (c) => {
+      const seat = online?.session.seats.find((s) => s.seat === c);
+      return seat?.kind === 'human' ? otherVoicePack(seat.cosmetics?.voice) : null;
+    },
+    host: () => stage,
+  });
 
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
@@ -1356,6 +1368,7 @@ function gameScreen(
       banner?.dispose();
       players?.dispose();
       chat?.dispose();
+      offVoices();
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();

@@ -33,6 +33,7 @@ import { toast } from '../ui/toast';
 import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
 import { chatUi } from '../net/chat';
+import { attachVoices, otherVoicePack } from '../voice/runtime';
 import { turnAlert } from '../net/turn-alert';
 import { endPanel, watchRounds } from '../net/endgame';
 import { chessClocks } from '../net/timers';
@@ -451,6 +452,17 @@ function gameScreen(
     (c) => ownColors.includes(c),
     () => document.hidden,
   );
+  // Lot 5 : voix des moments forts, branchées sur le même bus (jamais sur un rattrapage).
+  const offVoices = attachVoices(gameEvents, {
+    online: online !== undefined,
+    mine: (c) => (ownColors as readonly string[]).includes(c),
+    colors: () => ['w', 'b'],
+    otherPack: (c) => {
+      const seat = online?.session.seats.find((s) => s.seat === c);
+      return seat?.kind === 'human' ? otherVoicePack(seat.cosmetics?.voice) : null;
+    },
+    host: () => stage,
+  });
   try {
     const others: Partial<Record<Color, string | undefined>> = {};
     for (const seat of online?.session.seats ?? []) {
@@ -1109,6 +1121,7 @@ function gameScreen(
       banner?.dispose();
       players?.dispose();
       chat?.dispose();
+      offVoices();
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();
