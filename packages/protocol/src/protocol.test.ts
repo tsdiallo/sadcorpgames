@@ -28,7 +28,7 @@ describe('messages client', () => {
     expect(chess.ok && chess.message).toEqual({
       type: 'create_room',
       game: 'chess',
-      options: { hostColor: 'w' },
+      options: { hostColor: 'w', clock: 'none', startMode: 'auto' },
     });
     const ludo = parseClientMessage(
       JSON.stringify({ type: 'create_room', game: 'ludo', options: { playerCount: 4, humans: 2 } }),
@@ -36,7 +36,15 @@ describe('messages client', () => {
     expect(ludo.ok && ludo.message).toEqual({
       type: 'create_room',
       game: 'ludo',
-      options: { playerCount: 4, humans: 2, aiLevel: 'normal', fullRanking: false, aiTakeover: 60 },
+      options: {
+        playerCount: 4,
+        humans: 2,
+        aiLevel: 'normal',
+        fullRanking: false,
+        aiTakeover: 60,
+        startMode: 'auto',
+        turnTimer: 'none',
+      },
     });
   });
 
@@ -56,12 +64,23 @@ describe('messages client', () => {
   });
 
   it('refuse un type inconnu, du JSON invalide, un pion hors bornes, un playerId malformé', () => {
-    expect(parseClientMessage('{"type":"start_game"}').ok).toBe(false);
+    // `start_game` existe depuis le Lot 3 (créateur qui lance la partie) : un vrai type inconnu.
+    expect(parseClientMessage('{"type":"jump_queue"}').ok).toBe(false);
     expect(parseClientMessage('{').ok).toBe(false);
     expect(parseClientMessage('{"type":"ludo_choose_token","token":4}').ok).toBe(false);
     expect(parseClientMessage('{"type":"join_room","code":"K7M2XQ","playerId":"abc"}').ok).toBe(
       false,
     );
+  });
+
+  it('code de reprise (Lot 2b) : 20 caractères de base 32 de Crockford, rien d’autre', () => {
+    const join = (resumeCode: string) =>
+      parseClientMessage(JSON.stringify({ type: 'join_room', code: 'K7M2XQ', resumeCode })).ok;
+    expect(join('ABCDEFGHJKMNPQRSTVWX')).toBe(true);
+    expect(join('ABCDEFGHJKMNPQRSTVWU')).toBe(false); // U exclu
+    expect(join('ABCDE-FGHJK-MNPQR-STV')).toBe(false); // tirets retirés par le client
+    expect(join('abcdefghjkmnpqrstvwx')).toBe(false);
+    expect(parseClientMessage('{"type":"resume_code_request"}').ok).toBe(true);
   });
 
   it('la taille maximale est raisonnable', () => {

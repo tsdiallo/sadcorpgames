@@ -30,6 +30,17 @@ export const roomCodeSchema = z
 
 /** Identifiant de siège attribué par le serveur (aléatoire, 128 bits en hexadécimal). */
 export const playerIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+/**
+ * Lot 2b, code de reprise d'un invité : 20 caractères de base 32 de Crockford (100 bits, sans
+ * I, L, O ni U), affiché par groupes de 5. Le client retire espaces et tirets et met en majuscules.
+ */
+export const RESUME_CODE_LENGTH = 20;
+export const resumeCodeSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{20}$/);
+/** Normalise une saisie (espaces, tirets, minuscules, O→0, I/L→1) ; null si invalide. */
+export function normalizeResumeCode(input: string): string | null {
+  const code = input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return resumeCodeSchema.safeParse(code).success ? code : null;
+}
 
 const square = z.string().regex(/^[a-h][1-8]$/);
 const chessColor = z.enum(['w', 'b']);
@@ -172,6 +183,11 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     code: roomCodeSchema,
     /** Fourni pour reprendre son siège après une déconnexion. */
     playerId: playerIdSchema.optional(),
+    /**
+     * Lot 2b : code de reprise d'un invité (autre appareil, navigation privée). À usage unique ;
+     * il vaut le siège auquel il est lié, dans cette salle seulement.
+     */
+    resumeCode: resumeCodeSchema.optional(),
     guestName: guestNameSchema.optional(),
   }),
   z.object({ type: z.literal('leave_room') }),
@@ -200,6 +216,8 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Lot 4 : message libre (refusé tant que le chat libre n'est pas actif pour tous). */
   z.object({ type: z.literal('chat_text'), text: z.string().min(1).max(1000) }),
+  /** Lot 2b : un invité demande son code de reprise (un nouveau remplace le précédent). */
+  z.object({ type: z.literal('resume_code_request') }),
   z.object({ type: z.literal('chat_quick'), phrase: quickPhraseSchema }),
   z.object({ type: z.literal('chat_react'), reaction: reactionSchema }),
   /** Accord de ce joueur pour le chat libre (compte : oui par défaut ; invité : non). */
@@ -325,6 +343,8 @@ export const errorCodeSchema = z.enum([
   'banned',
   /** Lot 3 : on vient d'être exclu de la salle. */
   'kicked',
+  /** Lot 2b : code de reprise inconnu, déjà utilisé ou trop d'essais. */
+  'resume-invalid',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
@@ -348,6 +368,8 @@ export type ChatEntry = z.infer<typeof chatEntrySchema>;
 
 export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('room_created'), code: roomCodeSchema, playerId: playerIdSchema }),
+  /** Lot 2b : code de reprise, envoyé au seul invité qui l'a demandé. */
+  z.object({ type: z.literal('resume_code'), code: resumeCodeSchema }),
   z.object({
     type: z.literal('room_state'),
     code: roomCodeSchema,

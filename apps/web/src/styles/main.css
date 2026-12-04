@@ -3014,3 +3014,84 @@ dialog.end-screen {
 .die-fab.is-thumb:not([hidden]) ~ .stage-float {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
+
+/* Salle d'attente (Lot 2b) : partage en un tap, lien entier, QR code. */
+.share-panel h2 {
+  margin-top: 0;
+}
+
+.share-actions .btn {
+  flex: 1 1 auto;
+  min-height: 48px;
+}
+
+.btn-whatsapp {
+  background: #1f8f4e;
+  border-color: #1f8f4e;
+  color: #ffffff;
+  text-decoration: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.share-qr {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.share-qr[hidden] {
+  display: none;
+}
+
+.share-qr svg {
+  width: min(220px, 60vw);
+  height: auto;
+  border-radius: 8px;
+}
+
+.share-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.share-link {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* Lot 2b : code de reprise d'un invité. */
+.resume-code {
+  margin-top: 16px;
+}
+
+.resume-code h3 {
+  margin: 0 0 4px;
+}
+
+.resume-code-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.resume-code-value {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: ui-monospace, 'Cascadia Mono', monospace;
+  font-size: 1.05rem;
+  letter-spacing: 0.06em;
+  user-select: all;
+}

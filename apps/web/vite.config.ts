@@ -17,9 +17,12 @@ function thirdPartyLicenses(packages: string[]): Plugin {
       for (const pkg of packages) {
         // Certains paquets n'exposent pas package.json dans leur champ "exports" :
         // on cherche le dossier du paquet dans les node_modules de l'app puis de la racine.
-        const candidates = [here, join(here, '..', '..')].map((d) =>
-          join(d, 'node_modules', pkg, 'LICENSE'),
-        );
+        // Paquet sans fichier LICENSE (licence dans l'en-tête du code) : notice gardée dans
+        // licenses/ à la racine du dépôt.
+        const candidates = [
+          ...[here, join(here, '..', '..')].map((d) => join(d, 'node_modules', pkg, 'LICENSE')),
+          join(here, '..', '..', 'licenses', `${pkg}.LICENSE.txt`),
+        ];
         const file = candidates.find((f) => existsSync(f));
         if (!file) this.error(`Licence introuvable pour ${pkg}`);
         this.emitFile({
@@ -49,7 +52,7 @@ const isolationHeaders = {
 
 export default defineConfig({
   appType: 'spa',
-  plugins: [thirdPartyLicenses(['chess.js', 'three'])],
+  plugins: [thirdPartyLicenses(['chess.js', 'three', 'qrcode-generator'])],
   build: {
     target: 'es2022',
     sourcemap: true,

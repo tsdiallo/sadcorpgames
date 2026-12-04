@@ -1,3 +1,4 @@
+import { resumeCodeControl } from '../net/resume-code';
 import { TIMINGS, type ChessClockMode } from '@jeux/protocol';
 import {
   aiColor,
@@ -381,6 +382,8 @@ function gameScreen(
   // Chat de salle (lot 4) : tiroir fermé par défaut, bulles près des avatars.
   const chat = online ? chatUi(online.session) : null;
   const players = online ? playersPanel(online.session, chat) : null;
+  // Lot 2b : code de reprise, pour l'invité seulement.
+  const resumeCtl = online ? resumeCodeControl(online.session) : null;
   const alerts = online ? turnAlert(online.session) : null;
   // Tension (Lot 4) : branchée sur la vue dès qu'elle existe ; seul le temps compte.
   const clockTension: { set: (critical: boolean) => void } = { set: () => {} };
@@ -423,6 +426,7 @@ function gameScreen(
     actions: [online ? null : btnUndo, btnReplay, btnDraw, btnResign, online ? null : btnNew],
     sections: [
       players?.details ?? null,
+      resumeCtl?.element ?? null,
       alerts?.control ?? null,
       live?.element ?? null,
       h(
