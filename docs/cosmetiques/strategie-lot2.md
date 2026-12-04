@@ -59,7 +59,7 @@ La grammaire du Lot 0 est inchangée :
 Chaque rareté a aussi un repère qui ne dépend pas de la couleur : ●, ◆, ✦, ♛, plus la forme de la
 vignette.
 
-**À trancher : les 9 légendaires actuels ne respectent pas cette grammaire.** Deux options :
+**Décidé (4 décembre 2026) : option A.** Les 9 légendaires actuels ne respectent pas cette grammaire ; on les monte à leur rareté. Les deux options étudiées :
 
 - **A. Les monter à leur rareté (ma recommandation).**
   - Un leitmotiv pour chacun (Lot 5) et un modèle unique pour Obsidienne.
@@ -201,8 +201,8 @@ Règles de performance (détaillées au Lot 4) :
 
 ## 7. Décisions qui t'appartiennent
 
-1. **Écarts de rareté :** A (monter les 9 légendaires, recommandé) ou B (les déclasser et
-   rembourser la différence).
+1. ~~Écarts de rareté~~ : **décidé, option A** (monter les 9 légendaires ; prix et propriété
+   inchangés).
 2. **Ordre des collections** du calendrier (section 4), et validation des pistes de chaque
    collection (section 1).
 3. **Légendaires réservés aux Éclats :** 1 par saison ?
