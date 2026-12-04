@@ -39,6 +39,7 @@ import { play } from '../ui/sound';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
 import { createPieceGeometries } from './pieces';
 import { pickSquare } from './pick';
+import { noteEffect, setProbeTarget } from '../scene/probe';
 
 /**
  * Vue 3D de l'échiquier. Elle n'applique aucune règle : elle affiche un état déjà validé
@@ -62,6 +63,8 @@ export interface ChessViewOptions {
   orientation: Color;
   showCoordinates: boolean;
   reducedMotion: boolean;
+  /** Vue plus plongeante (réglage « Vue de dessus »). */
+  steepView?: boolean;
   /** G7 : apparence équipée (cosmétique). */
   look?: ChessLook;
 }
@@ -83,6 +86,8 @@ export interface ChessLook {
 }
 
 const DEFAULT_PHI = 0.74; // angle depuis la verticale (~42°)
+/** Vue plongeante (réglage) : presque du dessus, aucune pièce ne masque la case de derrière. */
+const STEEP_PHI = 0.42; // ~24°
 const MOVE_MS = 300;
 /** Mat (Lot 4) : le coup qui mate passe au ralenti, puis le roi tombe. */
 const MATE_MOVE_MS = 540;
@@ -109,6 +114,12 @@ export class ChessView {
   onSquareClick: (square: Square | null) => void = () => {};
   /** Case survolée à la souris (null : hors de l'échiquier). Seulement si la case change. */
   onSquareHover: (square: Square | null) => void = () => {};
+  /**
+   * La case sert-elle à quelque chose maintenant (pièce jouable, case d'arrivée) ? Le tap vise la
+   * case sous le doigt ; une pièce traversée par le rayon n'est qu'un repli (voir `pickSquare`).
+   * Par défaut : toute case occupée.
+   */
+  isUseful: (square: Square) => boolean = (square) => this.pieces.has(square);
   private hovered: Square | null = null;
   /**
    * Glisser-déposer (bonus) : `canDrag(case)` dit si la pièce de cette case peut être saisie
@@ -172,7 +183,7 @@ export class ChessView {
     this.stage = new BoardStage(container, {
       boardRadius: 5.3,
       halfExtent: BOARD_EXTENT / 2,
-      phi: DEFAULT_PHI,
+      phi: options.steepView ? STEEP_PHI : DEFAULT_PHI,
       theta: thetaFor(this.orientation),
       target: new Vector3(0, -0.4, 0),
       reducedMotion: options.reducedMotion,
@@ -188,6 +199,16 @@ export class ChessView {
     this.stage.onDragMove = (x, y) => this.dragMove(x, y);
     this.stage.onDragEnd = (x, y) => this.dragEnd(x, y);
     this.stage.onDragCancel = () => this.dragCancel();
+    setProbeTarget({
+      // « e2 » : centre de la case ; « e2~near » : son bord côté joueur, là où une pièce haute
+      // de la rangée de devant la masque.
+      point: (key) => {
+        const [square, where] = key.split('~');
+        const { x, z } = squareToWorld(square as Square);
+        const toward = this.orientation === 'w' ? 1 : -1;
+        return this.stage.clientPoint(x, 0, z + (where === 'near' ? 0.42 * toward : 0));
+      },
+    });
     const renderer = getRenderer();
 
     // Lumières : pas d'ombres portées au MVP (perf mobile).
@@ -412,6 +433,11 @@ export class ChessView {
     void this.stage.setTheta(thetaFor(color), animate ? TURN_MS : 0);
   }
 
+  /** Vue plus plongeante (réglage « Vue de dessus »). */
+  setSteepView(steep: boolean): void {
+    this.stage.setBasePhi(steep ? STEEP_PHI : DEFAULT_PHI);
+  }
+
   setCoordinatesVisible(visible: boolean): void {
     this.showCoordinates = visible;
     this.redrawBoard();
@@ -448,6 +474,7 @@ export class ChessView {
     if (this.benchTimer !== undefined) window.clearInterval(this.benchTimer);
     if (this.disposed) return;
     this.disposed = true;
+    setProbeTarget(null);
     this.stopPulse?.();
     this.stopLiving?.();
     this.fx.dispose();
@@ -594,6 +621,7 @@ export class ChessView {
     mated: Square | null = null,
   ): Promise<void> {
     const mover = this.pieces.get(move.from);
+    noteEffect('move');
     if (!mover) {
       this.sync(move.fenAfter);
       return;
@@ -779,7 +807,7 @@ export class ChessView {
       if (square && !hitSquares.includes(square)) hitSquares.push(square);
     }
     const p = this.stage.pointOnBoard(clientX, clientY);
-    return pickSquare(hitSquares, p ? worldToSquare(p.x, p.z) : null);
+    return pickSquare(hitSquares, p ? worldToSquare(p.x, p.z) : null, this.isUseful);
   }
 }
 
