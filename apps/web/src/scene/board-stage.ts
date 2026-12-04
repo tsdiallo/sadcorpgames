@@ -1,3 +1,4 @@
+import { noteTap } from './probe';
 import {
   PerspectiveCamera,
   Plane,
@@ -95,8 +96,11 @@ export class BoardStage {
   private userView = false;
   /** Taps, glisser-déposer et gestes de caméra (logique testée à part). */
   private readonly input = new PointerInput({
-    tap: (x, y) => this.onTap(x, y),
-    dragStart: (x, y) => this.onDragStart(x, y),
+    tap: (x, y) => {
+      noteTap(this.lastUpAt);
+      this.withDownCamera(() => this.onTap(x, y));
+    },
+    dragStart: (x, y) => this.withDownCamera(() => this.onDragStart(x, y)),
     dragMove: (x, y) => this.onDragMove(x, y),
     dragEnd: (x, y) => this.onDragEnd(x, y),
     dragCancel: () => this.onDragCancel(),
@@ -128,6 +132,16 @@ export class BoardStage {
   /** Un appui a passé les animations (la vue reprend au bout de sa file). */
   onSkip: () => void = () => {};
   private readonly projected = new Vector3();
+  /**
+   * Caméra telle que le joueur la voyait à l'appui. Un appui passe les animations en cours : si la
+   * caméra bougeait (travelling d'entrée, rotation), elle saute à sa pose finale AVANT le relâché.
+   * Le tap est donc interprété avec la caméra de l'appui, celle de l'image que le joueur visait
+   * (sinon le premier tap de la partie tombait sur une autre case, ou hors du plateau).
+   */
+  private readonly downCamera = new PerspectiveCamera();
+  private downCameraValid = false;
+  /** Caméra utilisée par les lancers de rayon (celle de l'appui pendant un tap). */
+  private pickCamera: PerspectiveCamera | null = null;
 
   constructor(container: HTMLElement, options: StageOptions) {
     this.options = options;
@@ -184,6 +198,14 @@ export class BoardStage {
     };
   }
 
+  /** Point du monde en coordonnées client (fenêtre), pour la sonde de test. */
+  clientPoint(x: number, y: number, z: number): { x: number; y: number } | null {
+    const p = this.project(x, y, z);
+    if (!p) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: rect.left + p.x, y: rect.top + p.y };
+  }
+
   /** Ajoute une animation continue (à chaque image, ou toutes les `everyMs`) ; la fonction retournée l'arrête. */
   addTicker(fn: (now: number) => void, everyMs = 0): () => void {
     this.tickers.set(fn, { every: everyMs, last: -Infinity });
@@ -205,7 +227,7 @@ export class BoardStage {
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
+    this.raycaster.setFromCamera(ndc, this.pickCamera ?? this.camera);
     return this.raycaster.intersectObjects(objects, false);
   }
 
@@ -511,6 +533,12 @@ export class BoardStage {
   };
 
   private readonly onPointerDown = (ev: PointerEvent): void => {
+    // La caméra vue à l'appui sert à interpréter le tap (voir `downCamera`).
+    if (ev.isPrimary) {
+      this.downCamera.copy(this.camera);
+      this.downCamera.updateMatrixWorld();
+      this.downCameraValid = true;
+    }
     // Un appui pendant une animation la passe ; il compte aussi pour la suite (tap, glisser).
     this.skipAnimations();
     this.input.down(ev);
@@ -520,9 +548,40 @@ export class BoardStage {
     if (ev.pointerType === 'mouse' && ev.buttons === 0)
       this.onHover({ x: ev.clientX, y: ev.clientY });
   };
-  private readonly onPointerUp = (ev: PointerEvent): void => this.input.up(ev);
+  /** Heure du dernier relâché (sonde de réactivité). */
+  private lastUpAt = 0;
+  private readonly onPointerUp = (ev: PointerEvent): void => {
+    this.lastUpAt = ev.timeStamp || performance.now();
+    this.input.up(ev);
+  };
   private readonly onPointerCancel = (ev: PointerEvent): void => this.input.cancel(ev);
   private readonly onLostCapture = (ev: PointerEvent): void => this.input.lost(ev);
+
+  /** Exécute `fn` avec la caméra de l'appui pour les lancers de rayon. */
+  private withDownCamera<T>(fn: () => T): T {
+    this.pickCamera = this.downCameraValid ? this.downCamera : null;
+    try {
+      return fn();
+    } finally {
+      this.pickCamera = null;
+    }
+  }
+
+  /**
+   * Change l'angle de jeu (vue plus ou moins plongeante), animé sauf en mode réduit. Une vue
+   * déplacée par le joueur garde sa pose : l'angle s'applique au prochain recentrage.
+   */
+  setBasePhi(phi: number): void {
+    if (phi === this.options.phi) return;
+    this.options.phi = phi;
+    if (this.userView) return;
+    void this.flyTo(
+      { radius: this.radius, phi: this.phi, theta: this.theta },
+      { radius: this.fitRadius(), phi, theta: this.homeTheta },
+      this.reducedMotion ? 0 : 350,
+      easeInOutCubic,
+    );
+  }
 
   private capture(pointerId: number): void {
     try {
@@ -539,7 +598,7 @@ export class BoardStage {
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
+    this.raycaster.setFromCamera(ndc, this.pickCamera ?? this.camera);
     return this.raycaster.ray.intersectPlane(BOARD_PLANE, new Vector3());
   }
 }

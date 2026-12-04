@@ -75,6 +75,7 @@ export function setupScreen(
   const ranked = h('input', { type: 'checkbox' });
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
+  const steep = h('input', { type: 'checkbox', checked: settings.steepView });
 
   const colorOptions = h(
     'fieldset',
@@ -179,6 +180,7 @@ export function setupScreen(
     aiLevel: levelById(levelSelect.value as (typeof AI_LEVELS)[number]['id']).id,
     rotateBoard: rotate.checked,
     showCoordinates: coords.checked,
+    steepView: steep.checked,
   });
 
   const refresh = (): void => {
@@ -199,6 +201,7 @@ export function setupScreen(
     levelSelect,
     rotate,
     coords,
+    steep,
   ]) {
     input.addEventListener('change', refresh);
   }
@@ -305,6 +308,7 @@ export function setupScreen(
             h('summary', {}, 'Affichage'),
             rotateRow,
             h('label', { class: 'check' }, coords, 'Afficher les coordonnées (a–h, 1–8)'),
+            h('label', { class: 'check' }, steep, 'Vue de dessus (plus plongeante)'),
           ),
         ),
       ),

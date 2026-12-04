@@ -2,6 +2,7 @@ import { TIMINGS, type ChessClockMode } from '@jeux/protocol';
 import {
   aiColor,
   createGame,
+  applyMove,
   kingSquare,
   opposite,
   restoreGame,
@@ -48,6 +49,7 @@ import { levelById } from './engine/levels';
 import { EngineError } from './engine/uci';
 import { COLOR_NAME, describeMove, describeResult, sanToFrench } from './notation';
 import { handleSquareClick } from './selection';
+import { cancelEffect, noteEffect } from '../scene/probe';
 import { gameHeading, hasEngineOpponent, opponentLoading, type ChessGameMode } from './game-mode';
 import { newId, setupScreen } from './setup-screen';
 import { ChessEventSource, GameEventBus } from '../game/game-events';
@@ -370,6 +372,7 @@ function gameScreen(
   const btnHome = h('button', { class: 'btn', type: 'button' }, 'Accueil');
   const rotate = h('input', { type: 'checkbox', checked: settings.rotateBoard });
   const coords = h('input', { type: 'checkbox', checked: settings.showCoordinates });
+  const steep = h('input', { type: 'checkbox', checked: settings.steepView });
 
   const title = heading.title;
   // L'adresse /chess/room/… donne « Échecs en ligne » : une partie arbitrée est « contre l'IA ».
@@ -437,6 +440,7 @@ function gameScreen(
           ? null
           : h('label', { class: 'check' }, rotate, 'Tourner le plateau vers le joueur au trait'),
         h('label', { class: 'check' }, coords, 'Afficher les coordonnées'),
+        h('label', { class: 'check' }, steep, 'Vue de dessus (plus plongeante)'),
       ),
     ],
     home: btnHome,
@@ -476,6 +480,7 @@ function gameScreen(
     view = new ChessView(stage, {
       orientation: orientationFor(initial),
       showCoordinates: settings.showCoordinates,
+      steepView: settings.steepView,
       reducedMotion: prefersReducedMotion(),
       look: chessLook(ownColors, others, online !== undefined),
     });
@@ -547,10 +552,35 @@ function gameScreen(
       },
     );
   }
+  /**
+   * En ligne : coup affiché tout de suite, avant la réponse du serveur (Lot 1 réactivité). Le
+   * serveur reste l'arbitre : son état remplace la prédiction ; s'il refuse le coup, la pièce
+   * revient à sa case. La pendule n'est jamais prédite (tenue par le serveur). Les sons et effets
+   * du bus d'événements ne partent que sur l'état du serveur.
+   */
+  let provisional: {
+    state: ChessGameState;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  /** Sans réponse du serveur après ce délai, la prédiction est retirée (la reconnexion recale). */
+  const PROVISIONAL_TIMEOUT_MS = 8000;
+  /** État montré à l'écran : la prédiction en attente, sinon l'état officiel. */
+  const shownGame = (): ChessGameState => provisional?.state ?? store.getState().game;
+  /** Retire la prédiction ; `resync` : l'écran revient à l'état officiel. */
+  const dropProvisional = (resync: boolean): void => {
+    if (!provisional) return;
+    clearTimeout(provisional.timer);
+    provisional = null;
+    if (resync) {
+      view.setState(store.getState().game, false);
+      renderHighlights();
+    }
+  };
+
   /** L'humain peut-il agir sur le plateau maintenant ? */
   const humanCanPlay = (game: ChessGameState): boolean =>
     online
-      ? engineReady && game.status === 'playing' && game.turn === online.color
+      ? engineReady && !provisional && game.status === 'playing' && game.turn === online.color
       : ai === null || (engineReady && game.turn === human && game.engine?.status !== 'thinking');
 
   /** Joue un coup : localement, ou proposé au serveur qui le valide puis diffuse l'état. */
@@ -559,8 +589,21 @@ function gameScreen(
       store.dispatch({ type: 'move', move });
       return;
     }
+    const base = store.getState().game;
     online.session.send({ type: 'chess_move', ...move });
     clearSelection();
+    const predicted = applyMove(base, move);
+    if (predicted.ok) {
+      provisional = {
+        state: predicted.value.state,
+        timer: setTimeout(() => {
+          if (disposed) return;
+          dropProvisional(true);
+          toast('Le serveur ne répond pas : ton coup sera rejoué dès la reconnexion.');
+        }, PROVISIONAL_TIMEOUT_MS),
+      };
+      view.setState(predicted.value.state);
+    }
     renderHighlights();
   };
 
@@ -614,7 +657,7 @@ function gameScreen(
   };
 
   const renderHighlights = (): void => {
-    const game = store.getState().game;
+    const game = shownGame();
     view.setHighlights({
       selected,
       targets,
@@ -713,6 +756,16 @@ function gameScreen(
     btnPgnEnd.hidden = btnPgnEndFile.hidden = game.moves.length === 0;
   };
 
+  /** L'état officiel contient-il tous les coups de la prédiction (il peut en avoir un de plus) ? */
+  const containsMoves = (official: ChessGameState, predicted: ChessGameState): boolean => {
+    const n = predicted.moves.length;
+    return (
+      official.id === predicted.id &&
+      official.moves.length >= n &&
+      official.moves[n - 1]?.fenAfter === predicted.moves[n - 1]?.fenAfter
+    );
+  };
+
   // --- Abonnement au store : sauvegarde, rendu 3D, annonces
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.lastError && state.lastError !== previous.lastError) {
@@ -765,7 +818,16 @@ function gameScreen(
     if (e.kind === 'state') {
       const game = restoreGame(e.state);
       remoteLook = null; // un coup joué : la lueur de l'adversaire s'efface
+      const predicted = provisional?.state ?? null;
+      dropProvisional(false);
       if (game) store.dispatch({ type: 'load', game });
+      // Prédiction démentie (coup refusé, temps écoulé…) : l'écran revient à l'état officiel.
+      const official = store.getState().game;
+      if (predicted && !containsMoves(official, predicted)) {
+        view.setState(official, false);
+        renderHighlights();
+        toast('Coup refusé par le serveur : la pièce revient à sa place.');
+      }
       if (onlineAi) queueMicrotask(maybeOnlineAiMove);
     } else if (e.kind === 'message' && e.message.type === 'game_over') {
       announce(e.message.summary);
@@ -871,6 +933,14 @@ function gameScreen(
     if (e.kind === 'room') renderHighlights();
   });
 
+  // Zone de clic = la case : une case est utile si elle porte une pièce du camp au trait ou si
+  // c'est une arrivée possible de la pièce choisie ; sinon une pièce traversée prend le relais.
+  view.isUseful = (square) => {
+    if (targets.some((t) => t.square === square)) return true;
+    const game = shownGame();
+    return fenColorAt(game.fen, square) === game.turn;
+  };
+
   view.onSquareClick = (square) => {
     if (busy) return;
     const game = store.getState().game;
@@ -882,6 +952,8 @@ function gameScreen(
       return;
     }
     const outcome = handleSquareClick(game, selected, square);
+    if (outcome.kind !== 'ignore') noteEffect('feedback');
+    if (outcome.kind !== 'move') cancelEffect('move');
     switch (outcome.kind) {
       case 'select':
         selected = outcome.square;
@@ -1072,6 +1144,11 @@ function gameScreen(
     saveChessSettings(settings);
     view.setOrientation(orientationFor(store.getState().game));
   });
+  steep.addEventListener('change', () => {
+    settings.steepView = steep.checked;
+    saveChessSettings(settings);
+    view.setSteepView(steep.checked);
+  });
   coords.addEventListener('change', () => {
     settings.showCoordinates = coords.checked;
     saveChessSettings(settings);
@@ -1115,6 +1192,8 @@ function gameScreen(
     },
     unmount() {
       disposed = true;
+      if (provisional) clearTimeout(provisional.timer);
+      if (provisional) clearTimeout(provisional.timer);
       requestId++;
       // Arrête le Worker : plus aucun message UCI après la destruction.
       player?.dispose();
