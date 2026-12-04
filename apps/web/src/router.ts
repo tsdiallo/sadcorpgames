@@ -138,6 +138,8 @@ export class Router {
     } finally {
       this.root.classList.remove('is-leaving');
       this.navigating = false;
+      // Lot 2bis : la barre de navigation suit la page affichée.
+      window.dispatchEvent(new CustomEvent('app:route'));
       if (!initial) this.root.focus({ preventScroll: true });
     }
     const next = this.pending;

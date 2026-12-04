@@ -7,7 +7,7 @@ import {
   type PlayerInfo,
 } from '@jeux/chess-core';
 import { clearChessGame, loadChessGame } from '../persist/chess-save';
-import { loadChessSettings, saveChessSettings } from '../persist/settings';
+import { loadChessSettings, saveChessSettings, type ChessSettings } from '../persist/settings';
 import type { Screen } from '../router';
 import { accountApi } from '../account/api';
 import { confirmDialog } from '../ui/dialogs';
@@ -99,20 +99,7 @@ export function setupScreen(
   codeInput.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') joinRoom();
   });
-  // Lot 3 : pendule tenue par le serveur (dernier choix gardé dans ce navigateur).
-  const clockSelect = h(
-    'select',
-    { class: 'select', 'aria-label': 'Pendule' },
-    ...CLOCK_CHOICES.map((c) => h('option', { value: c.value }, c.label)),
-  );
-  clockSelect.value = CLOCK_CHOICES.some((c) => c.value === localStorage.getItem(CLOCK_KEY))
-    ? (localStorage.getItem(CLOCK_KEY) ?? 'none')
-    : 'none';
-  const readClock = (): ChessClockMode => {
-    const v = CLOCK_CHOICES.find((c) => c.value === clockSelect.value)?.value ?? 'none';
-    localStorage.setItem(CLOCK_KEY, v);
-    return v;
-  };
+  const { select: clockSelect, read: readClock } = clockPicker();
   const onlineOptions = h(
     'div',
     {},
@@ -229,28 +216,7 @@ export function setupScreen(
       return;
     }
     clearChessGame();
-    if (s.mode === 'local-hotseat') {
-      onStart(createGame({ id: newId(), mode: 'local-hotseat', players: defaultHotseatPlayers() }));
-      return;
-    }
-    const level = levelById(s.aiLevel);
-    const human: Color =
-      s.humanColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : s.humanColor;
-    const humanPlayer: PlayerInfo = { color: human, type: 'human', displayName: 'Toi' };
-    const aiPlayer: PlayerInfo = {
-      color: human === 'w' ? 'b' : 'w',
-      type: 'ai',
-      displayName: `Ordinateur (${level.label})`,
-      aiLevel: level.id,
-    };
-    onStart(
-      createGame({
-        id: newId(),
-        mode: 'ai',
-        players: human === 'w' ? [humanPlayer, aiPlayer] : [aiPlayer, humanPlayer],
-        engine: { level: level.id, movetimeMs: level.movetimeMs, depth: level.depth ?? null },
-      }),
-    );
+    onStart(localGameFrom(s.mode === 'ai' ? 'ai' : 'local-hotseat', s));
   };
 
   const show = (signedIn: boolean): void => {
@@ -339,4 +305,51 @@ export function newId(): string {
   return typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Partie locale à partir des réglages (écran de configuration, ou lancement direct depuis
+ * l'accueil, Lot 2bis) : à deux sur l'appareil, ou contre l'ordinateur au niveau et à la couleur
+ * retenus.
+ */
+export function localGameFrom(
+  mode: 'ai' | 'local-hotseat',
+  s: Pick<ChessSettings, 'aiLevel' | 'humanColor'>,
+): ChessGameState {
+  if (mode === 'local-hotseat') {
+    return createGame({ id: newId(), mode: 'local-hotseat', players: defaultHotseatPlayers() });
+  }
+  const level = levelById(s.aiLevel);
+  const human: Color = s.humanColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : s.humanColor;
+  const humanPlayer: PlayerInfo = { color: human, type: 'human', displayName: 'Toi' };
+  const aiPlayer: PlayerInfo = {
+    color: human === 'w' ? 'b' : 'w',
+    type: 'ai',
+    displayName: `Ordinateur (${level.label})`,
+    aiLevel: level.id,
+  };
+  return createGame({
+    id: newId(),
+    mode: 'ai',
+    players: human === 'w' ? [humanPlayer, aiPlayer] : [aiPlayer, humanPlayer],
+    engine: { level: level.id, movetimeMs: level.movetimeMs, depth: level.depth ?? null },
+  });
+}
+
+/** Lot 3 : pendule tenue par le serveur (dernier choix gardé dans ce navigateur). */
+export function clockPicker(): { select: HTMLSelectElement; read: () => ChessClockMode } {
+  const select = h(
+    'select',
+    { class: 'select', 'aria-label': 'Pendule' },
+    ...CLOCK_CHOICES.map((c) => h('option', { value: c.value }, c.label)),
+  ) as HTMLSelectElement;
+  select.value = CLOCK_CHOICES.some((c) => c.value === localStorage.getItem(CLOCK_KEY))
+    ? (localStorage.getItem(CLOCK_KEY) ?? 'none')
+    : 'none';
+  const read = (): ChessClockMode => {
+    const v = CLOCK_CHOICES.find((c) => c.value === select.value)?.value ?? 'none';
+    localStorage.setItem(CLOCK_KEY, v);
+    return v;
+  };
+  return { select, read };
 }
