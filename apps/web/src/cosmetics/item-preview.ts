@@ -89,6 +89,7 @@ export async function openItemPreview(item: CatalogItem, onTry?: () => void): Pr
     if (preview.game === 'chess') {
       const { ChessView } = await import('../chess/view3d');
       const chess = new ChessView(stage, {
+        skeleton: false,
         orientation: 'w',
         showCoordinates: false,
         reducedMotion: reduced,
@@ -100,6 +101,7 @@ export async function openItemPreview(item: CatalogItem, onTry?: () => void): Pr
       const { LudoView } = await import('../ludo/view3d');
       const game = createLudoGame({ id: 'apercu', playerCount: 4 });
       view = new LudoView(stage, game, {
+        skeleton: false,
         present: [...LUDO_COLORS],
         reducedMotion: reduced,
         look: preview.look,

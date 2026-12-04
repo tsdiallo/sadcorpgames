@@ -2863,3 +2863,154 @@ dialog.end-screen {
     animation: none;
   }
 }
+
+/* Squelette du plateau (Lot 2a) : visible jusqu'à la première image 3D, à la place d'un écran noir. */
+.board-skeleton {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 28px;
+  padding: 24px;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+
+.board-skeleton.is-done {
+  opacity: 0;
+}
+
+.board-skeleton-board {
+  width: min(78vw, 52vh, 440px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  transform: perspective(900px) rotateX(38deg);
+  box-shadow:
+    0 0 0 10px #3a2a1f,
+    0 24px 40px rgb(0 0 0 / 0.35);
+  animation: skeleton-pulse 1.4s ease-in-out infinite alternate;
+}
+
+.board-skeleton-board.is-chess {
+  background: repeating-conic-gradient(#d9c196 0% 25%, #8b6544 0% 50%) 0 0 / 25% 25%;
+}
+
+.board-skeleton-board.is-ludo {
+  transform: perspective(900px) rotateX(32deg);
+  background:
+    linear-gradient(#f2ead8, #f2ead8) center / 20% 100% no-repeat,
+    linear-gradient(#f2ead8, #f2ead8) center / 100% 20% no-repeat,
+    conic-gradient(from 0deg at 50% 50%, #e9b93a 0 25%, #2f6fd6 0 50%, #e23b3b 0 75%, #3a8f4c 0);
+}
+
+.board-skeleton-progress {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(260px, 70vw);
+}
+
+.board-skeleton-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.board-skeleton-bar > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 250ms ease-out;
+}
+
+.board-skeleton-label {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+@keyframes skeleton-pulse {
+  from {
+    filter: brightness(0.82);
+  }
+  to {
+    filter: brightness(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-skeleton,
+  .board-skeleton-bar > span {
+    transition: none;
+  }
+  .board-skeleton-board {
+    animation: none;
+  }
+}
+
+/* Ludo sur téléphone (Lot 2a) : le dé est un large bouton en bas, sous le pouce. */
+.die-label {
+  display: none;
+}
+
+.die-fab.is-thumb {
+  left: 50%;
+  top: auto;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: min(300px, calc(100% - 150px));
+  min-width: 190px;
+  height: 64px;
+  padding: 0 22px 0 10px;
+  transform: translateX(-50%);
+  border-radius: 99px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: var(--weight-strong, 700);
+  color: #1a1406;
+}
+
+.die-fab.is-thumb .die-label {
+  display: inline;
+}
+
+.die-fab.is-thumb:active {
+  transform: translateX(-50%) scale(0.96);
+}
+
+/* Ludo (Lot 2a) : deux derniers coups, discrets, au-dessus des pions jouables. */
+.recent-log {
+  justify-self: center;
+  margin: 0;
+  padding: 6px 12px;
+  list-style: none;
+  border-radius: var(--radius-sm);
+  background: var(--glass-solid, rgb(14 18 32 / 80%));
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.recent-log[hidden] {
+  display: none;
+}
+
+.recent-log li:last-child {
+  color: var(--text);
+}
+
+/* Bouton du pouce visible : le contenu flottant du bas passe au-dessus de lui. */
+.die-fab.is-thumb:not([hidden]) ~ .stage-float {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}

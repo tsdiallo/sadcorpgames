@@ -1,4 +1,5 @@
 import { noteTap } from './probe';
+import { boardSkeleton, type BoardSkeleton, type SkeletonGame } from '../ui/board-skeleton';
 import {
   PerspectiveCamera,
   Plane,
@@ -57,6 +58,11 @@ export interface StageOptions {
   /** Point visé par la caméra. */
   target: Vector3;
   reducedMotion: boolean;
+  /**
+   * Squelette du plateau (damier ou croix en aplat + progression) montré jusqu'à la première vraie
+   * image, à la place d'un canvas noir. Absent : pas de squelette (banc d'essai, vignettes).
+   */
+  skeleton?: SkeletonGame | undefined;
 }
 
 const INTRO_MS = 700;
@@ -142,6 +148,8 @@ export class BoardStage {
   private downCameraValid = false;
   /** Caméra utilisée par les lancers de rayon (celle de l'appui pendant un tap). */
   private pickCamera: PerspectiveCamera | null = null;
+  /** Squelette affiché jusqu'à la première image (voir `StageOptions.skeleton`). */
+  private skeleton: BoardSkeleton | null = null;
 
   constructor(container: HTMLElement, options: StageOptions) {
     this.options = options;
@@ -164,6 +172,13 @@ export class BoardStage {
     if (container.clientWidth > 0 && container.clientHeight > 0) {
       renderer.setSize(container.clientWidth, container.clientHeight, false);
       this.resize(container.clientWidth, container.clientHeight);
+    }
+    if (options.skeleton) {
+      // Canvas masqué : le squelette tient la place jusqu'à ce que l'entrée commence.
+      this.skeleton = boardSkeleton(options.skeleton);
+      this.canvas.style.opacity = '0';
+      if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
+      container.append(this.skeleton.element);
     }
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
@@ -262,7 +277,9 @@ export class BoardStage {
    * Transition d'entrée de phase : le plateau arrive en travelling (caméra haute et lointaine qui
    * descend vers la vue de jeu) avec un fondu. Avec « réduire les animations » : fondu seul.
    */
-  intro(): Promise<void> {
+  async intro(): Promise<void> {
+    await this.warmUp();
+    if (this.disposed) return;
     const end = { radius: this.fitRadius(), phi: this.options.phi, theta: this.homeTheta };
     if (this.reducedMotion) return this.fade(0, 1, 200);
     const start = { radius: end.radius * 1.7, phi: 0.12, theta: end.theta + 0.6 };
@@ -271,6 +288,32 @@ export class BoardStage {
       this.flyTo(start, end, INTRO_MS, easeOutCubic),
       this.fade(0, 1, INTRO_MS * 0.45),
     ]).then(() => this.refit());
+  }
+
+  /**
+   * Prépare les matériaux avant l'entrée (Lot 2a) : la compilation des shaders, plusieurs centaines
+   * de millisecondes sur un téléphone, se fait sans figer la page (`compileAsync`, compilation en
+   * parallèle quand le navigateur la propose) pendant que le squelette montre la progression.
+   */
+  private async warmUp(): Promise<void> {
+    const skeleton = this.skeleton;
+    if (!skeleton) return;
+    skeleton.step('Préparation des pièces…', 0.6);
+    // Deux images : le squelette et son étape sont peints avant tout travail du GPU.
+    await nextFrame();
+    await nextFrame();
+    if (this.disposed) return;
+    try {
+      await getRenderer().compileAsync(this.scene, this.camera);
+    } catch {
+      // Compilation anticipée impossible : elle se fera à la première image, comme avant.
+    }
+    if (this.disposed) return;
+    skeleton.step('C’est parti !', 1);
+    this.dirty = true;
+    this.frame(); // première vraie image prête sous le squelette
+    this.skeleton = null;
+    skeleton.done();
   }
 
   /** Recadre sur le format actuel (il a pu changer pendant une transition). */
@@ -349,6 +392,8 @@ export class BoardStage {
     this.tweens.finishAll();
     this.tickers.clear();
     this.overlayEl?.remove();
+    this.skeleton?.element.remove();
+    this.skeleton = null;
     this.canvas.style.opacity = '';
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -604,3 +649,11 @@ export class BoardStage {
 }
 
 const BOARD_PLANE = new Plane(new Vector3(0, 1, 0), 0);
+
+/** Prochaine image du navigateur (repli sur un délai court sans requestAnimationFrame). */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 16);
+  });
+}

@@ -60,6 +60,8 @@ export interface Highlights {
 }
 
 export interface ChessViewOptions {
+  /** Squelette du plateau jusqu'à la première image (false : aucun, pour le banc d'essai). */
+  skeleton?: boolean;
   orientation: Color;
   showCoordinates: boolean;
   reducedMotion: boolean;
@@ -187,6 +189,7 @@ export class ChessView {
       theta: thetaFor(this.orientation),
       target: new Vector3(0, -0.4, 0),
       reducedMotion: options.reducedMotion,
+      skeleton: options.skeleton === false ? undefined : 'chess',
     });
     this.stage.onTap = (x, y) => this.onSquareClick(this.pick(x, y));
     this.stage.onHover = (p) => {
