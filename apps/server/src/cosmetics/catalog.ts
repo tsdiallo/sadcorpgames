@@ -60,6 +60,20 @@ export interface MatStyle {
   metalness: number;
   emissive?: string;
   emissiveIntensity?: number;
+  /** Vernis (0–1) : couche brillante par-dessus la matière (laque, porcelaine, galet poli). */
+  clearcoat?: number;
+  /** Irisation (0–1) : reflets changeants de la nacre ou d'une bulle de savon. */
+  iridescence?: number;
+  /** Reflet satiné (0–1), couleur facultative : tissu, velours. */
+  sheen?: number;
+  sheenColor?: string;
+  /** Force des reflets de l'environnement (défaut 1 dès qu'une finition en a besoin). */
+  envIntensity?: number;
+  /**
+   * Pions sans couleur propre : mélange la couleur de l'équipe vers `color` (0–1), par exemple vers
+   * un blanc nacré, sans perdre la couleur qui identifie le joueur.
+   */
+  tint?: { color: string; amount: number };
 }
 
 export interface ParticleStyle {
@@ -123,6 +137,8 @@ const mat = (
   metalness,
   ...(emissive ? { emissive, emissiveIntensity: emissiveIntensity ?? 0.3 } : {}),
 });
+/** Ajoute une finition (vernis, irisation…) à un matériau. */
+const fin = (m: MatStyle, extra: Partial<MatStyle>): MatStyle => ({ ...m, ...extra });
 const particles = (
   color: string,
   count: number,
@@ -283,7 +299,7 @@ const DEFS: Def[] = [
     description: 'Pions polis comme des galets.',
     rarity: 'commun',
     season: F,
-    style: { slot: 'ludo-tokens', mat: mat(undefined, 0.25, 0.05) },
+    style: { slot: 'ludo-tokens', mat: fin(mat(undefined, 0.35, 0.05), { clearcoat: 0.6 }) },
   },
   {
     id: 'sounds-salon',
@@ -329,8 +345,8 @@ const DEFS: Def[] = [
     season: F,
     style: {
       slot: 'chess-set',
-      white: mat('#f6efe0', 0.18, 0.1),
-      black: mat('#1b1716', 0.15, 0.2),
+      white: fin(mat('#e8d8b4', 0.35, 0.05), { clearcoat: 1, envIntensity: 0.45 }),
+      black: fin(mat('#1b1716', 0.3, 0.1), { clearcoat: 1, envIntensity: 0.8 }),
     },
   },
   {
@@ -340,7 +356,10 @@ const DEFS: Def[] = [
     description: 'Pions translucides, reflets givrés.',
     rarity: 'rare',
     season: F,
-    style: { slot: 'ludo-tokens', mat: mat(undefined, 0.6, 0.1, '#ffffff', 0.12) },
+    style: {
+      slot: 'ludo-tokens',
+      mat: fin(mat(undefined, 0.1, 0, '#ffffff', 0.12), { clearcoat: 1 }),
+    },
   },
   {
     id: 'dice-filets-dores',
@@ -488,8 +507,8 @@ const DEFS: Def[] = [
     season: F,
     style: {
       slot: 'chess-set',
-      white: mat('#f2f4f8', 0.08, 0.3, '#bcd6ff', 0.12),
-      black: mat('#0d0d12', 0.05, 0.6, '#5a3d8a', 0.18),
+      white: fin(mat('#e9edf4', 0.12, 0.15, '#bcd6ff', 0.06), { clearcoat: 1, envIntensity: 0.5 }),
+      black: fin(mat('#0d0d12', 0.05, 0.6, '#5a3d8a', 0.18), { clearcoat: 1 }),
     },
   },
   {
@@ -564,7 +583,7 @@ const DEFS: Def[] = [
     rarity: 'epique',
     season: F,
     payingOnly: true,
-    style: { slot: 'chess-set', white: mat('#f1ede4', 0.95, 0), black: mat('#a5532e', 0.8, 0) },
+    style: { slot: 'chess-set', white: mat('#d9d6cc', 0.95, 0), black: mat('#a5532e', 0.8, 0) },
   },
   {
     id: 'tokens-porcelaine',
@@ -574,7 +593,10 @@ const DEFS: Def[] = [
     rarity: 'epique',
     season: F,
     payingOnly: true,
-    style: { slot: 'ludo-tokens', mat: mat(undefined, 0.1, 0.05, '#ffffff', 0.08) },
+    style: {
+      slot: 'ludo-tokens',
+      mat: fin(mat(undefined, 0.15, 0.05, '#ffffff', 0.08), { clearcoat: 1 }),
+    },
   },
   {
     id: 'sounds-grande-salle',
@@ -648,7 +670,14 @@ const DEFS: Def[] = [
     rarity: 'rare',
     season: 'ete-2026',
     limited: true,
-    style: { slot: 'ludo-tokens', mat: mat(undefined, 0.15, 0.4, '#ffe9f2', 0.1) },
+    style: {
+      slot: 'ludo-tokens',
+      mat: fin(mat(undefined, 0.2, 0.15, '#ffe9f2', 0.1), {
+        iridescence: 1,
+        clearcoat: 1,
+        tint: { color: '#fff1f6', amount: 0.25 },
+      }),
+    },
   },
   {
     id: 'board-solstice',

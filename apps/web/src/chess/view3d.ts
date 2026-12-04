@@ -30,6 +30,7 @@ import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
 import { delay, easeOutCubic } from '../scene/tween';
 import type { MatStyle, ParticleStyle } from '../cosmetics/store';
+import { skinMaterial } from '../scene/skin-material';
 import { FxLayer } from '../scene/effects';
 import { play } from '../ui/sound';
 import { BOARD_EXTENT, createBoardTexture, drawBoard, squareToWorld, worldToSquare } from './board';
@@ -78,17 +79,6 @@ export interface ChessLook {
   finisher?: ParticleStyle | null;
 }
 
-function materialOf(style: MatStyle | null | undefined, fallback: number): MeshStandardMaterial {
-  if (!style) return new MeshStandardMaterial({ color: fallback, roughness: 0.4, metalness: 0.08 });
-  return new MeshStandardMaterial({
-    color: style.color ?? fallback,
-    roughness: style.roughness,
-    metalness: style.metalness,
-    ...(style.emissive
-      ? { emissive: style.emissive, emissiveIntensity: style.emissiveIntensity ?? 0.3 }
-      : {}),
-  });
-}
 const DEFAULT_PHI = 0.74; // angle depuis la verticale (~42°)
 const MOVE_MS = 300;
 const CAPTURE_MS = 320;
@@ -224,12 +214,8 @@ export class ChessView {
     // Pièces.
     this.geometries = createPieceGeometries();
     this.pieceMaterials = {
-      w: this.look.sets?.w
-        ? materialOf(this.look.sets.w, PIECE_COLORS.w)
-        : new MeshStandardMaterial({ color: PIECE_COLORS.w, roughness: 0.45, metalness: 0.05 }),
-      b: this.look.sets?.b
-        ? materialOf(this.look.sets.b, PIECE_COLORS.b)
-        : new MeshStandardMaterial({ color: PIECE_COLORS.b, roughness: 0.35, metalness: 0.1 }),
+      w: skinMaterial(this.look.sets?.w, PIECE_COLORS.w, { roughness: 0.45, metalness: 0.05 }),
+      b: skinMaterial(this.look.sets?.b, PIECE_COLORS.b, { roughness: 0.35, metalness: 0.1 }),
     };
     this.owned.push(...Object.values(this.geometries), ...Object.values(this.pieceMaterials));
 
@@ -497,6 +483,7 @@ export class ChessView {
       this.fx.burst(
         { x: at.x, y: 0, z: at.z },
         (tick % 3 === 0 ? this.look.finisher : this.look.aura) ?? null,
+        tick % 3 === 0 ? 'finisher' : 'aura',
       );
       this.stage.markDirty();
     }, 250);
@@ -541,7 +528,7 @@ export class ChessView {
     if (finish && mine) {
       // Finisher (cosmétique) au mat : il ne retarde pas la fin de partie (rien n'attend).
       const at = squareToWorld(move.to);
-      this.fx.burst({ x: at.x, y: 0.2, z: at.z }, this.look.finisher ?? null);
+      this.fx.burst({ x: at.x, y: 0.2, z: at.z }, this.look.finisher ?? null, 'finisher');
     }
     play(captured ? 'capture' : 'place');
     if (move.check) play('check', 0.08);

@@ -420,7 +420,7 @@ function gameScreen(
       orientation: orientationFor(initial),
       showCoordinates: settings.showCoordinates,
       reducedMotion: prefersReducedMotion(),
-      look: chessLook(ownColors, others),
+      look: chessLook(ownColors, others, online !== undefined),
     });
     if (benchActive()) view.startFxBench();
   } catch (err) {

@@ -8,7 +8,7 @@ import { LudoRoom } from '../ludo-room.js';
 import { createGameLimiter, createRoomLimiter } from '../rate-limit.js';
 import { RoomRegistry } from '../rooms.js';
 import { createTestDb, databaseAvailable, insertUser } from '../testing/db.js';
-import { CATALOG, SLOTS, availability, defaultItem, itemById } from './catalog.js';
+import { CATALOG, SLOTS, availability, defaultItem, itemById, type MatStyle } from './catalog.js';
 import { CosmeticsService, ShopError } from './service.js';
 
 /** Cosmétiques (phase 3, G7). */
@@ -50,6 +50,43 @@ describe('catalogue', () => {
         expect(i.style.particles.durationMs).toBeLessThanOrEqual(V2_MAX_ANIMATION_MS);
       }
     }
+  });
+
+  it('pièces et pions : chaque skin se distingue visiblement de l’apparence de base', () => {
+    // Bug corrigé : « Atelier du sculpteur » (blanc à 6/441 du blanc de base) et « Coquillages »
+    // (finition invisible sans reflets) paraissaient classiques une fois équipés. Règle : couleur
+    // nettement différente, ou finition qui se voit (vernis, irisation, satiné, métal, lueur, teinte).
+    const BASE = { white: '#f6efe2', black: '#26282e' };
+    const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const distance = (a: string, b: string) => {
+      const [x, y] = [rgb(a), rgb(b)];
+      return Math.hypot(...x.map((v, i) => v - (y[i] ?? 0)));
+    };
+    const finish = (m: MatStyle) =>
+      (m.clearcoat ?? 0) >= 0.5 ||
+      (m.iridescence ?? 0) >= 0.5 ||
+      (m.sheen ?? 0) >= 0.5 ||
+      m.metalness >= 0.5 ||
+      (m.emissiveIntensity ?? 0) >= 0.25 ||
+      (m.tint?.amount ?? 0) >= 0.2;
+    const skins = CATALOG.filter((i) => !i.isDefault);
+    let checked = 0;
+    for (const i of skins) {
+      if (i.style.slot === 'chess-set') {
+        for (const side of ['white', 'black'] as const) {
+          const m = i.style[side];
+          const ok = (m.color !== undefined && distance(m.color, BASE[side]) >= 24) || finish(m);
+          expect(ok, `${i.id} (${side})`).toBe(true);
+          checked++;
+        }
+      }
+      if (i.style.slot === 'ludo-tokens') {
+        // Les pions gardent la couleur de leur équipe : seule la finition peut les distinguer.
+        expect(finish(i.style.mat), i.id).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(10);
   });
 
   it('saisons : objets limités passés visibles mais plus en vente ; à venir pas encore', () => {

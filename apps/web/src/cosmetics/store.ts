@@ -32,6 +32,20 @@ export interface MatStyle {
   metalness: number;
   emissive?: string;
   emissiveIntensity?: number;
+  /** Vernis (0–1) : couche brillante par-dessus la matière (laque, porcelaine, galet poli). */
+  clearcoat?: number;
+  /** Irisation (0–1) : reflets changeants de la nacre ou d'une bulle de savon. */
+  iridescence?: number;
+  /** Reflet satiné (0–1), couleur facultative : tissu, velours. */
+  sheen?: number;
+  sheenColor?: string;
+  /** Force des reflets de l'environnement (défaut 1 dès qu'une finition en a besoin). */
+  envIntensity?: number;
+  /**
+   * Pions sans couleur propre : mélange la couleur de l'équipe vers `color` (0–1), par exemple vers
+   * un blanc nacré, sans perdre la couleur qui identifie le joueur.
+   */
+  tint?: { color: string; amount: number };
 }
 
 export interface ParticleStyle {

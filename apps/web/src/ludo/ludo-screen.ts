@@ -799,7 +799,7 @@ function gameScreen(
     view = new LudoView(stage, initial, {
       present,
       reducedMotion: prefersReducedMotion(),
-      look: ludoLook(humans, present, others),
+      look: ludoLook(humans, present, others, online !== undefined),
     });
     if (benchActive()) view.startFxBench();
     view.setTimings(ludoTimings(fast.checked, online !== undefined));

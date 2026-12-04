@@ -1,4 +1,5 @@
 import {
+  Color,
   AdditiveBlending,
   BoxGeometry,
   CanvasTexture,
@@ -23,6 +24,7 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three';
+import { skinMaterial, tinted } from '../scene/skin-material';
 import {
   COLORS,
   type LudoColor,
@@ -264,11 +266,7 @@ export class LudoView {
     this.owned.push(bodyGeo, labelGeo, hitGeo, hitMat);
     for (const color of options.present) {
       const st = this.look.tokens?.[color];
-      const bodyMat = new MeshStandardMaterial({
-        color: LUDO_COLORS[color],
-        roughness: st?.roughness ?? 0.45,
-        metalness: st?.metalness ?? 0,
-      });
+      const bodyMat = skinMaterial(st, LUDO_COLORS[color], { roughness: 0.45, metalness: 0 });
       this.restEmissive(bodyMat, color);
       this.tokenMaterials.set(color, bodyMat);
       this.owned.push(bodyMat);
@@ -533,7 +531,7 @@ export class LudoView {
     }
     for (const [c, mat] of this.tokenMaterials) {
       const on = c === color;
-      mat.color.set(on ? LUDO_COLORS_ACTIVE[c] : LUDO_COLORS[c]);
+      mat.color.copy(this.tokenColor(c, on));
       if (on) {
         mat.emissive.set(LUDO_COLORS_ACTIVE[c]);
         mat.emissiveIntensity = 0.45;
@@ -546,6 +544,16 @@ export class LudoView {
 
   private get paper(): string | undefined {
     return this.look.board?.paper;
+  }
+
+  /**
+   * Couleur du corps d'un pion (au repos ou au tour de son joueur) : celle de l'équipe, passée par
+   * la teinte du skin (nacre…). Sans cela, chaque changement de tour effaçait la teinte du skin.
+   */
+  private tokenColor(color: LudoColor, active: boolean): Color {
+    const st = this.look.tokens?.[color];
+    const base = active ? LUDO_COLORS_ACTIVE[color] : LUDO_COLORS[color];
+    return st?.color && !active ? new Color(st.color) : tinted(base, st?.tint);
   }
 
   /** Lueur « au repos » d'un pion : celle de son skin, sinon aucune. */
@@ -611,6 +619,7 @@ export class LudoView {
       this.fx.burst(
         { x: p.x, y: 0, z: p.z },
         (tick % 3 === 0 ? this.look.finisher : this.look.aura) ?? null,
+        tick % 3 === 0 ? 'finisher' : 'aura',
       );
       this.stage.markDirty();
     }, 250);
@@ -675,7 +684,7 @@ export class LudoView {
         if (t && this.mine(event.color)) {
           // Finisher (cosmétique) à l'arrivée d'un pion : rien n'attend sa fin.
           const p = t.group.position;
-          this.fx.burst({ x: p.x, y: 0.2, z: p.z }, this.look.finisher ?? null);
+          this.fx.burst({ x: p.x, y: 0.2, z: p.z }, this.look.finisher ?? null, 'finisher');
         }
         return;
       }
