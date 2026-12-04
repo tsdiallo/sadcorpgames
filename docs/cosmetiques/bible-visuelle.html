@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bible visuelle des cosmétiques — maquette (Lot 0)</title>
+<style>
+  :root {
+    --bg: #12151c; --panel: #1b2029; --panel2: #232a35; --ink: #eef1f6; --muted: #9aa4b2;
+    --line: #2f3845; --gold: #e8c26a; --commun: #9aa4b2; --rare: #5aa9e6; --epique: #b57cf0; --legendaire: #f0b84a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 0; }
+  .lead { color: var(--muted); margin: 0 0 16px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--panel2); color: var(--muted); }
+  .tag.warn { background: #3a2a12; color: #f3c77a; }
+  .swatches { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+  .sw { width: 52px; text-align: center; font: 10px/1.2 ui-monospace, monospace; color: var(--muted); }
+  .sw i { display: block; height: 36px; border-radius: 8px; border: 1px solid #0006; margin-bottom: 3px; }
+  .ref-board { display: grid; grid-template-columns: repeat(4, 1fr); width: 120px; height: 120px; border: 8px solid var(--frame); border-radius: 4px; box-shadow: 0 10px 24px #0008; }
+  .ref-board i:nth-child(odd) { background: var(--l); } .ref-board i:nth-child(even) { background: var(--d); }
+  .ref-board i:nth-child(n+5):nth-child(-n+8):nth-child(odd), .ref-board i:nth-child(n+13):nth-child(odd) { background: var(--d); }
+  .ref-board i:nth-child(n+5):nth-child(-n+8):nth-child(even), .ref-board i:nth-child(n+13):nth-child(even) { background: var(--l); }
+  .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .rule { font-weight: 600; color: var(--gold); }
+
+  /* Raretés */
+  .thumb { width: 120px; height: 120px; display: grid; place-items: center; position: relative; background: linear-gradient(160deg, var(--t1), var(--t2)); border: 2px solid var(--rc); }
+  .thumb svg { width: 64px; height: 64px; }
+  .r-commun { --rc: var(--commun); --t1: #2a2f38; --t2: #1d2129; border-radius: 0; }
+  .r-rare { --rc: var(--rare); --t1: #1d3346; --t2: #16202b; border-radius: 14px; }
+  .r-epique { --rc: var(--epique); --t1: #2f2342; --t2: #19152a; border-radius: 14px; animation: breathe 2.6s ease-in-out infinite; }
+  .r-legendaire { --rc: var(--legendaire); --t1: #3d2e14; --t2: #1d160b; border-radius: 14px; box-shadow: 0 6px 0 #6b4f1a, 0 12px 22px #000a; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--epique) 35%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .r-epique { animation: none; } }
+  .pip { position: absolute; top: 6px; left: 8px; font-size: 14px; color: var(--rc); }
+
+  /* Planches */
+  .plate { display: grid; gap: 14px; grid-template-columns: 1.1fr 1fr; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 14px 0; }
+  @media (max-width: 760px) { .plate { grid-template-columns: 1fr; } }
+  .plate header { grid-column: 1 / -1; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .intent { font-style: italic; color: #d8dde6; margin: 2px 0 0; grid-column: 1 / -1; }
+  dl { margin: 0; display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 14px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .spheres { display: flex; gap: 10px; }
+  .sph { width: 46px; height: 46px; border-radius: 50%; box-shadow: inset -6px -8px 14px #0007, 0 4px 8px #0006; }
+  .sph-label { font-size: 11px; color: var(--muted); text-align: center; width: 46px; }
+  .sil { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sil span { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 6px; background: var(--sbg, #e9e4da); }
+  .sil svg { width: 48px; height: 48px; }
+  .sil.shadow span { background: #f4f1ea; }
+  .sil.shadow svg { fill: #111 !important; stroke: none !important; }
+  .stage { height: 150px; border-radius: 10px; position: relative; overflow: hidden; border: 1px solid #0006; }
+  button.play { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button.play:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .origin { grid-column: 1 / -1; background: #2a2414; border: 1px solid #5a4a22; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .origin b { color: #f3c77a; }
+  pre { background: #0c0f14; border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow: auto; font-size: 12.5px; line-height: 1.45; }
+
+  /* Vue joueur */
+  .banner { background: #3a2a12; color: #f3d9a4; border: 1px solid #6b4f1a; border-radius: 10px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-size: 14px; }
+  .shop { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-top: 10px; }
+  .item { background: var(--panel2); border-radius: 12px; padding: 10px; display: grid; gap: 6px; }
+  .item .thumb { width: 100%; height: 96px; }
+  .price { font-weight: 600; } .price.owned { color: var(--muted); text-decoration: none; opacity: .7; }
+  .item button { border-radius: 8px; border: 0; padding: 6px; font: inherit; font-size: 13px; background: #3b4452; color: #8e97a5; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bible visuelle des cosmétiques</h1>
+  <p class="lead">Maquette du Lot 0, à valider. Elle sert de référence pour tous les objets : on la lit avant de dessiner un skin. Rien n'est en production. Les collections culturelles restent des pistes tant que tu ne les as pas validées.</p>
+
+  <!-- 1. Références -->
+  <h2>1. Ce qui marche déjà : la référence</h2>
+  <p class="lead">Les trois objets que tu juges réussis suivent les mêmes règles. Elles deviennent des contrôles automatiques.</p>
+  <div class="grid">
+    <div class="card">
+      <div class="row"><div class="ref-board" style="--l:#e8f1f8;--d:#3b5778;--frame:#a9c3db">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div><h3>Solstice</h3><span class="muted">#e8f1f8 / #3b5778</span></div></div>
+      <p><span class="rule">Valeurs franches.</span> Contraste d'environ 6,5 pour 1 entre les cases, une seule famille froide. Minimum : 4,5 pour 1.</p>
+    </div>
+    <div class="card">
+      <div class="row"><div class="ref-board" style="--l:#dfe3ea;--d:#b9c1cf;--frame:#1c2230">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div><h3>Plateau du soir</h3><span class="muted">papier #dfe3ea, socle #1c2230</span></div></div>
+      <p><span class="rule">Une masse sombre qui encadre.</span> Le plateau ressort de l'écran grâce au socle presque noir.</p>
+    </div>
+    <div class="card">
+      <div class="row"><svg width="120" height="120" viewBox="0 0 120 120" aria-label="Dé Météore">
+          <defs><radialGradient id="mg" cx=".35" cy=".3"><stop offset="0" stop-color="#4a2e22"/><stop offset="1" stop-color="#1a100c"/></radialGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="3"/></filter></defs>
+          <rect x="18" y="18" width="84" height="84" rx="16" fill="none" stroke="#ff6a2a" stroke-width="6" filter="url(#glow)"/>
+          <rect x="18" y="18" width="84" height="84" rx="16" fill="url(#mg)" stroke="#ff6a2a" stroke-width="2.5"/>
+          <g fill="#ffb347"><circle cx="40" cy="40" r="7"/><circle cx="60" cy="60" r="7"/><circle cx="80" cy="80" r="7"/></g></svg>
+        <div><h3>Météore</h3><span class="muted">corps #2a1a14, arête #ff6a2a</span></div></div>
+      <p><span class="rule">L'émissif seulement sur du sombre.</span> La lueur ne couvre qu'une petite surface : elle se remarque parce qu'elle est rare.</p>
+    </div>
+    <div class="card">
+      <h3>Les deux autres règles</h3>
+      <p><span class="rule">Une famille de teintes et un accent,</span> jamais un arc-en-ciel.</p>
+      <p><span class="rule">La matière se lit par la brillance :</span> mat contre vernis, rugueux contre poli. Une couleur seule ne suffit pas (c'était le défaut d'Atelier).</p>
+    </div>
+  </div>
+
+  <!-- 2. Raretés -->
+  <h2>2. Grammaire des raretés, lisible sans étiquette</h2>
+  <p class="lead">Chaque rareté ajoute un niveau au précédent, et un repère de forme double la couleur (accessibilité). La couleur des raretés actuelle est gardée.</p>
+  <div class="grid">
+    <div class="card"><div class="thumb r-commun"><span class="pip">●</span><svg viewBox="0 0 48 48"><use href="#p-rook" fill="#d9d6cc"/></svg></div>
+      <h3 style="margin-top:10px">Commun</h3><p class="muted">Une couleur ou une matière. Coins droits.</p></div>
+    <div class="card"><div class="thumb r-rare"><span class="pip">◆</span><svg viewBox="0 0 48 48"><use href="#p-rook" fill="#e8d8b4"/><path d="M15 30h18M15 34h18" stroke="#9c7a3c" stroke-width="1.2"/></svg></div>
+      <h3 style="margin-top:10px">Rare</h3><p class="muted">+ un détail sculpté ou un motif. Coins arrondis.</p></div>
+    <div class="card"><div class="thumb r-epique"><span class="pip">✦</span><svg viewBox="0 0 48 48"><use href="#p-rook" fill="#2b2140"/><path d="M15 32h18" stroke="#c99cff" stroke-width="2"/></svg></div>
+      <h3 style="margin-top:10px">Épique</h3><p class="muted">+ un émissif animé et un effet de prise. Liseré qui respire.</p></div>
+    <div class="card"><div class="thumb r-legendaire"><span class="pip">♛</span><svg viewBox="0 0 48 48"><use href="#p-king" fill="#c79a4a"/></svg></div>
+      <h3 style="margin-top:10px">Légendaire</h3><p class="muted">+ un modèle unique, une aura, un finisher et une signature sonore de 3 notes. Socle en relief.</p></div>
+  </div>
+
+  <!-- 3. Planches -->
+  <h2>3. Planches par collection</h2>
+  <p class="lead">Chaque planche donne la palette, les matières, la lumière, la silhouette et le motif sonore. <b>Test de silhouette :</b> chaque pièce doit rester reconnaissable en vignette de 48 px, en couleur comme en ombre chinoise. Le bouton ▶ joue le leitmotiv de 3 notes, synthétisé dans le navigateur (aucun fichier).</p>
+  <div id="plates"></div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>Collections de fêtes (Tabaski, Korité, Noël) <span class="tag warn">à valider</span></h3>
+    <p class="muted">Pas de planche à ce stade. Pour ces collections :</p>
+    <ul class="muted">
+      <li>aucun symbole religieux ou sacré comme décor ;</li>
+      <li>l'ambiance de fête passe par la lumière, les étoffes et les couleurs ;</li>
+      <li>dates pilotées par une configuration serveur, aucune date codée en dur ; tu confirmes chaque date.</li>
+    </ul>
+  </div>
+
+  <!-- 4. Manifeste -->
+  <h2>4. Un objet = un manifeste</h2>
+  <p class="lead">Exemple pour un Légendaire de la collection Japon, entièrement procédural. Il est validé par le schéma, avec son budget et sa licence.</p>
+<pre>{
+  "id": "set-kintsugi",
+  "category": "chess-set",
+  "rarity": "legendaire",
+  "collection": "japon",
+  "season": "hiver-2027",
+  "name": "Kintsugi",
+  "description": "Laque noire et veines d'or.",
+  "price": { "jetons": 3000, "eclats": 700 },
+  "look": {
+    "white": { "color": "#efe6d4", "roughness": 0.35, "clearcoat": 1, "pattern": { "shader": "veines", "color": "#d4a63a" } },
+    "black": { "color": "#101012", "roughness": 0.2, "clearcoat": 1, "pattern": { "shader": "veines", "color": "#d4a63a" } },
+    "model": { "procedural": "staunton-galbe" }
+  },
+  "assets": [],
+  "licence": { "type": "procedural", "note": "généré par le code du dépôt (GPL-3.0)" },
+  "budget": { "triangles": 4200, "drawCalls": 12, "textureKB": 0, "gltfKB": 0 },
+  "effects": {
+    "onCapture": { "preset": "shatter", "veins": "#d4a63a", "ms": 800 },
+    "onCheck":   { "preset": "pulse", "color": "#c8102e" },
+    "onWin":     { "preset": "brush-stroke", "seal": "initiales" },
+    "leitmotiv": { "notes": ["E4", "F4", "A4"], "timbre": "koto" }
+  },
+  "reduced": { "onCapture": "fade", "onWin": "seal-only" }
+}</pre>
+
+  <!-- 5. Vue joueur -->
+  <h2>5. « Vue joueur » de l'administrateur</h2>
+  <p class="lead">L'administrateur voit la boutique comme un <b>compte neuf simulé</b>, en lecture seule. Le serveur n'accepte aucun identifiant de compte : impossible d'ouvrir la vue d'un vrai joueur.</p>
+  <div class="card">
+    <div class="banner">👁 <b>Vue joueur — lecture seule.</b> Compte neuf simulé : objets de base, solde de départ. <span style="margin-left:auto" class="tag">Quitter</span></div>
+    <div class="shop">
+      <div class="item"><div class="thumb r-commun"><span class="pip">●</span><svg viewBox="0 0 48 48"><use href="#p-pawn" fill="#e6d3ad"/></svg></div><b>École</b><span class="price">100 Jetons</span><button disabled>Acheter</button></div>
+      <div class="item"><div class="thumb r-rare"><span class="pip">◆</span><svg viewBox="0 0 48 48"><use href="#p-pawn" fill="#e8d8b4"/></svg></div><b>Staunton laqué</b><span class="price">250 Jetons</span><button disabled>Acheter</button></div>
+      <div class="item"><div class="thumb r-epique"><span class="pip">✦</span><svg viewBox="0 0 48 48"><use href="#p-pawn" fill="#a5532e"/></svg></div><b>Atelier du sculpteur</b><span class="price">400 Éclats</span><button disabled>Acheter</button></div>
+      <div class="item"><div class="thumb r-commun"><span class="pip">●</span><svg viewBox="0 0 48 48"><use href="#p-pawn" fill="#f6efe2"/></svg></div><b>Classique</b><span class="price owned">Gratuit · Possédé depuis la création du compte</span><button disabled>Équipé</button></div>
+    </div>
+    <p class="muted" style="margin-top:8px">Aperçu du Lot 1.5 : le prix reste affiché, en grisé, sur un objet possédé, avec la mention « Possédé » et la date d'obtention.</p>
+  </div>
+</main>
+
+<!-- Silhouettes (viewBox 48×48) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="p-pawn" viewBox="0 0 48 48"><circle cx="24" cy="13" r="6"/><path d="M19 20h10l3 16H16z"/><rect x="12" y="36" width="24" height="5" rx="2"/></symbol>
+  <symbol id="p-rook" viewBox="0 0 48 48"><path d="M13 8h4v4h4V8h6v4h4V8h4v9l-3 3v14H16V20l-3-3z"/><rect x="11" y="36" width="26" height="5" rx="2"/></symbol>
+  <symbol id="p-knight" viewBox="0 0 48 48"><path d="M16 36c0-8 3-12 6-15l-6 1-3-4 9-9 4-2 2 3c6 2 9 9 9 16v10z"/><circle cx="25" cy="13" r="1.4" fill="#fff"/><rect x="11" y="36" width="26" height="5" rx="2"/></symbol>
+  <symbol id="p-bishop" viewBox="0 0 48 48"><circle cx="24" cy="6" r="2.5"/><path d="M24 8c6 4 8 9 6 14l-2 3h-8l-2-3c-2-5 0-10 6-14z"/><path d="M19 25h10l3 11H16z"/><rect x="11" y="36" width="26" height="5" rx="2"/><path d="M26 12l-4 6" stroke="#fff" stroke-width="1.5"/></symbol>
+  <symbol id="p-queen" viewBox="0 0 48 48"><path d="M10 12l5 13 4-15 5 14 5-14 4 15 5-13-3 18H13z"/><circle cx="10" cy="11" r="2"/><circle cx="19" cy="9" r="2"/><circle cx="29" cy="9" r="2"/><circle cx="38" cy="11" r="2"/><path d="M16 30h16l2 6H14z"/><rect x="11" y="36" width="26" height="5" rx="2"/></symbol>
+  <symbol id="p-king" viewBox="0 0 48 48"><path d="M22 3h4v4h4v4h-4v4h-4v-4h-4V7h4z"/><path d="M15 17h18l-3 13H18z"/><path d="M16 30h16l2 6H14z"/><rect x="11" y="36" width="26" height="5" rx="2"/></symbol>
+</svg>
+
+<script>
+const PLATES = [
+  {
+    id: 'afrique', name: 'Afrique de l’Ouest', status: 'à valider',
+    intent: 'Une veillée sous le baobab : terre, cuivre et étoffes qui chantent.',
+    palette: ['#3a2416', '#8c4a22', '#c98a3a', '#e9d6b0', '#2f6b5a'],
+    materials: [['bronze patiné', 'metal', '#8a5a2c'], ['bogolan', 'matte', '#5a3a22'], ['wax vernis', 'gloss', '#c98a3a']],
+    light: 'Fin d’après-midi, chaude et rasante ; ombres longues et brunes.',
+    stage: 'linear-gradient(180deg,#e8a24a 0%,#8c4a22 60%,#3a2416 100%)', pattern: 'bogolan',
+    pieces: ['#e9d6b0', '#6b3a1e'],
+    finisher: 'Mat : le roi se dissout en un tissu wax qui s’envole en spirale.',
+    capture: 'Éclats de terre cuite et poussière dorée.',
+    motif: { notes: [293.66, 349.23, 440], type: 'triangle', decay: 0.5, name: 'arpège de kora (ré, fa, la)' },
+    origin: '<b>Notes d’origine (à valider) :</b> <b>bogolan</b>, tissu de coton du Mali (tradition bamanan), teint à la boue fermentée ; nous générons nos propres motifs géométriques, sans copier un motif précis. <b>Wax</b> : tissu imprimé à la cire, technique venue du batik indonésien, industrialisée aux Pays-Bas au XIXe siècle puis adoptée et réinventée en Afrique de l’Ouest ; motifs générés, aucun motif commercial reproduit. <b>Bronze</b> : fonte à la cire perdue, savoir-faire ancien de la région ; les bronzes de cour du royaume du Bénin ont une portée royale et rituelle, donc nous reprenons la matière (patine verte et brune), jamais leurs figures. <b>Baobab</b> : arbre emblématique du Sénégal. <b>Kora</b> : harpe-luth mandingue à 21 cordes, l’instrument des griots ; le leitmotiv est synthétisé, sans aucun échantillon.',
+  },
+  {
+    id: 'cosmos', name: 'Cosmos', status: 'proposition',
+    intent: 'Jouer au bord d’une nébuleuse : le silence, puis la gravité.',
+    palette: ['#070912', '#1b1f4a', '#5b3d9a', '#9fd8ff', '#ffe9a8'],
+    materials: [['verre fumé', 'gloss', '#1b1f4a'], ['poussière d’étoiles', 'nacre', '#5b3d9a'], ['chrome froid', 'metal', '#9fb3d8']],
+    light: 'Nuit profonde ; une lumière bleue venue d’en haut, des étoiles en émissif ponctuel.',
+    stage: 'radial-gradient(circle at 70% 30%,#5b3d9a 0%,#1b1f4a 40%,#070912 80%)', pattern: 'stars',
+    pieces: ['#dfe6ff', '#1b1f4a'],
+    finisher: 'Mat : la case du roi s’effondre en trou noir qui aspire les pièces proches.',
+    capture: 'La pièce prise se disperse en poussière d’étoiles.',
+    motif: { notes: [523.25, 392, 659.25], type: 'sine', decay: 1.2, name: 'trois notes suspendues (do, sol, mi)' },
+  },
+  {
+    id: 'neon', name: 'Néon', status: 'proposition',
+    intent: 'Une salle d’arcade à minuit : du noir, puis des lignes de lumière.',
+    palette: ['#0a0a10', '#1a1030', '#ff3fa4', '#2de2e6', '#f6f740'],
+    materials: [['plastique noir mat', 'matte', '#15151c'], ['tube néon', 'emissive', '#ff3fa4'], ['acrylique', 'gloss', '#2de2e6']],
+    light: 'Obscurité presque totale ; seules les arêtes émettent (règle Météore).',
+    stage: 'linear-gradient(180deg,#0a0a10,#1a1030)', pattern: 'grid',
+    pieces: ['#2de2e6', '#ff3fa4'],
+    finisher: 'Mat : écran « GAME OVER » en scanlines, puis le plateau pulse trois fois.',
+    capture: 'Glitch : la pièce se décale en RVB et s’efface en lignes.',
+    motif: { notes: [329.63, 415.3, 493.88], type: 'square', decay: 0.25, name: 'arpège 8 bits (mi, sol dièse, si)' },
+  },
+  {
+    id: 'japon', name: 'Japon (laque et encre)', status: 'proposition',
+    intent: 'Ce qui est brisé devient plus précieux : laque noire, or et encre.',
+    palette: ['#0f0f11', '#2a1a14', '#efe6d4', '#d4a63a', '#c8102e'],
+    materials: [['laque noire', 'gloss', '#111114'], ['papier washi', 'matte', '#efe6d4'], ['or kintsugi', 'metal', '#d4a63a']],
+    light: 'Lumière douce de papier, diffuse ; un seul reflet sur la laque.',
+    stage: 'linear-gradient(180deg,#efe6d4 0%,#d8ccb4 100%)', pattern: 'ink',
+    pieces: ['#efe6d4', '#111114'],
+    finisher: 'Mat : un coup de pinceau sumi-e traverse l’écran, puis un sceau rouge (initiales du joueur).',
+    capture: 'Kintsugi : la pièce prise se fissure en veines d’or avant de disparaître.',
+    motif: { notes: [329.63, 349.23, 440], type: 'triangle', decay: 0.7, name: 'trois notes de koto (mi, fa, la)' },
+    origin: '<b>Notes d’origine :</b> <b>kintsugi</b>, réparation des céramiques à la laque saupoudrée d’or (Japon, depuis le XVe siècle environ). <b>Sumi-e</b> : peinture à l’encre. <b>Sceau rouge</b> : signature d’artiste ; nous n’y mettons que les initiales du pseudo (filtre des noms), aucun caractère sacré. Aucun torii, temple ni autre symbole religieux.',
+  },
+  {
+    id: 'mythologie', name: 'Mythologie', status: 'proposition',
+    intent: 'Des statues de marbre qui ont vu passer les siècles.',
+    palette: ['#f2efe8', '#c9c2b4', '#6f6a60', '#9b7a3c', '#3c5a3a'],
+    materials: [['marbre veiné', 'matte', '#e8e4da'], ['bronze antique', 'metal', '#9b7a3c'], ['laurier', 'matte', '#3c5a3a']],
+    light: 'Plein soleil méditerranéen, ciel blanc, ombres nettes.',
+    stage: 'linear-gradient(180deg,#f6f2e8,#c9c2b4)', pattern: 'meander',
+    pieces: ['#f2efe8', '#6f6a60'],
+    finisher: 'Mat : le roi se pétrifie, se fend et s’effrite.',
+    capture: 'Éclats de marbre ; poussière blanche.',
+    motif: { notes: [196, 293.66, 392], type: 'sawtooth', decay: 0.8, name: 'appel de cuivres (sol, ré, sol)' },
+    origin: '<b>Note :</b> inspiration gréco-romaine décorative (marbre, bronze, frise « grecque » en méandre, laurier). Aucune représentation de divinité ni de lieu de culte.',
+  },
+  {
+    id: 'givre-feu', name: 'Givre et Feu', status: 'proposition',
+    intent: 'Deux camps, deux températures : le choc thermique à chaque prise.',
+    palette: ['#e8f4ff', '#6fb6e8', '#16263a', '#ff6a2a', '#2a100a'],
+    materials: [['glace', 'nacre', '#cfe8ff'], ['braise', 'emissive', '#ff6a2a'], ['obsidienne', 'gloss', '#141018']],
+    light: 'Lumière bleue à gauche, orange à droite : chaque camp a sa température.',
+    stage: 'linear-gradient(90deg,#6fb6e8 0%,#16263a 48%,#2a100a 52%,#ff6a2a 100%)', pattern: 'none',
+    pieces: ['#cfe8ff', '#3a140c'],
+    finisher: 'Mat : le camp perdant gèle ou se consume selon sa couleur.',
+    capture: 'Vapeur quand le givre prend le feu ; braises qui s’éteignent dans le cas inverse.',
+    motif: { notes: [987.77, 739.99, 196], type: 'sine', decay: 0.6, name: 'cristal puis grondement (si, fa dièse, sol grave)' },
+  },
+];
+
+function sphere(kind, color) {
+  const hl = { matte: 'rgba(255,255,255,.18)', gloss: 'rgba(255,255,255,.85)', metal: 'rgba(255,255,255,.95)', nacre: 'rgba(255,255,255,.7)', emissive: color }[kind];
+  let bg = `radial-gradient(circle at 34% 28%, ${hl} 0 ${kind === 'matte' ? 40 : 9}%, transparent ${kind === 'matte' ? 60 : 16}%), radial-gradient(circle at 40% 35%, ${color}, color-mix(in srgb, ${color} 45%, #000) 80%)`;
+  if (kind === 'metal') bg += `, linear-gradient(160deg, #fff4 0 30%, #0005 50%, #fff3 70%)`;
+  if (kind === 'nacre') bg = `radial-gradient(circle at 34% 28%, #fff 0 8%, transparent 14%), conic-gradient(from 40deg, #ffd6ec, #d6f0ff, #e6ffd6, #fff0c8, #ffd6ec)`;
+  if (kind === 'emissive') bg = `radial-gradient(circle, #fff 0 12%, ${color} 40%, color-mix(in srgb, ${color} 30%, #000) 90%)`;
+  return `<div><div class="sph" style="background:${bg};${kind === 'emissive' ? `box-shadow:0 0 18px ${color}` : ''}"></div>`;
+}
+function pattern(kind) {
+  const P = {
+    bogolan: `<svg width="100%" height="100%" style="position:absolute;inset:0;opacity:.35"><defs><pattern id="bg" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M0 14h28M14 0v28" stroke="#2a160c" stroke-width="2"/><circle cx="7" cy="7" r="2" fill="#2a160c"/><path d="M18 18l6 6M24 18l-6 6" stroke="#2a160c" stroke-width="1.6"/></pattern></defs><rect width="100%" height="100%" fill="url(#bg)"/></svg>`,
+    stars: `<svg width="100%" height="100%" style="position:absolute;inset:0">${Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 73) % 100}%" cy="${(i * 37) % 100}%" r="${i % 5 === 0 ? 1.6 : 0.8}" fill="#fff" opacity="${0.4 + (i % 3) * 0.2}"/>`).join('')}</svg>`,
+    grid: `<svg width="100%" height="100%" style="position:absolute;inset:0;opacity:.7"><defs><pattern id="gr" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#2de2e6" stroke-width=".6"/></pattern></defs><rect y="60%" width="100%" height="40%" fill="url(#gr)"/><line x1="0" y1="60%" x2="100%" y2="60%" stroke="#ff3fa4" stroke-width="2"/></svg>`,
+    ink: `<svg width="100%" height="100%" viewBox="0 0 300 150" preserveAspectRatio="none" style="position:absolute;inset:0"><path d="M20 110 C 90 40, 170 140, 280 50" stroke="#111" stroke-width="10" fill="none" stroke-linecap="round" opacity=".85"/><rect x="236" y="96" width="34" height="34" rx="3" fill="#c8102e"/><text x="253" y="119" font-size="14" text-anchor="middle" fill="#fff" font-family="serif">AB</text></svg>`,
+    meander: `<svg width="100%" height="24" style="position:absolute;left:0;bottom:10px;opacity:.6"><defs><pattern id="me" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M2 22V2h20v16H8V8h8v6" fill="none" stroke="#6f6a60" stroke-width="2"/></pattern></defs><rect width="100%" height="24" fill="url(#me)"/></svg>`,
+    none: '',
+  };
+  return P[kind] ?? '';
+}
+const PIECES = ['p-king', 'p-queen', 'p-rook', 'p-bishop', 'p-knight', 'p-pawn'];
+const sil = (fill, stroke) => PIECES.map((p) => `<span><svg viewBox="0 0 48 48"><use href="#${p}" fill="${fill}" stroke="${stroke}" stroke-width="1"/></svg></span>`).join('');
+
+document.getElementById('plates').innerHTML = PLATES.map((p) => `
+  <section class="plate" aria-labelledby="t-${p.id}">
+    <header><h3 id="t-${p.id}">${p.name}</h3><span class="tag ${p.status === 'à valider' ? 'warn' : ''}">${p.status}</span></header>
+    <p class="intent">« ${p.intent} »</p>
+    <div>
+      <div class="stage" style="background:${p.stage}">${pattern(p.pattern)}</div>
+      <div class="swatches">${p.palette.map((c) => `<div class="sw"><i style="background:${c}"></i>${c}</div>`).join('')}</div>
+      <div class="spheres">${p.materials.map(([n, k, c]) => `${sphere(k, c)}<div class="sph-label">${n}</div></div>`).join('')}</div>
+    </div>
+    <div>
+      <dl>
+        <dt>Lumière</dt><dd>${p.light}</dd>
+        <dt>Prise</dt><dd>${p.capture}</dd>
+        <dt>Finisher</dt><dd>${p.finisher}</dd>
+        <dt>Leitmotiv</dt><dd>${p.motif.name} <button class="play" data-id="${p.id}" aria-label="Écouter le leitmotiv ${p.name}">▶ écouter</button></dd>
+        <dt>Silhouette</dt><dd>
+          <div class="sil" style="--sbg:${p.palette[1]}">${sil(p.pieces[0], '#0006')}</div>
+          <div class="sil" style="margin-top:6px;--sbg:${p.palette[3]}">${sil(p.pieces[1], '#fff3')}</div>
+          <div class="sil shadow" style="margin-top:6px" aria-label="ombre chinoise">${sil('#111', 'none')}</div>
+          <span class="muted">48 px : couleur claire, couleur foncée, ombre chinoise</span></dd>
+      </dl>
+    </div>
+    ${p.origin ? `<div class="origin">${p.origin}</div>` : ''}
+  </section>`).join('');
+
+let ctx;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button.play');
+  if (!b) return;
+  const m = PLATES.find((p) => p.id === b.dataset.id).motif;
+  ctx ??= new AudioContext();
+  const t0 = ctx.currentTime + 0.02;
+  m.notes.forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = m.type; o.frequency.value = f;
+    const t = t0 + i * 0.22;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(m.type === 'square' || m.type === 'sawtooth' ? 0.06 : 0.18, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + m.decay);
+    o.connect(g).connect(ctx.destination);
+    o.start(t); o.stop(t + m.decay + 0.05);
+  });
+});
+</script>
+</body>
+</html>
