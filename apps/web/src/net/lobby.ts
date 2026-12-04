@@ -1,3 +1,5 @@
+import { inviteText, qrSvg, shareLink, whatsappUrl } from './share';
+import { resumeCodeControl } from './resume-code';
 import type { Screen } from '../router';
 import { h, replace } from '../ui/dom';
 import { toast } from '../ui/toast';
@@ -50,6 +52,10 @@ export function lobbyScreen(
     placeholder: 'Ex. : Kim',
     value: loadGuestName(),
   });
+  // Gardé dès la frappe : le même nom est proposé à la prochaine salle, même sans validation.
+  nameInput.addEventListener('input', () =>
+    saveGuestName(nameInput.value.trim().slice(0, GUEST_NAME_MAX)),
+  );
   nameInput.addEventListener('change', () => {
     const name = nameInput.value.trim().slice(0, GUEST_NAME_MAX);
     saveGuestName(name);
@@ -203,7 +209,85 @@ export function lobbyScreen(
       ? (COLOR_NAME[seat as Color] ?? seat)
       : (COLOR_NAMES_FR[seat as LudoColor] ?? seat);
 
+  // --- Partage (Lot 2b) : un bouton principal (feuille de partage du système, sinon copie),
+  // WhatsApp, QR code pour le joueur assis à côté, et le lien entier, jamais tronqué.
+  const gameLabel = session.game === 'chess' ? 'échecs' : 'Ludo';
+  const text = inviteText(gameLabel);
+  const qrBox = h('div', { class: 'share-qr', hidden: true });
+  const btnQr = h(
+    'button',
+    { class: 'btn', type: 'button', 'aria-expanded': 'false' },
+    'QR code',
+  ) as HTMLButtonElement;
+  btnQr.addEventListener('click', () => {
+    const open = qrBox.hidden;
+    qrBox.hidden = !open;
+    btnQr.setAttribute('aria-expanded', String(open));
+    if (open && !qrBox.firstChild) {
+      void qrSvg(link, `QR code du lien de la salle ${session.code}`).then(
+        (svg) =>
+          replace(qrBox, svg, h('p', { class: 'muted small' }, 'À scanner avec l’appareil photo.')),
+        () => replace(qrBox, h('p', { class: 'muted' }, 'QR code indisponible : partage le lien.')),
+      );
+    }
+  });
+  const sharePanel = h(
+    'section',
+    { class: 'panel-box share-panel', 'aria-labelledby': 'share-title' },
+    h('h2', { id: 'share-title' }, 'Invite tes amis'),
+    h(
+      'p',
+      {
+        class: 'room-code',
+        'aria-label': `Code de la salle : ${session.code.split('').join(' ')}`,
+      },
+      session.code,
+    ),
+    h(
+      'div',
+      { class: 'btn-row share-actions' },
+      h(
+        'button',
+        {
+          class: 'btn btn-primary',
+          type: 'button',
+          onclick: () =>
+            void shareLink({ title: options.title, text, url: link }).then((r) => {
+              if (r === 'copied') toast('Lien copié : colle-le dans ta conversation.');
+              else if (r === 'failed') toast('Partage impossible : copie le lien ci-dessous.');
+            }),
+        },
+        'Partager le lien',
+      ),
+      h(
+        'a',
+        {
+          class: 'btn btn-whatsapp',
+          href: whatsappUrl(text, link),
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        },
+        'WhatsApp',
+      ),
+      btnQr,
+    ),
+    qrBox,
+    h(
+      'div',
+      { class: 'share-link-row' },
+      h('code', { class: 'share-link' }, link),
+      h(
+        'button',
+        { class: 'btn btn-small', type: 'button', onclick: () => copy(link, 'Lien copié.') },
+        'Copier',
+      ),
+    ),
+  );
+  // Places vides : qui les tiendra (Lot 2b).
+  const emptyNote = h('p', { class: 'muted small', style: 'margin:4px 0 12px' });
+
   const lock = lockControl(session);
+  const resume = resumeCodeControl(session);
   const render = (): void => {
     const room = session.room;
     const free = new Set(room?.freeSeats ?? []);
@@ -254,6 +338,11 @@ export function lobbyScreen(
     );
     lock.render();
     const n = room?.waitingFor ?? 0;
+    const open = (room?.seats ?? []).filter((x) => x.kind === 'open').length;
+    emptyNote.hidden = open === 0 || room?.started === true;
+    emptyNote.textContent = byHost
+      ? 'Place vide = l’ordinateur. Si la partie est lancée avant l’arrivée d’un ami, l’ordinateur joue à sa place.'
+      : 'La partie démarre dès que toutes les places sont prises.';
     if (byHost && !room?.started) {
       const host = room?.you.host === true;
       btnLaunch.hidden = !host;
@@ -284,59 +373,19 @@ export function lobbyScreen(
       'div',
       { class: 'page' },
       h('div', { class: 'page-header' }, h('h1', {}, options.title)),
+      sharePanel,
       h(
-        'div',
-        { class: 'panel-box' },
-        h('p', { style: 'margin-top:0' }, 'Partage le lien de la partie :'),
-        h('p', { class: 'muted', style: 'word-break:break-all;margin:0 0 8px' }, link),
-        h(
-          'div',
-          { class: 'btn-row' },
-          h(
-            'button',
-            { class: 'btn btn-primary', type: 'button', onclick: () => copy(link, 'Lien copié.') },
-            'Copier le lien',
-          ),
-          // Feuille de partage du système (téléphones) quand le navigateur la propose.
-          typeof navigator.share === 'function'
-            ? h(
-                'button',
-                {
-                  class: 'btn',
-                  type: 'button',
-                  onclick: () =>
-                    void navigator
-                      .share({ title: options.title, text: 'Rejoins ma partie :', url: link })
-                      .catch(() => {}),
-                },
-                'Partager…',
-              )
-            : null,
-        ),
-        h('p', { class: 'muted', style: 'margin-bottom:0' }, 'Ou donne le code de la salle :'),
-        h(
-          'p',
-          {
-            class: 'room-code',
-            'aria-label': `Code de la salle : ${session.code.split('').join(' ')}`,
-          },
-          session.code,
-        ),
-        h(
-          'div',
-          { class: 'btn-row' },
-          h(
-            'button',
-            { class: 'btn', type: 'button', onclick: () => copy(session.code, 'Code copié.') },
-            'Copier le code',
-          ),
-        ),
+        'section',
+        { class: 'panel-box', 'aria-labelledby': 'players-title' },
+        h('h2', { id: 'players-title' }, 'Joueurs'),
         waiting,
         seats,
+        emptyNote,
         nameField,
         launchNote,
         lock.element,
         h('div', { class: 'btn-row' }, btnLaunch),
+        resume.element,
         h(
           'button',
           { class: 'btn btn-danger', type: 'button', onclick: options.onLeave },
@@ -386,6 +435,7 @@ export function lobbyScreen(
   return {
     unmount() {
       off();
+      resume.dispose();
       replace(root);
     },
   };

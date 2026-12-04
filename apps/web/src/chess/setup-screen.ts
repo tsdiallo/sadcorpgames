@@ -127,7 +127,7 @@ export function setupScreen(
       {
         class: 'btn btn-primary',
         type: 'button',
-        onclick: () => online.create(read().humanColor, undefined, readClock()),
+        onclick: () => online.create('w', undefined, readClock()),
       },
       'Créer une salle',
     ),
@@ -186,7 +186,8 @@ export function setupScreen(
   const refresh = (): void => {
     const s = read();
     aiOptions.hidden = s.mode !== 'ai';
-    colorOptions.hidden = s.mode === 'local-hotseat';
+    // En ligne, la couleur se choisit dans la salle d'attente (un seul endroit, Lot 2b).
+    colorOptions.hidden = s.mode !== 'ai';
     onlineOptions.hidden = s.mode !== 'online';
     startButton.hidden = s.mode === 'online';
     rotateRow.hidden = s.mode !== 'local-hotseat'; // contre l'IA ou en ligne : plateau de ton côté

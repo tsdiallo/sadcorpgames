@@ -237,18 +237,24 @@ export class ClientConnection implements Connection {
         });
         return;
       }
-      const res = room.join(this, message.playerId, message.guestName);
+      const res = message.resumeCode
+        ? room.resumeWithCode(this, message.resumeCode)
+        : room.join(this, message.playerId, message.guestName);
       if (!res.ok) {
         const text =
-          res.error === 'seat-taken'
-            ? 'Cette place est déjà prise.'
-            : res.error === 'banned'
-              ? 'Le créateur de la salle t’a exclu : tu ne peux plus la rejoindre.'
-              : res.error === 'room-locked'
-                ? 'Cette salle est verrouillée par son créateur.'
-                : room.isStarted
-                  ? 'La partie a déjà commencé : il n’y a plus de place libre.'
-                  : 'Cette salle est complète.';
+          res.error === 'resume-invalid'
+            ? 'Code de reprise inconnu ou déjà utilisé. Demande un nouveau code depuis ton ancien appareil, ou rejoins la salle comme nouveau joueur.'
+            : res.error === 'rate-limited'
+              ? 'Trop d’essais de code pour cette salle. Réessaie dans quelques minutes.'
+              : res.error === 'seat-taken'
+                ? 'Cette place est déjà prise.'
+                : res.error === 'banned'
+                  ? 'Le créateur de la salle t’a exclu : tu ne peux plus la rejoindre.'
+                  : res.error === 'room-locked'
+                    ? 'Cette salle est verrouillée par son créateur.'
+                    : room.isStarted
+                      ? 'La partie a déjà commencé : il n’y a plus de place libre.'
+                      : 'Cette salle est complète.';
         this.send({ type: 'error', code: res.error, message: text });
         return;
       }

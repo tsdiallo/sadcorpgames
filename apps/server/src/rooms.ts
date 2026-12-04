@@ -1,9 +1,10 @@
 import { RoomChat, type ChatMessage } from './chat/room-chat.js';
 import type { ChatReportStore } from './chat/reports.js';
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  RESUME_CODE_LENGTH,
   TIMINGS,
   type ClientMessage,
   type ErrorCode,
@@ -67,7 +68,20 @@ export interface Member {
   avatar?: string;
   /** Heure locale partagée par le joueur (décalage sur UTC en minutes), s'il l'a choisi. */
   utcOffset?: number;
+  /**
+   * Lot 2b, invité : empreinte (SHA-256) de son code de reprise en cours. Le code lui-même n'est
+   * jamais gardé ; il ne sert qu'une fois.
+   */
+  resumeHash?: Buffer | undefined;
 }
+
+/** Alphabet du code de reprise : base 32 de Crockford (sans I, L, O ni U). */
+const RESUME_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** Essais de code de reprise ratés tolérés par salle sur la fenêtre (au-delà : refus). */
+export const RESUME_MAX_FAILURES = 5;
+export const RESUME_FAILURE_WINDOW_MS = 10 * 60_000;
+
+const resumeDigest = (code: string): Buffer => createHash('sha256').update(code).digest();
 
 /** Nombre d'identifiants d'action gardés par joueur pour ignorer les renvois. */
 const RECENT_ACTIONS = 64;
@@ -290,6 +304,63 @@ export abstract class Room {
     const auto = this.startMode() === 'auto' || this.capacity() === 1;
     if (!this.started && auto && this.members.length === this.capacity()) this.launch();
     this.persistWaiting();
+    return { ok: true, member };
+  }
+
+  // -------------------------------------------------------------------------
+  // Code de reprise (Lot 2b)
+
+  /** Échecs récents de code de reprise dans cette salle (heures, ms). */
+  private resumeFailures: number[] = [];
+
+  /**
+   * Un invité demande son code de reprise : 20 caractères aléatoires (100 bits), lié à cette salle
+   * et à son siège, envoyé à lui seul. Un nouveau code remplace le précédent.
+   */
+  issueResumeCode(member: Member): void {
+    if (member.userId !== null) {
+      member.conn?.send({
+        type: 'invalid_action',
+        reason: 'not-allowed',
+        message: 'Avec un compte, tu reprends ta place en te connectant : pas besoin de code.',
+      });
+      return;
+    }
+    let code = '';
+    for (let i = 0; i < RESUME_CODE_LENGTH; i++) code += RESUME_ALPHABET[randomInt(32)];
+    member.resumeHash = resumeDigest(code);
+    member.conn?.send({ type: 'resume_code', code });
+  }
+
+  /**
+   * Reprise d'un siège d'invité par son code (autre appareil, navigation privée). Le code sert une
+   * fois : il est effacé, le siège reçoit un nouvel identifiant (l'ancien onglet est déconnecté)
+   * et les essais ratés sont comptés par salle.
+   */
+  resumeWithCode(conn: Connection, code: string, now = Date.now()): JoinResult {
+    this.touch();
+    this.resumeFailures = this.resumeFailures.filter((t) => now - t < RESUME_FAILURE_WINDOW_MS);
+    if (this.resumeFailures.length >= RESUME_MAX_FAILURES)
+      return { ok: false, error: 'rate-limited' };
+    const digest = resumeDigest(code);
+    const member = conn.account
+      ? undefined
+      : this.members.find(
+          (m) =>
+            m.userId === null &&
+            m.resumeHash !== undefined &&
+            m.resumeHash.length === digest.length &&
+            timingSafeEqual(m.resumeHash, digest),
+        );
+    if (!member) {
+      this.resumeFailures.push(now);
+      return { ok: false, error: 'resume-invalid' };
+    }
+    member.resumeHash = undefined;
+    if (member.conn && member.conn.id !== conn.id) member.conn.movedElsewhere();
+    member.conn = null;
+    member.playerId = randomBytes(16).toString('hex');
+    this.attach(member, conn);
     return { ok: true, member };
   }
 
@@ -1015,6 +1086,7 @@ export abstract class Room {
       return this.profileAction(member, message);
     }
     if (message.type === 'rematch') return this.rematchAction(member, message.want);
+    if (message.type === 'resume_code_request') return this.issueResumeCode(member);
     if (message.type === 'lock_room' || message.type === 'kick') {
       return this.hostAction(member, message);
     }

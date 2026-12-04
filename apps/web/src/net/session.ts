@@ -118,8 +118,10 @@ export class OnlineSession {
     game: 'chess' | 'ludo',
     code: string,
     choice: SeatChoice = 'auto',
+    resumeCode?: string,
   ): Promise<OnlineSession> {
-    const found = choice === 'other' ? null : await loadIdentity(code);
+    // Code de reprise (Lot 2b) : il remplace le jeton de l'onglet, qui n'existe pas ici.
+    const found = choice === 'other' || resumeCode ? null : await loadIdentity(code);
     if (found?.elsewhere && choice === 'auto') {
       throw new OnlineError(
         'Ta place dans cette salle est déjà ouverte dans un autre onglet de ce navigateur.',
@@ -131,7 +133,8 @@ export class OnlineSession {
     const session = new OnlineSession(game, client, code, found?.playerId ?? null);
     const answer = await session.waitFor(
       (m) => m.type === 'room_state' || m.type === 'error',
-      () => client.send(session.joinMessage()),
+      () =>
+        client.send(resumeCode ? { type: 'join_room', code, resumeCode } : session.joinMessage()),
     );
     if (answer.type === 'error') {
       session.dispose();

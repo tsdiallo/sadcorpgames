@@ -1,3 +1,4 @@
+import { resumeCodeControl } from '../net/resume-code';
 import { livePresenceControl, liveSender, onLiveSignal } from '../net/live-presence';
 import {
   COLORS,
@@ -674,6 +675,8 @@ function gameScreen(
   // Chat de salle (lot 4) : tiroir fermé par défaut, bulles près des avatars.
   const chat = online ? chatUi(online.session) : null;
   const players = online ? playersPanel(online.session, chat) : null;
+  // Lot 2b : code de reprise, pour l'invité seulement.
+  const resumeCtl = online ? resumeCodeControl(online.session) : null;
   const alerts = online ? turnAlert(online.session) : null;
   const end = online ? endPanel(online.session) : null;
   const timers = online ? ludoTurnTimer(online.session) : null;
@@ -809,6 +812,7 @@ function gameScreen(
     actions: [online ? btnResign : btnNew],
     sections: [
       players?.details ?? null,
+      resumeCtl?.element ?? null,
       alerts?.control ?? null,
       live?.element ?? null,
       h('div', {}, h('p', { class: 'section-title' }, 'Pions arrivés'), scores),

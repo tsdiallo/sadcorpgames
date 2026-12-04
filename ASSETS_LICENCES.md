@@ -14,6 +14,10 @@ Aucun fichier pour l'instant : tous les cosmétiques sont générés par le code
 
 ## Code tiers utilisé pour le rendu (pas un fichier d'`assets/`)
 
+- **qrcode-generator** 2.0.4 (Kazuhiko Arase, licence MIT) : QR code du lien de la salle
+  d'attente (Lot 2b), dessiné en SVG dans le navigateur. Chargé seulement à l'affichage du QR
+  code. Notice : `licenses/qrcode-generator.LICENSE.txt`, copiée dans `dist/licenses/` au build.
+
 - **RoomEnvironment** (Three.js, licence MIT) : environnement lumineux de studio calculé dans le
   navigateur pour les reflets des finitions (`apps/web/src/scene/skin-material.ts`). Aucune image.
 

@@ -66,7 +66,9 @@ export function lockControl(session: OnlineSession): {
       ? host
         ? 'Salle verrouillée : les joueurs déjà là peuvent revenir après une coupure.'
         : 'Salle verrouillée par son créateur.'
-      : '';
+      : host
+        ? 'Utile une fois tes amis arrivés : ceux déjà là pourront toujours revenir.'
+        : '';
     element.hidden = !host && !locked;
   };
   render();
