@@ -86,6 +86,7 @@ function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
   root.append(stage);
   if (kind === 'echecs') {
     const chess = new ChessView(stage, {
+      skeleton: false,
       orientation: 'w',
       showCoordinates: true,
       reducedMotion: true,
@@ -134,6 +135,7 @@ function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
       hunts: Object.fromEntries(colors.map((c) => [c, [1, 3, 2, 0]])),
     };
     new LudoView(stage, game, {
+      skeleton: false,
       present: [...colors],
       reducedMotion: true,
       look: {
@@ -212,6 +214,7 @@ function momentsChess(): void {
   const aura = byId('aura-couronne');
   const finisher = byId('finisher-aurore');
   const chess = new ChessView(stageBox(), {
+    skeleton: false,
     orientation: 'w',
     showCoordinates: true,
     reducedMotion: false,
@@ -303,6 +306,7 @@ function momentsLudo(worst: boolean): void {
   const first = LUDO_MOMENTS['prise'];
   if (!first) return;
   let ludo = new LudoView(stageBox(), first.start, {
+    skeleton: false,
     present: [...colors],
     reducedMotion: false,
     look,
@@ -315,7 +319,12 @@ function momentsLudo(worst: boolean): void {
     if (!m) throw new Error(`moment ${name} inconnu`);
     ludo.dispose();
     root.replaceChildren();
-    ludo = new LudoView(stageBox(), m.start, { present: [...colors], reducedMotion: false, look });
+    ludo = new LudoView(stageBox(), m.start, {
+      present: [...colors],
+      reducedMotion: false,
+      look,
+      skeleton: false,
+    });
     if (storm) ludo.startFxBench();
     let state = m.start;
     for (const [value, token] of m.turns) {

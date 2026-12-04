@@ -77,6 +77,8 @@ import { NORMAL_TIMINGS, enterMs, walkMs, type LudoTimings } from './timing';
  */
 
 export interface LudoViewOptions {
+  /** Squelette du plateau jusqu'à la première image (false : aucun, pour le banc d'essai). */
+  skeleton?: boolean;
   present: readonly LudoColor[];
   reducedMotion: boolean;
   /** G7 : apparence équipée (cosmétique, sans incidence sur les règles). */
@@ -233,6 +235,7 @@ export class LudoView {
       phi: DEFAULT_PHI,
       target: new Vector3(0, -0.6, 0.3),
       reducedMotion: options.reducedMotion,
+      skeleton: options.skeleton === false ? undefined : 'ludo',
     });
     this.stage.onTap = (x, y) => this.onTap(x, y);
     this.fx = new FxLayer(this.stage.scene, this.stage.tweens, () => this.stage.reducedMotion);
