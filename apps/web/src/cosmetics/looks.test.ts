@@ -11,6 +11,20 @@ const MINE = {
     black: { color: '#a5532e', roughness: 0.8, metalness: 0 },
   },
   'ludo-tokens': { slot: 'ludo-tokens', mat: { roughness: 0.2, metalness: 0.15, iridescence: 1 } },
+  'chess-board': {
+    slot: 'chess-board',
+    light: '#dcc391',
+    dark: '#4a2c1a',
+    frame: '#2a1a10',
+    base: '#1c120b',
+    motif: { kind: 'bogolan', ink: '#efe3c6', accent: '#2a1a10' },
+  },
+  'ludo-board': {
+    slot: 'ludo-board',
+    paper: '#f3e6c8',
+    base: '#5a2814',
+    motif: { kind: 'wax', ink: '#1f3f7a', accent: '#e0822a' },
+  },
 } as const;
 const THEIRS = {
   'chess-set': {
@@ -67,5 +81,12 @@ describe('pions de Ludo équipés', () => {
     expect(look.tokens?.red).toEqual(MINE['ludo-tokens'].mat);
     expect(look.tokens?.green).toEqual(THEIRS['ludo-tokens'].mat);
     expect(look.tokens?.yellow).toBeNull();
+  });
+});
+
+describe('plateaux à motif (Lot 4)', () => {
+  it('le motif du plateau équipé arrive jusqu’à la scène, aux échecs comme au Ludo', () => {
+    expect(chessLook(['w']).board?.motif).toEqual(MINE['chess-board'].motif);
+    expect(ludoLook(['red'], ['red']).board?.motif).toEqual(MINE['ludo-board'].motif);
   });
 });

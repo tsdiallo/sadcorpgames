@@ -1,0 +1,51 @@
+{
+  "id": "set-bronze-patine",
+  "category": "chess-set",
+  "rarity": "rare",
+  "collection": "afrique-ouest",
+  "season": "fondation",
+  "order": 49,
+  "name": "Bronze patiné",
+  "description": "Bronze qui a vécu : vert-de-gris par plaques, métal poli dessous.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-set",
+    "white": {
+      "color": "#d2a868",
+      "roughness": 0.32,
+      "metalness": 0.9,
+      "grain": {
+        "kind": "patine",
+        "color": "#8fc2ad"
+      }
+    },
+    "black": {
+      "color": "#4a2f1c",
+      "roughness": 0.42,
+      "metalness": 0.85,
+      "grain": {
+        "kind": "patine",
+        "color": "#24483e"
+      }
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

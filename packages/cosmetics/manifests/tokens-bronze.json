@@ -1,0 +1,49 @@
+{
+  "id": "tokens-bronze",
+  "category": "ludo-tokens",
+  "rarity": "commun",
+  "collection": "afrique-ouest",
+  "season": "fondation",
+  "order": 55,
+  "name": "Bronze",
+  "description": "Bronze patiné, la couleur du joueur dans le métal.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 100,
+    "eclats": null
+  },
+  "look": {
+    "slot": "ludo-tokens",
+    "mat": {
+      "roughness": 0.36,
+      "metalness": 0.8,
+      "tint": {
+        "color": "#b98545",
+        "amount": 0.4
+      },
+      "grain": {
+        "kind": "patine",
+        "color": "#4f8f7a"
+      }
+    },
+    "hunter": {
+      "form": "ailes",
+      "accent": "#e0b26a"
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

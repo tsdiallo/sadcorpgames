@@ -28,10 +28,10 @@ const errorsOf = (raw: unknown, fileId?: string): string[] => {
 };
 
 describe('manifestes du catalogue', () => {
-  it('les 49 manifestes sont valides, sans doublon', () => {
+  it('les 57 manifestes sont valides, sans doublon', () => {
     expect(rejected).toEqual([]);
-    expect(manifests).toHaveLength(49);
-    expect(new Set(manifests.map((m) => m.id)).size).toBe(49);
+    expect(manifests).toHaveLength(57);
+    expect(new Set(manifests.map((m) => m.id)).size).toBe(57);
   });
 
   it('ordre d’affichage unique', () => {
@@ -114,6 +114,36 @@ describe('validateur', () => {
   it('refuse un effet sans comportement en mode réduit', () => {
     const raw = { ...copy('aura-couronne'), reduced: {} };
     expect(errorsOf(raw)).toContain('effet onCapture sans comportement en mode réduit');
+  });
+
+  it('refuse des veines (kintsugi) sans l’effet de prise qui va avec, et l’inverse', () => {
+    const raw = copy('set-kintsugi');
+    raw.effects = {};
+    raw.reduced = {};
+    expect(errorsOf(raw)).toContain(
+      'veines (kintsugi) et effet onCapture « kintsugi » vont ensemble',
+    );
+    const plain = copy('set-staunton-laque');
+    plain.effects = { onCapture: { preset: 'kintsugi' } };
+    plain.reduced = { onCapture: 'static' };
+    expect(errorsOf(plain)).toContain(
+      'veines (kintsugi) et effet onCapture « kintsugi » vont ensemble',
+    );
+  });
+
+  it('refuse des veines sur des pions de Ludo', () => {
+    const raw = copy('tokens-cauris');
+    (raw.look as { mat: Record<string, unknown> }).mat.veins = '#e0b040';
+    expect(errorsOf(raw)).toContain('veines (kintsugi) réservées aux pièces d’échecs');
+  });
+
+  it('refuse un grain ou un motif inconnu', () => {
+    const raw = copy('set-bois-ivoire');
+    (raw.look as { white: { grain: { kind: string } } }).white.grain.kind = 'tartan';
+    expect(errorsOf(raw).join()).toMatch(/look\.white\.grain\.kind/);
+    const board = copy('board-bogolan');
+    (board.look as { motif: { kind: string } }).motif.kind = 'logo';
+    expect(errorsOf(board).join()).toMatch(/look\.motif\.kind/);
   });
 
   it('refuse un fichier non déclaré dans ASSETS_LICENCES.md', () => {

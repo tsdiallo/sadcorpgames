@@ -31,6 +31,22 @@ const hex = z.string().regex(/^#[0-9a-f]{6}$/, 'couleur attendue au format #rrgg
 const unit = z.number().min(0).max(1);
 const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'identifiant en kebab-case minuscule');
 
+/** Grains procéduraux des pièces et des pions (Lot 4), dessinés par le shader du matériau. */
+export const GRAINS = ['veinage', 'ivoire', 'patine', 'cauris', 'perles'] as const;
+
+/**
+ * Motifs de plateau (Lot 4), dessinés par le shader du plateau : formes géométriques simples
+ * recréées et paramétrées (points, chevrons, losanges, cercles), jamais la copie d'un tissu existant.
+ */
+export const BOARD_MOTIFS = ['bogolan', 'wax'] as const;
+export const boardMotifSchema = z.strictObject({
+  kind: z.enum(BOARD_MOTIFS),
+  /** Encre principale du motif. */
+  ink: hex,
+  /** Seconde couleur (points, centres). */
+  accent: hex,
+});
+
 /** Matériau d'une pièce ou d'un pion (MeshStandardMaterial, ou physique pour les finitions). */
 export const matStyleSchema = z.strictObject({
   color: hex.optional(),
@@ -52,6 +68,16 @@ export const matStyleSchema = z.strictObject({
    * un blanc nacré, sans perdre la couleur qui identifie le joueur.
    */
   tint: z.strictObject({ color: hex, amount: unit }).optional(),
+  /**
+   * Grain procédural (Lot 4) : motif calculé dans le shader du matériau, sans texture ni fichier
+   * (veinage du bois, patine du bronze, cauris, perles de verre). `color` : couleur du motif.
+   */
+  grain: z.strictObject({ kind: z.enum(GRAINS), color: hex }).optional(),
+  /**
+   * Kintsugi (Lot 4) : couleur des veines qui se dessinent sur la pièce prise, juste avant
+   * qu'elle quitte l'échiquier (sans animation en mode réduit : les veines sont posées d'un coup).
+   */
+  veins: hex.optional(),
 });
 
 /**
@@ -83,9 +109,15 @@ export const lookSchema = z.discriminatedUnion('slot', [
     dark: hex,
     frame: hex,
     base: hex,
+    motif: boardMotifSchema.optional(),
   }),
   z.strictObject({ slot: z.literal('chess-set'), white: matStyleSchema, black: matStyleSchema }),
-  z.strictObject({ slot: z.literal('ludo-board'), paper: hex, base: hex }),
+  z.strictObject({
+    slot: z.literal('ludo-board'),
+    paper: hex,
+    base: hex,
+    motif: boardMotifSchema.optional(),
+  }),
   z.strictObject({
     slot: z.literal('ludo-tokens'),
     mat: matStyleSchema,
@@ -143,6 +175,8 @@ export const EFFECT_PRESETS = [
   'shatter',
   'dissolve',
   'leitmotiv',
+  /** Lot 4 : veines d'or sur la pièce prise (matériau `veins` du set). */
+  'kintsugi',
 ] as const;
 
 const effectSchema = z.strictObject({
@@ -216,6 +250,8 @@ export type Look = z.infer<typeof lookSchema>;
 export type MatStyle = z.infer<typeof matStyleSchema>;
 export type ParticleStyle = z.infer<typeof particleStyleSchema>;
 export type HunterStyle = z.infer<typeof hunterStyleSchema>;
+export type BoardMotif = z.infer<typeof boardMotifSchema>;
+export type Grain = NonNullable<MatStyle['grain']>;
 
 export const seasonSchema = z.strictObject({
   id,

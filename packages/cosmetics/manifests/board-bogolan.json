@@ -1,0 +1,42 @@
+{
+  "id": "board-bogolan",
+  "category": "chess-board",
+  "rarity": "rare",
+  "collection": "afrique-ouest",
+  "season": "fondation",
+  "order": 52,
+  "name": "Bogolan",
+  "description": "Terre et ocre, motifs de bogolan générés case par case.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "chess-board",
+    "light": "#dcc391",
+    "dark": "#4a2c1a",
+    "frame": "#2a1a10",
+    "base": "#1c120b",
+    "motif": {
+      "kind": "bogolan",
+      "ink": "#efe3c6",
+      "accent": "#2a1a10"
+    }
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "généré par le code du dépôt (GPL-3.0)"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

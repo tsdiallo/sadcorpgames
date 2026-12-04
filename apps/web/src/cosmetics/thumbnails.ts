@@ -25,7 +25,7 @@ import {
   type Texture,
 } from 'three';
 import type { LudoColor } from '@jeux/ludo-core';
-import { BOARD_EXTENT, createBoardTexture, drawBoard } from '../chess/board';
+import { BORDER, BOARD_EXTENT, createBoardTexture, drawBoard } from '../chess/board';
 import { createPieceGeometries } from '../chess/pieces';
 import { LUDO_COLORS, drawDieFace, drawLudoBoard, drawTokenLabel } from '../ludo/board-texture';
 import { GRID } from '../ludo/layout';
@@ -39,9 +39,11 @@ import {
 } from '../ludo/view3d';
 import { FxLayer } from '../scene/effects';
 import { getRenderer } from '../scene/renderer';
+import { boardMaterial } from '../scene/board-motif';
+import { cloneSkinMaterial, hasVeins, setVeins } from '../scene/skin-grain';
 import { skinMaterial } from '../scene/skin-material';
 import { TweenRunner } from '../scene/tween';
-import type { CatalogItem, Style } from './store';
+import type { BoardMotif, CatalogItem, Style } from './store';
 
 /**
  * Vignettes de la boutique générées depuis le modèle 3D (Lot 1.4) : les mêmes pièces, pions, dé,
@@ -287,7 +289,13 @@ const PIECE_BASE = {
 
 function chessBoard(
   bag: Bag,
-  colors: { light: string; dark: string; frame: string; base: string } | null,
+  colors: {
+    light: string;
+    dark: string;
+    frame: string;
+    base: string;
+    motif?: BoardMotif | undefined;
+  } | null,
 ): Group {
   const group = new Group();
   const tex = bag.add(
@@ -301,7 +309,9 @@ function chessBoard(
   );
   const top = new Mesh(
     bag.add(new PlaneGeometry(BOARD_EXTENT, BOARD_EXTENT).rotateX(-Math.PI / 2)),
-    bag.add(new MeshStandardMaterial({ map: tex, roughness: 0.7 })),
+    bag.add(
+      boardMaterial(tex, 0.7, colors?.motif, 'chess', { extent: BOARD_EXTENT, border: BORDER }),
+    ),
   );
   const base = new Mesh(
     bag.add(new BoxGeometry(BOARD_EXTENT, 0.35, BOARD_EXTENT).translate(0, -0.195, 0)),
@@ -344,8 +354,11 @@ function build(
         ['p', 'w'],
       ];
       const group = new Group();
+      // Kintsugi (Lot 4) : la dame noire montre ses veines d'or, l'effet figé comme une aura.
+      const veined = hasVeins(mats.b) ? bag.add(cloneSkinMaterial(mats.b)) : null;
+      if (veined) setVeins(veined, 1);
       row.forEach(([type, color], i) => {
-        const m = new Mesh(geos[type], mats[color]);
+        const m = new Mesh(geos[type], type === 'q' && veined ? veined : mats[color]);
         m.position.set((i - (row.length - 1) / 2) * 0.95, 0, color === 'w' ? 0.35 : -0.35);
         if (type === 'n') m.rotation.y = color === 'b' ? Math.PI / 2 : -Math.PI / 2;
         group.add(m);
@@ -359,7 +372,7 @@ function build(
       );
       const top = new Mesh(
         bag.add(new PlaneGeometry(GRID, GRID).rotateX(-Math.PI / 2)),
-        bag.add(new MeshStandardMaterial({ map: tex, roughness: 0.8 })),
+        bag.add(boardMaterial(tex, 0.8, style.motif, 'ludo', { extent: GRID }, style.paper)),
       );
       const base = new Mesh(
         bag.add(new BoxGeometry(LUDO_EXTENT, 0.4, LUDO_EXTENT).translate(0, -0.22, 0)),
