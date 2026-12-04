@@ -14,85 +14,25 @@ import { accountApi } from '../account/api';
  * Banc d'essai de performance : `?fxbench=legendary` équipe localement (aperçu, jamais côté
  * serveur) un légendaire dans chaque emplacement, pour mesurer les FPS avec `?debug=1`.
  */
-export type Slot =
-  | 'chess-board'
-  | 'chess-set'
-  | 'ludo-board'
-  | 'ludo-tokens'
-  | 'dice'
-  | 'aura'
-  | 'trail'
-  | 'finisher'
-  | 'sounds'
-  | 'frame';
+import type {
+  CatalogItem as ServedItem,
+  Look as Style,
+  Rarity,
+  Season,
+  Slot,
+} from '@jeux/cosmetics';
 
-export interface MatStyle {
-  color?: string;
-  roughness: number;
-  metalness: number;
-  emissive?: string;
-  emissiveIntensity?: number;
-  /** Vernis (0–1) : couche brillante par-dessus la matière (laque, porcelaine, galet poli). */
-  clearcoat?: number;
-  /** Irisation (0–1) : reflets changeants de la nacre ou d'une bulle de savon. */
-  iridescence?: number;
-  /** Reflet satiné (0–1), couleur facultative : tissu, velours. */
-  sheen?: number;
-  sheenColor?: string;
-  /** Force des reflets de l'environnement (défaut 1 dès qu'une finition en a besoin). */
-  envIntensity?: number;
-  /**
-   * Pions sans couleur propre : mélange la couleur de l'équipe vers `color` (0–1), par exemple vers
-   * un blanc nacré, sans perdre la couleur qui identifie le joueur.
-   */
-  tint?: { color: string; amount: number };
-}
+/**
+ * Types partagés avec le serveur : ils viennent du schéma des manifestes (paquet
+ * @jeux/cosmetics, Lot 0) au lieu d'être recopiés ici. Import de types seulement : rien de plus
+ * dans le code envoyé au navigateur.
+ */
+export type { Look as Style, MatStyle, ParticleStyle, Rarity, Season, Slot } from '@jeux/cosmetics';
 
-export interface ParticleStyle {
-  color: string;
-  count: number;
-  size: number;
-  spread: number;
-  durationMs: number;
-}
-
-export type Style =
-  | { slot: 'chess-board'; light: string; dark: string; frame: string; base: string }
-  | { slot: 'chess-set'; white: MatStyle; black: MatStyle }
-  | { slot: 'ludo-board'; paper: string; base: string }
-  | { slot: 'ludo-tokens'; mat: MatStyle }
-  | { slot: 'dice'; body: string; pip: string; edge?: string; glow?: string }
-  | { slot: 'aura'; particles: ParticleStyle }
-  | { slot: 'trail'; particles: ParticleStyle }
-  | { slot: 'finisher'; particles: ParticleStyle }
-  | { slot: 'sounds'; pitch: number; wave: 'sine' | 'triangle' | 'square' }
-  | { slot: 'frame'; color: string; width: number };
-
-export type Rarity = 'commun' | 'rare' | 'epique' | 'legendaire';
-
-export interface CatalogItem {
-  id: string;
-  slot: Slot;
-  name: string;
-  description: string;
-  rarity: Rarity;
-  season: string;
-  limited: boolean;
-  payingOnly: boolean;
-  priceJetons: number | null;
-  priceEclats: number | null;
-  isDefault?: boolean;
-  style: Style;
+/** Objet tel que le serveur le sert : le manifeste, plus sa disponibilité et sa possession. */
+export interface CatalogItem extends ServedItem {
   availability: 'available' | 'past' | 'upcoming' | 'default';
   owned: boolean;
-}
-
-export interface Season {
-  id: string;
-  name: string;
-  year: number;
-  from?: string;
-  until?: string;
 }
 
 export interface CosmeticsState {

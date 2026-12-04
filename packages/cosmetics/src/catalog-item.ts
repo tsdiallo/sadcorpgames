@@ -1,4 +1,4 @@
-import type { Look, Manifest, Rarity, Slot } from './schema';
+import type { Look, Manifest, Rarity, Season, Slot } from './schema';
 
 /** Objet tel que la boutique et le moteur le lisent aujourd'hui (forme de `catalog.ts`). */
 export interface CatalogItem {
@@ -36,4 +36,19 @@ export function toCatalogItem(m: Manifest): CatalogItem {
 /** Catalogue ordonné à partir des manifestes valides. */
 export function catalogFrom(manifests: readonly Manifest[]): CatalogItem[] {
   return [...manifests].sort((a, b) => a.order - b.order).map(toCatalogItem);
+}
+
+/** Disponibilité à l'achat aujourd'hui (les objets limités hors fenêtre restent VISIBLES). */
+export function availability(
+  item: Pick<CatalogItem, 'isDefault' | 'limited' | 'season'>,
+  seasons: readonly Season[],
+  now: Date = new Date(),
+): 'available' | 'past' | 'upcoming' | 'default' {
+  if (item.isDefault) return 'default';
+  if (!item.limited) return 'available';
+  const season = seasons.find((s) => s.id === item.season);
+  if (!season?.from || !season.until) return 'available';
+  if (now < new Date(season.from)) return 'upcoming';
+  if (now >= new Date(season.until)) return 'past';
+  return 'available';
 }

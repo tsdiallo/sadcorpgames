@@ -4,8 +4,12 @@
 //
 // Les notices de licence de chaque paquet tiers embarqué sont copiées dans dist/licenses/
 // (liste tirée du métafichier d'esbuild), avec celle du module natif Argon2 (externe).
+//
+// Les données des cosmétiques (manifestes JSON, saisons, fichiers d'assets et leurs licences) sont
+// copiées dans dist/cosmetics/ : le serveur les lit au démarrage, à côté de server.mjs.
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -41,6 +45,23 @@ const result = await build({
   ],
   logLevel: 'info',
 });
+
+// --- Données des cosmétiques ----------------------------------------------------------------------
+const cosmeticsSrc = join(here, '..', '..', 'packages', 'cosmetics');
+const cosmeticsOut = join(here, 'dist', 'cosmetics');
+mkdirSync(cosmeticsOut, { recursive: true });
+cpSync(join(cosmeticsSrc, 'manifests'), join(cosmeticsOut, 'manifests'), { recursive: true });
+copyFileSync(join(cosmeticsSrc, 'seasons.json'), join(cosmeticsOut, 'seasons.json'));
+if (existsSync(join(cosmeticsSrc, 'assets'))) {
+  cpSync(join(cosmeticsSrc, 'assets'), join(cosmeticsOut, 'assets'), { recursive: true });
+}
+copyFileSync(
+  join(here, '..', '..', 'ASSETS_LICENCES.md'),
+  join(cosmeticsOut, 'ASSETS_LICENCES.md'),
+);
+console.log(
+  `[cosmétiques] ${readdirSync(join(cosmeticsOut, 'manifests')).length} manifestes copiés dans dist/cosmetics/`,
+);
 
 // --- Notices de licence des paquets embarqués --------------------------------------------------
 const packages = new Set([NATIVE]);

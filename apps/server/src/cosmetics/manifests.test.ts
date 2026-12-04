@@ -1,21 +1,29 @@
-import { catalogFrom } from '@jeux/cosmetics';
-import { loadManifests, loadSeasons } from '@jeux/cosmetics/node';
 import { describe, expect, it } from 'vitest';
 import { CATALOG, SEASONS } from './catalog.js';
 
 /**
- * Lot 0 (0.a) : les manifestes JSON générés depuis `catalog.ts` décrivent EXACTEMENT le même
- * catalogue (mêmes identifiants, prix, raretés et apparences, même ordre). Garde-fou de la bascule
- * de l'étape 0.b, où `catalog.ts` disparaîtra au profit des manifestes.
+ * Lot 0 : le catalogue est lu dans les manifestes JSON (packages/cosmetics/manifests). Garde-fou
+ * des comptes existants : identifiants, emplacements, raretés et prix figés (instantané) — un
+ * inventaire ou un équipement en base désigne toujours le même objet, au même prix.
  */
-describe('manifestes et catalogue', () => {
-  it('les manifestes reproduisent le catalogue à l’identique', () => {
-    const { manifests, rejected } = loadManifests();
-    expect(rejected).toEqual([]);
-    expect(catalogFrom(manifests)).toEqual(CATALOG);
+describe('catalogue lu dans les manifestes', () => {
+  it('identifiants, emplacements, raretés et prix inchangés', () => {
+    expect(
+      CATALOG.map((i) => ({
+        id: i.id,
+        slot: i.slot,
+        rarity: i.rarity,
+        season: i.season,
+        limited: i.limited,
+        payingOnly: i.payingOnly,
+        priceJetons: i.priceJetons,
+        priceEclats: i.priceEclats,
+        isDefault: i.isDefault ?? false,
+      })),
+    ).toMatchSnapshot();
   });
 
-  it('les saisons sont les mêmes', () => {
-    expect(loadSeasons()).toEqual(SEASONS);
+  it('saisons inchangées', () => {
+    expect(SEASONS).toMatchSnapshot();
   });
 });

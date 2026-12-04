@@ -13,6 +13,7 @@ COPY apps/server/package.json apps/server/
 COPY packages/chess-core/package.json packages/chess-core/
 COPY packages/ludo-core/package.json packages/ludo-core/
 COPY packages/protocol/package.json packages/protocol/
+COPY packages/cosmetics/package.json packages/cosmetics/
 RUN npm ci --ignore-scripts
 
 COPY . .
@@ -28,6 +29,8 @@ ENV NODE_ENV=production \
     WEB_DIST=/app/web
 COPY --from=build /app/apps/server/dist/server.mjs ./server.mjs
 COPY --from=build /app/apps/server/dist/licenses ./licenses
+# Cosmétiques : manifestes JSON, saisons et licences, lus au démarrage (à côté de server.mjs).
+COPY --from=build /app/apps/server/dist/cosmetics ./cosmetics
 # Argon2id : seul module natif, laissé hors du bundle (binaire musl installé par npm ci).
 COPY --from=build /app/node_modules/@node-rs ./node_modules/@node-rs
 COPY --from=build /app/apps/web/dist ./web

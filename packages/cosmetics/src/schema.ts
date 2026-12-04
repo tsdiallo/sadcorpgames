@@ -30,17 +30,26 @@ const hex = z.string().regex(/^#[0-9a-f]{6}$/, 'couleur attendue au format #rrgg
 const unit = z.number().min(0).max(1);
 const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'identifiant en kebab-case minuscule');
 
+/** Matériau d'une pièce ou d'un pion (MeshStandardMaterial, ou physique pour les finitions). */
 export const matStyleSchema = z.strictObject({
   color: hex.optional(),
   roughness: unit,
   metalness: unit,
   emissive: hex.optional(),
   emissiveIntensity: z.number().min(0).max(2).optional(),
+  /** Vernis (0–1) : couche brillante par-dessus la matière (laque, porcelaine, galet poli). */
   clearcoat: unit.optional(),
+  /** Irisation (0–1) : reflets changeants de la nacre ou d'une bulle de savon. */
   iridescence: unit.optional(),
+  /** Reflet satiné (0–1), couleur facultative : tissu, velours. */
   sheen: unit.optional(),
   sheenColor: hex.optional(),
+  /** Force des reflets de l'environnement (défaut 1 dès qu'une finition en a besoin). */
   envIntensity: z.number().min(0).max(2).optional(),
+  /**
+   * Pions sans couleur propre : mélange la couleur de l'équipe vers `color` (0–1), par exemple vers
+   * un blanc nacré, sans perdre la couleur qui identifie le joueur.
+   */
   tint: z.strictObject({ color: hex, amount: unit }).optional(),
 });
 

@@ -2,13 +2,35 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALLOWED_LICENCES, seasonSchema, type Manifest, type Season } from './schema';
+import { catalogFrom, type CatalogItem } from './catalog-item';
 import { validateManifest } from './validate';
 
-/** Racine du paquet (manifests/, assets/, seasons.json, ASSETS_LICENCES.md à la racine du dépôt). */
-export const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+/**
+ * Où lire les données (manifests/, seasons.json, assets/, ASSETS_LICENCES.md) :
+ * - `COSMETICS_DIR` si défini ;
+ * - sinon un dossier `cosmetics/` à côté du fichier exécuté : le serveur empaqueté
+ *   (dist/server.mjs) les y trouve, copiés par apps/server/build.mjs ;
+ * - sinon le paquet lui-même (développement, tests).
+ */
+const here = dirname(fileURLToPath(import.meta.url));
+const repoLayout = {
+  root: join(here, '..'),
+  licences: join(here, '..', '..', '..', 'ASSETS_LICENCES.md'),
+};
+function dataRoot(): { root: string; licences: string } {
+  const env = process.env['COSMETICS_DIR'];
+  if (env) return { root: env, licences: join(env, 'ASSETS_LICENCES.md') };
+  const bundled = join(here, 'cosmetics');
+  if (existsSync(join(bundled, 'manifests'))) {
+    return { root: bundled, licences: join(bundled, 'ASSETS_LICENCES.md') };
+  }
+  return repoLayout;
+}
+const data = dataRoot();
+export const PACKAGE_DIR = data.root;
 export const MANIFESTS_DIR = join(PACKAGE_DIR, 'manifests');
 export const ASSETS_DIR = join(PACKAGE_DIR, 'assets');
-export const LICENCES_FILE = join(PACKAGE_DIR, '..', '..', 'ASSETS_LICENCES.md');
+export const LICENCES_FILE = data.licences;
 
 export function loadSeasons(file = join(PACKAGE_DIR, 'seasons.json')): Season[] {
   return seasonSchema.array().parse(JSON.parse(readFileSync(file, 'utf8')));
@@ -69,6 +91,10 @@ export interface LoadResult {
 /** Charge et valide tous les manifestes d'un dossier. Ne lève jamais d'exception. */
 export function loadManifests(dir = MANIFESTS_DIR): LoadResult {
   const result: LoadResult = { manifests: [], rejected: [] };
+  if (!existsSync(dir)) {
+    result.rejected.push({ file: dir, errors: ['dossier des manifestes introuvable'] });
+    return result;
+  }
   let seasons: Season[] = [];
   try {
     seasons = loadSeasons();
@@ -128,4 +154,22 @@ export function checkLicences(
     if (!e.source) errors.push(`${e.file} : source manquante`);
   }
   return errors;
+}
+
+export interface LoadedCatalog {
+  items: CatalogItem[];
+  seasons: Season[];
+  rejected: LoadResult['rejected'];
+}
+
+/** Catalogue prêt à servir : manifestes valides, triés, et saisons. Ne lève jamais d'exception. */
+export function loadCatalog(dir = MANIFESTS_DIR): LoadedCatalog {
+  const { manifests, rejected } = loadManifests(dir);
+  let seasons: Season[] = [];
+  try {
+    seasons = loadSeasons();
+  } catch {
+    // déjà signalé par loadManifests
+  }
+  return { items: catalogFrom(manifests), seasons, rejected };
 }
