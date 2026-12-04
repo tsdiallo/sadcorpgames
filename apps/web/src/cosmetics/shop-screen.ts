@@ -3,12 +3,14 @@ import { h, replace } from '../ui/dom';
 import { play, setSoundPack, unlock } from '../ui/sound';
 import { toast } from '../ui/toast';
 import { packsSection } from '../payments/packs';
+import { openItemPreview, previewLook } from './item-preview';
 import { applyMySounds } from './looks';
 import {
   RARITY_LABEL,
   SLOT_LABEL,
   applyEquip,
   loadCosmetics,
+  trialGame,
   type CatalogItem,
   type CosmeticsState,
   type Slot,
@@ -44,7 +46,7 @@ const AVAILABILITY_LABEL: Record<CatalogItem['availability'], string> = {
   default: 'Inclus',
 };
 
-export const shopScreen: ScreenFactory = (root) => {
+export const shopScreen: ScreenFactory = (root, ctx) => {
   let disposed = false;
   let slot: Slot = 'chess-board';
   let season = 'all';
@@ -222,6 +224,32 @@ export const shopScreen: ScreenFactory = (root) => {
             '▶ Écouter',
           ),
         );
+      }
+      if (previewLook(item)) {
+        const game = trialGame(item);
+        const tryIt = game
+          ? (): void => ctx.navigate(`/${game}?essai=${encodeURIComponent(item.id)}`)
+          : undefined;
+        actions.push(
+          h(
+            'button',
+            {
+              class: 'btn btn-small',
+              type: 'button',
+              onclick: () => void openItemPreview(item, tryIt),
+            },
+            'Aperçu 3D',
+          ),
+        );
+        if (tryIt) {
+          actions.push(
+            h(
+              'button',
+              { class: 'btn btn-small', type: 'button', onclick: tryIt },
+              'Essayer en partie',
+            ),
+          );
+        }
       }
       const prices = [
         item.priceJetons ? `${item.priceJetons} Jetons` : null,

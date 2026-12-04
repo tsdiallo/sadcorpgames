@@ -116,6 +116,10 @@ export function styleOf(itemId: string | undefined): Style | null {
  */
 export function myStyle<S extends Slot>(slot: S): Extract<Style, { slot: S }> | null {
   if (!state) return null;
+  // Essai en partie (Lot 1.3) : l'objet essayé remplace l'équipement de SON emplacement, ici
+  // seulement (rien n'est équipé ni enregistré côté serveur).
+  const tried = trial ? state.items.find((i) => i.id === trial) : undefined;
+  if (tried && tried.slot === slot) return tried.style as Extract<Style, { slot: S }>;
   if (BENCH === 'legendary') {
     // L'objet le plus rare de l'emplacement (légendaire s'il existe, sinon épique…).
     const order: Rarity[] = ['legendaire', 'epique', 'rare', 'commun'];
@@ -153,6 +157,41 @@ export function cosmeticsReady(ms = 1500): Promise<void> {
 
 export function applyEquip(loadout: Partial<Record<Slot, string>>): void {
   if (state) state = { ...state, loadout };
+}
+
+// --- Essai en partie (Lot 1.3) -------------------------------------------------------------------
+let trial: string | null = null;
+
+/**
+ * Essaie un objet du catalogue dans une partie locale, sans l'équiper : purement visuel (aucun
+ * effet sur le jeu), jamais envoyé au serveur ; la partie d'essai n'est pas enregistrée.
+ */
+export function startTrial(itemId: string): CatalogItem | null {
+  const item = state?.items.find((i) => i.id === itemId) ?? null;
+  trial = item && trialGame(item) ? item.id : null;
+  return trial ? item : null;
+}
+
+export function endTrial(): void {
+  trial = null;
+}
+
+export function trialItem(): CatalogItem | null {
+  return (trial && state?.items.find((i) => i.id === trial)) || null;
+}
+
+/** Jeu où essayer un objet (null : rien à voir en partie, comme un cadre de profil). */
+export function trialGame(item: Pick<CatalogItem, 'slot'>): 'chess' | 'ludo' | null {
+  switch (item.slot) {
+    case 'ludo-board':
+    case 'ludo-tokens':
+    case 'dice':
+      return 'ludo';
+    case 'frame':
+      return null;
+    default:
+      return 'chess';
+  }
 }
 
 export function benchActive(): boolean {

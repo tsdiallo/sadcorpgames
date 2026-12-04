@@ -1703,6 +1703,33 @@ dialog .btn-row {
   margin-left: auto;
 }
 
+/* Aperçu 3D d'un objet de la boutique (Lot 1.3) : la vraie scène de jeu, dans un dialogue. */
+dialog.item-preview {
+  width: min(720px, calc(100vw - 24px));
+  padding: 16px;
+}
+
+.item-preview-stage {
+  position: relative;
+  height: min(60vh, 520px);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-2);
+  touch-action: none;
+}
+
+.item-preview-stage canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Partie d'essai : le bandeau ne recouvre jamais le plateau. */
+.trial-banner {
+  position: relative;
+  margin: 8px;
+}
+
 .balances {
   display: flex;
   flex-wrap: wrap;

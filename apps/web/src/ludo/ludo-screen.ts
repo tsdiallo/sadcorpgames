@@ -20,7 +20,15 @@ import {
 import { playerCountHelp, presentColors } from './help';
 import { announce, prefersReducedMotion } from '../a11y/live';
 import { ludoLook } from '../cosmetics/looks';
-import { benchActive } from '../cosmetics/store';
+import {
+  benchActive,
+  endTrial,
+  loadCosmetics,
+  startTrial,
+  trialGame,
+  trialItem,
+} from '../cosmetics/store';
+import { trialBanner } from '../cosmetics/trial-banner';
 import { clearLudoGame, loadLudoGame, saveLudoGame } from '../persist/ludo-save';
 import { readJson, writeJson } from '../persist/storage';
 import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from '../router';
@@ -65,13 +73,15 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
   };
   const startGame = (game: LudoGameState, online?: OnlineContext): void =>
     show(() => gameScreen(root, ctx, game, startSetup, online));
-  const startSetup = (): void =>
+  const startSetup = (): void => {
+    endTrial();
     show(() =>
       setupScreen(root, startGame, {
         create: (options) => void createRoom(options),
         join: (code) => ctx.navigate(`/ludo/room/${code}`),
       }),
     );
+  };
 
   // --- En ligne (étape E)
   let offRounds: (() => void) | null = null;
@@ -140,6 +150,8 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
   };
 
   const roomCode = ctx.route['code'];
+  const essai = ctx.params.get('essai');
+  let disposed = false;
   if (roomCode) {
     joinRoomFlow({
       root,
@@ -155,6 +167,37 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
       },
       enter: enterRoom,
     });
+  } else if (essai) {
+    // Essai d'un objet de la boutique (Lot 1.3) : toi contre l'ordinateur, jamais enregistré.
+    replace(
+      root,
+      h(
+        'div',
+        { class: 'loader', role: 'status' },
+        h('div', { class: 'loader-bar' }),
+        'Préparation de l’essai…',
+      ),
+    );
+    void loadCosmetics().then(() => {
+      if (disposed) return;
+      const item = startTrial(essai);
+      if (!item || trialGame(item) !== 'ludo') {
+        startSetup();
+        toast('Cet objet ne s’essaie pas au Ludo.');
+        return;
+      }
+      const [me = 'red', other = 'yellow'] = presentColors(2);
+      startGame(
+        createLudoGame({
+          id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()),
+          playerCount: 2,
+          seats: [
+            { color: me, type: 'human' },
+            { color: other, type: 'ai', aiLevel: 'easy' },
+          ],
+        }),
+      );
+    });
   } else if (ctx.params.get('resume') === '1') {
     const saved = loadLudoGame();
     if (saved) startGame(saved);
@@ -167,7 +210,9 @@ export const ludoScreen: ScreenFactory = (root, ctx) => {
   }
   return {
     unmount: () => {
+      disposed = true;
       active?.unmount();
+      endTrial();
       // Navigation hors de la salle : déconnexion sans libérer le siège (gardé 3 min).
       session?.dispose();
       session = null;
@@ -606,6 +651,8 @@ function gameScreen(
   online?: OnlineContext,
 ): Screen {
   const store = createLudoStore(initial);
+  /** Partie d'essai d'un objet de la boutique : rien n'est enregistré (Lot 1.3). */
+  const trial = online ? null : trialItem();
   // Humains sur cet appareil (hotseat) ; en ligne, seul ce joueur agit ici.
   const humans = online
     ? [online.color]
@@ -786,6 +833,7 @@ function gameScreen(
   });
   if (chat) layout.element.append(chat.dialog);
   replace(root, layout.element);
+  if (trial) layout.element.prepend(trialBanner(trial, () => ctx.navigate('/boutique')));
 
   // --- Vue 3D
   let view: LudoView;
@@ -1128,7 +1176,7 @@ function gameScreen(
     if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
     if (state.game === previous.game) return;
     const g = state.game;
-    if (!online) saveLudoGame(g); // en ligne, la partie vit sur le serveur
+    if (!online && !trial) saveLudoGame(g); // en ligne, la partie vit sur le serveur
     view.setSelectable([]);
     const live = eventSource.feed(g).live;
     view.update(g, live);
@@ -1218,7 +1266,7 @@ function gameScreen(
         }));
       busy = false;
       if (!ok) return;
-      clearLudoGame();
+      if (!trial) clearLudoGame();
       onNewGame();
     })();
   });
@@ -1236,7 +1284,7 @@ function gameScreen(
   if (arrival && initial.phase === 'game-over') arrival.hidden = true;
   if (arrival) window.setTimeout(() => arrival.classList.add('is-leaving'), 3200);
   if (arrival) window.setTimeout(() => (arrival.hidden = true), 3700);
-  if (!online) saveLudoGame(initial);
+  if (!online && !trial) saveLudoGame(initial);
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
       const game = restoreLudoGame(e.state);
@@ -1284,7 +1332,7 @@ function gameScreen(
         online.session.leave();
         return true;
       }
-      if (game().phase === 'game-over') return true;
+      if (trial || game().phase === 'game-over') return true;
       busy = true;
       const ok = await confirmDialog({
         title: 'Quitter vers l’accueil ?',

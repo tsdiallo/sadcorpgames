@@ -13,7 +13,15 @@ import {
 } from '@jeux/chess-core';
 import { announce, prefersReducedMotion } from '../a11y/live';
 import { chessLook } from '../cosmetics/looks';
-import { benchActive } from '../cosmetics/store';
+import {
+  benchActive,
+  endTrial,
+  loadCosmetics,
+  startTrial,
+  trialGame,
+  trialItem,
+} from '../cosmetics/store';
+import { trialBanner } from '../cosmetics/trial-banner';
 import { clearChessGame, loadChessGame, saveChessGame } from '../persist/chess-save';
 import { loadChessSettings, saveChessSettings, type ChessSettings } from '../persist/settings';
 import { errorScreen, type Screen, type ScreenContext, type ScreenFactory } from '../router';
@@ -71,13 +79,15 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
         online,
       ),
     );
-  const startSetup = (): void =>
+  const startSetup = (): void => {
+    endTrial();
     show(() =>
       setupScreen(root, startGame, {
         create: (hostColor, aiLevel, clock) => void createRoom(hostColor, aiLevel, clock),
         join: (code) => ctx.navigate(`/chess/room/${code}`),
       }),
     );
+  };
 
   // --- En ligne (étape E)
   let offRounds: (() => void) | null = null;
@@ -154,6 +164,8 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
 
   const roomCode = ctx.route['code'];
   const fen = ctx.params.get('fen');
+  const essai = ctx.params.get('essai');
+  let disposed = false;
   if (roomCode) {
     joinRoomFlow({
       root,
@@ -177,6 +189,19 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
       );
     }
     if (game) startGame(game);
+  } else if (essai) {
+    // Essai d'un objet de la boutique (Lot 1.3) : partie à deux sur l'appareil, jamais enregistrée.
+    show(() => loadingScreen(root, 'Préparation de l’essai…'));
+    void loadCosmetics().then(() => {
+      if (disposed) return;
+      const item = startTrial(essai);
+      if (!item || trialGame(item) !== 'chess') {
+        startSetup();
+        toast('Cet objet ne s’essaie pas aux échecs.');
+        return;
+      }
+      startGame(createGame({ id: newId(), mode: 'local-hotseat' }));
+    });
   } else if (ctx.params.get('resume') === '1') {
     const saved = loadChessGame();
     if (saved) startGame(saved);
@@ -190,7 +215,9 @@ export const chessScreen: ScreenFactory = (root, ctx) => {
 
   return {
     unmount: () => {
+      disposed = true;
       active?.unmount();
+      endTrial();
       // Navigation hors de la salle (retour navigateur…) : on se déconnecte sans libérer le siège,
       // qui reste gardé 3 minutes côté serveur.
       session?.dispose();
@@ -288,6 +315,8 @@ function gameScreen(
 ): Screen {
   const settings: ChessSettings = loadChessSettings();
   const store = createChessStore(initial);
+  /** Partie d'essai d'un objet de la boutique : rien n'est enregistré (Lot 1.3). */
+  const trial = online ? null : trialItem();
 
   // Mode IA : couleur de l'ordinateur, de l'humain, et niveau.
   const ai = initial.mode === 'ai' ? aiColor(initial) : null;
@@ -408,6 +437,7 @@ function gameScreen(
   });
   if (chat) layout.element.append(chat.dialog);
   replace(root, layout.element);
+  if (trial) layout.element.prepend(trialBanner(trial, () => ctx.navigate('/boutique')));
 
   // --- Vue 3D
   let view: ChessView;
@@ -671,7 +701,7 @@ function gameScreen(
     const game = state.game;
     const prev = previous.game;
     // En ligne, la partie vit sur le serveur : rien n'est sauvegardé localement.
-    if (!online) saveChessGame(game);
+    if (!online && !trial) saveChessGame(game);
 
     const positionChanged = game.fen !== prev.fen || game.moves.length !== prev.moves.length;
     if (positionChanged) {
@@ -978,7 +1008,7 @@ function gameScreen(
           });
           if (!ok) return;
         }
-        clearChessGame();
+        if (!trial) clearChessGame();
         callbacks.onNewGame();
       }),
   );
@@ -1050,7 +1080,7 @@ function gameScreen(
         online.session.leave();
         return true;
       }
-      if (game.status !== 'playing' || game.moves.length === 0) return true;
+      if (trial || game.status !== 'playing' || game.moves.length === 0) return true;
       busy = true;
       const ok = await confirmDialog({
         title: 'Quitter vers l’accueil ?',
