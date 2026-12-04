@@ -110,6 +110,25 @@ export const guestNameSchema = z.string().max(80);
  * serveur), phrases rapides et réactions. Phrases et réactions ne permettent aucun texte libre :
  * elles restent disponibles pour tous, invités compris, même quand le chat libre est coupé.
  */
+/** Lot 5, voix : description de session WebRTC (offre ou réponse) relayée telle quelle. */
+const voiceDescriptionSchema = z.object({
+  type: z.enum(['offer', 'answer']),
+  sdp: z.string().max(20000),
+});
+/** Candidat ICE relayé tel quel (vide : fin des candidats). */
+const voiceCandidateSchema = z.object({
+  candidate: z.string().max(1000),
+  sdpMid: z.string().max(64).nullable().optional(),
+  sdpMLineIndex: z.number().int().min(0).max(64).nullable().optional(),
+  usernameFragment: z.string().max(256).nullable().optional(),
+});
+const iceServerSchema = z.object({
+  urls: z.array(z.string().max(300)).min(1).max(8),
+  username: z.string().max(300).optional(),
+  credential: z.string().max(300).optional(),
+});
+export type IceServer = z.infer<typeof iceServerSchema>;
+
 export const CHAT_MAX = 200;
 export const QUICK_PHRASES = {
   bravo: 'Bien joué !',
@@ -207,6 +226,18 @@ const otherClientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('chat_report'),
     seat: z.union([chessColor, ludoColor]),
     reason: z.enum(REPORT_REASONS),
+  }),
+  /**
+   * Lot 5, voix : rejoindre ou quitter la voix de la salle. Réservée aux comptes connectés, avec
+   * l'accord explicite de chacun (les autres peuvent voir son adresse IP).
+   */
+  z.object({ type: z.literal('voice_join'), on: z.boolean() }),
+  /** Signalisation WebRTC vers un autre joueur de la voix (relayée par le serveur). */
+  z.object({
+    type: z.literal('voice_signal'),
+    to: z.union([chessColor, ludoColor]),
+    description: voiceDescriptionSchema.optional(),
+    candidate: voiceCandidateSchema.optional(),
   }),
   /** Salle d'attente, invité seulement : changer le nom affiché aux autres. */
   z.object({ type: z.literal('set_name'), name: guestNameSchema }),
@@ -358,6 +389,11 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
       .object({ free: z.boolean(), on: z.array(seatSchema), muted: z.array(seatSchema) })
       .optional(),
     /**
+     * Lot 5, voix (salles à plusieurs humains) : `allowed` faux pour un invité (jamais de voix
+     * sans compte) ; `on` : sièges qui ont rejoint la voix.
+     */
+    voice: z.object({ allowed: z.boolean(), on: z.array(seatSchema) }).optional(),
+    /**
      * Lot 3, présence vivante (salles à plusieurs humains) : `allowed` faux avec une pendule
      * rapide ; `votes` : sièges qui l'acceptent ; `active` : tous l'acceptent.
      */
@@ -470,6 +506,22 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat_reaction'), seat: seatSchema, reaction: reactionSchema }),
   /** Signalement bien reçu. */
   z.object({ type: z.literal('chat_reported'), seat: seatSchema }),
+  /**
+   * Lot 5 : serveurs ICE pour la voix (STUN public, et relais TURN avec des identifiants
+   * temporaires quand il est configuré). `relay` : un relais est disponible.
+   */
+  z.object({
+    type: z.literal('voice_config'),
+    iceServers: z.array(iceServerSchema).max(8),
+    relay: z.boolean(),
+  }),
+  /** Signalisation WebRTC venant d'un autre joueur de la voix. */
+  z.object({
+    type: z.literal('voice_signal'),
+    from: seatSchema,
+    description: voiceDescriptionSchema.optional(),
+    candidate: voiceCandidateSchema.optional(),
+  }),
   /** Lot 3 : signal de présence vivante d'un autre joueur (jamais envoyé à son auteur). */
   z.object({
     type: z.literal('live_signal'),

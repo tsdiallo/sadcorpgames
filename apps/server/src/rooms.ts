@@ -1,3 +1,4 @@
+import { RoomVoice, type VoiceMessage } from './voice/room-voice.js';
 import { RoomChat, type ChatMessage } from './chat/room-chat.js';
 import type { ChatReportStore } from './chat/reports.js';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
@@ -112,6 +113,14 @@ export abstract class Room {
   /** Lot 4 : chat de la salle (en mémoire seulement). */
   readonly chat = new RoomChat({
     where: () => ({ code: this.code, game: this.game }),
+    members: () => this.members,
+    humanSeats: () => this.capacity(),
+    send: (m, message) => (m as Member).conn?.send(message),
+    reject: (m, message) => this.reject(m as Member, 'not-allowed', message),
+    changed: () => this.broadcastRoomState(),
+  });
+  /** Voix de la salle (lot 5) : comptes seulement, signalisation relayée, jamais le son. */
+  readonly voice = new RoomVoice({
     members: () => this.members,
     humanSeats: () => this.capacity(),
     send: (m, message) => (m as Member).conn?.send(message),
@@ -477,6 +486,7 @@ export abstract class Room {
     if (this.started && !this.isOver()) this.onMemberBack(member);
     this.broadcastRoomState();
     this.chat.sendHistory(member);
+    this.voice.sendConfig(member);
     if (this.started) {
       this.sendState(member);
       this.armTurnTimer(); // le délai d'inactivité reprend quand le joueur au trait revient
@@ -735,6 +745,16 @@ export abstract class Room {
     return chat ? { chat } : {};
   }
 
+  private voiceState(m: Member): { voice?: NonNullable<ReturnType<RoomVoice['info']>> } {
+    const voice = this.voice.info(m);
+    return voice ? { voice } : {};
+  }
+
+  /** Signalisation de la voix : hors du budget des actions de jeu (rafales de candidats ICE). */
+  voiceSignal(member: Member, message: Extract<VoiceMessage, { type: 'voice_signal' }>): void {
+    this.voice.handle(member, message);
+  }
+
   protected livePresenceAllowed(): boolean {
     return true;
   }
@@ -870,6 +890,7 @@ export abstract class Room {
     if (member.graceTimer) clearTimeout(member.graceTimer);
     this.rematchVotes.delete(member.seat);
     this.liveVotes.delete(member);
+    this.voice.remove(member);
     const i = this.members.indexOf(member);
     if (i >= 0) this.members.splice(i, 1);
     if (member.userId) this.onPresence?.([member.userId]);
@@ -977,6 +998,7 @@ export abstract class Room {
         ...(this.locked ? { locked: true } : {}),
         ...(live ? { livePresence: live } : {}),
         ...this.chatState(m),
+        ...this.voiceState(m),
         ...(free.length ? { freeSeats: free } : {}),
         ...this.roomExtras(),
         ...(series ? { series } : {}),
@@ -1019,6 +1041,8 @@ export abstract class Room {
       return this.hostAction(member, message);
     }
     if (message.type.startsWith('chat_')) return this.chat.handle(member, message as ChatMessage);
+    if (message.type.startsWith('voice_'))
+      return this.voice.handle(member, message as VoiceMessage);
     if (message.type === 'live_presence') return this.livePresenceVote(member, message.on);
     if (message.type === 'live_signal') return this.liveSignal(member, message);
     const id = 'actionId' in message ? message.actionId : undefined;
@@ -1093,6 +1117,7 @@ export abstract class Room {
   dispose(): void {
     this.disposed = true;
     this.chat.clear();
+    this.voice.clear();
     for (const t of this.reservations.values()) clearTimeout(t);
     this.reservations.clear();
     if (this.turnTimer) clearTimeout(this.turnTimer);

@@ -264,6 +264,11 @@ export class ClientConnection implements Connection {
       if (this.room && this.member) this.room.liveSignal(this.member, message);
       return;
     }
+    // Voix : rafales de candidats ICE, limitées par la salle (hors budget des actions de jeu).
+    if (message.type === 'voice_signal') {
+      if (this.room && this.member) this.room.voiceSignal(this.member, message);
+      return;
+    }
     if (!this.limits.game.take(this.rateKey)) {
       this.send({ type: 'error', code: 'rate-limited', message: 'Trop de messages.' });
       return this.penalize();
