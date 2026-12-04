@@ -89,11 +89,11 @@ const MATE_MOVE_MS = 540;
 const KING_FALL_MS = 680;
 /** Promotion : transformation lumineuse (gerbe claire et flash), dans les courbes communes. */
 const PROMOTE_STYLE: ParticleStyle = {
-  color: '#fff1b8',
-  count: 54,
-  size: 0.06,
-  spread: 0.95,
-  durationMs: 620,
+  color: '#ffc83d',
+  count: 70,
+  size: 0.08,
+  spread: 1.05,
+  durationMs: 650,
 };
 const CAPTURE_MS = 320;
 const TURN_MS = 650;
@@ -521,7 +521,7 @@ export class ChessView {
     }
     // Roi mat : il reste couché.
     const king = this.fallen ? this.pieces.get(this.fallen) : undefined;
-    if (king) king.rotation.z = KING_DOWN;
+    if (king && this.fallen) king.rotation.z = KING_DOWN * fallDirection(this.fallen);
     this.refreshLiving();
     this.stage.markDirty();
   }
@@ -662,7 +662,7 @@ export class ChessView {
       // Transformation lumineuse : flash et gerbe claire (pour tous), la nouvelle pièce jaillit.
       const at = squareToWorld(move.to);
       const owner = this.fxOwner(move.color);
-      this.fx.flash(at, PROMOTE_STYLE.color, owner, 1.2);
+      this.fx.flash(at, PROMOTE_STYLE.color, owner, 1.6);
       this.fx.burst({ x: at.x, y: 0.1, z: at.z }, PROMOTE_STYLE, 'moment', owner);
       play('promote');
       await this.stage.tweens.run(
@@ -678,7 +678,7 @@ export class ChessView {
     this.sync(move.fenAfter);
   }
 
-  /** Mat : le roi vaincu bascule et se couche (ressort amorti des courbes communes). */
+  /** Mat : le roi vaincu bascule vers le bord et se couche (ressort amorti des courbes communes). */
   private async fellKing(square: Square): Promise<void> {
     const king = this.pieces.get(square);
     this.fallen = square;
@@ -686,7 +686,7 @@ export class ChessView {
     await this.stage.tweens.run(
       this.stage.reducedMotion ? 0 : KING_FALL_MS,
       (k) => {
-        king.rotation.z = KING_DOWN * settle(k);
+        king.rotation.z = KING_DOWN * fallDirection(square) * settle(k);
         this.stage.markDirty();
       },
       (t) => t,
@@ -800,6 +800,14 @@ function squareFrame(innerHalf: number, outerHalf: number): BufferGeometry {
 
 /** Roi mat couché : basculé presque à plat sur le côté. */
 const KING_DOWN = Math.PI * 0.47;
+
+/**
+ * Le roi tombe sur le côté, vers le bord de l'échiquier le plus proche (colonnes a–d : vers a,
+ * e–h : vers h), jamais sur ses propres pièces du centre. Rotation z positive : vers la colonne a.
+ */
+function fallDirection(square: Square): number {
+  return squareToWorld(square).x >= 0 ? -1 : 1;
+}
 
 /** Case du roi d'un camp dans une position (null s'il n'y en a pas). */
 function matedKing(fen: string, color: Color): Square | null {

@@ -2,8 +2,8 @@ import { impact, momentMs } from './motion';
 import type { TensionHost } from './tension';
 
 /**
- * Bannière d'un moment fort (Lot 4) : « Combo ×2 » au Ludo. Un court texte au-dessus du plateau,
- * jamais la couleur seule (le texte dit tout ; la couleur du joueur n'est qu'un liseré). Elle dure
+ * Bannière d'un moment fort (Lot 4) : « Combo ×2 » au Ludo. Un court texte en haut du cadre, hors
+ * du plateau (aucune case ni pièce cachée), jamais la couleur seule (le texte dit tout ; la couleur du joueur n'est qu'un liseré). Elle dure
  * moins de 1,5 s, se passe d'un tap comme les animations, et ne capte aucun pointeur.
  * Lecteurs d'écran : `role="status"`, lue une fois.
  */
@@ -25,7 +25,7 @@ export function showMomentBanner(host: TensionHost, text: string, accent: string
         const enter = Math.min(1, k / 0.25);
         const scale = still ? 1 : 0.6 + 0.4 * impact(enter);
         el.style.opacity = String(k < 0.75 ? Math.min(1, enter * 1.5) : (1 - k) / 0.25);
-        el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+        el.style.transform = `translate(-50%, 0) scale(${scale.toFixed(3)})`;
       },
       (t) => t,
     )
