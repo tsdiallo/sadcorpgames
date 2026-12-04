@@ -5,5 +5,5 @@
     "types": ["vite/client", "node"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["src", "scripts", "visual", "vite.config.ts", "playwright.config.ts"]
 }

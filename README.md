@@ -17,17 +17,18 @@ npm install
 npm run dev          # serveur de dev : http://localhost:5173
 ```
 
-| Script                 | Effet                                                        |
-| ---------------------- | ------------------------------------------------------------ |
-| `npm run dev`          | Serveur de développement Vite (front).                       |
-| `npm run build`        | Typecheck puis build de production dans `apps/web/dist`.     |
-| `npm run preview`      | Sert le build de production : http://localhost:4173          |
-| `npm test`             | Tests Vitest de tous les paquets.                            |
-| `npm run typecheck`    | `tsc` strict sur tous les paquets.                           |
-| `npm run lint`         | ESLint.                                                      |
-| `npm run format`       | Prettier (`format:check` pour vérifier sans écrire).         |
-| `npm run server`       | Serveur de jeu (WebSocket + comptes), port 8080. Lit `.env`. |
-| `npm run build:server` | Bundle du serveur : `apps/server/dist/server.cjs`.           |
+| Script                             | Effet                                                        |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `npm run dev`                      | Serveur de développement Vite (front).                       |
+| `npm run build`                    | Typecheck puis build de production dans `apps/web/dist`.     |
+| `npm run preview`                  | Sert le build de production : http://localhost:4173          |
+| `npm test`                         | Tests Vitest de tous les paquets.                            |
+| `npm run typecheck`                | `tsc` strict sur tous les paquets.                           |
+| `npm run lint`                     | ESLint.                                                      |
+| `npm run test:visual -w @jeux/web` | Régression visuelle des cosmétiques (Playwright, local).     |
+| `npm run format`                   | Prettier (`format:check` pour vérifier sans écrire).         |
+| `npm run server`                   | Serveur de jeu (WebSocket + comptes), port 8080. Lit `.env`. |
+| `npm run build:server`             | Bundle du serveur : `apps/server/dist/server.cjs`.           |
 
 `npm install` copie aussi le moteur Stockfish dans `apps/web/public/stockfish/` (script
 `apps/web/scripts/copy-stockfish.mjs`, relancé avant chaque `dev` et `build`, voir « Stockfish »).
@@ -971,6 +972,27 @@ demandent des Éclats.
   2 effets, environ 40 effets ignorés en 10 s ; en émulation mobile, 14 particules par effet
   au lieu de 36, géométries stables (aucune fuite). Sur un mobile d'entrée de gamme, viser
   ≥ 30 FPS avec ce même banc.
+
+### Régression visuelle des cosmétiques
+
+Chaque vignette de la boutique (rendue depuis le modèle 3D) et deux scènes habillées (échecs,
+Ludo) sont comparées à une image de référence suivie dans le dépôt
+(`apps/web/visual/references/`). Un écart de plus de 1 % des pixels fait échouer le test ; le
+rapport liste toutes les vignettes en écart, avec l'image obtenue et la différence dans
+`apps/web/test-results/` (non suivi).
+
+```bash
+npm run test:visual -w @jeux/web          # comparer
+npm run test:visual:update -w @jeux/web   # accepter un changement voulu, puis relire les images
+```
+
+- Uniquement en local : un Vite dédié (port 5174) sert la page de banc
+  `apps/web/visual/banc.html`, hors build ; aucune requête vers un serveur distant, aucun compte.
+- Rendu reproductible : Chrome installé sur la machine (`channel: 'chrome'`, aucun navigateur
+  téléchargé), WebGL logiciel SwiftShader, échelle 1, animations réduites, hasard à graine fixe et
+  horloge figée pour les effets de particules.
+- Les références dépendent du moteur de rendu : les régénérer après une mise à jour de Chrome ou
+  de Three.js si tout change d'un bloc, en vérifiant les images avant de les commiter.
 
 ## Phase 3 — G8 : paiements réels
 

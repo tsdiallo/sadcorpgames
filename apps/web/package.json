@@ -13,7 +13,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "calibrate": "node scripts/calibrate-levels.ts"
+    "calibrate": "node scripts/calibrate-levels.ts",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots"
   },
   "dependencies": {
     "@jeux/chess-core": "0.1.0",
@@ -24,6 +26,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@types/three": "0.187.0",
     "vite": "8.4.0"
   }

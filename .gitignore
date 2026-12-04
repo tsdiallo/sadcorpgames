@@ -11,3 +11,7 @@ apps/web/public/stockfish/
 # Préproduction TLS : autorité locale de Caddy (régénérée), résultats des tests de charge
 deploy/caddy-root.crt
 .loadtest/
+
+# Régression visuelle (Playwright) : résultats locaux, les références restent suivies
+apps/web/test-results/
+apps/web/playwright-report/

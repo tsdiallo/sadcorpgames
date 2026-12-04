@@ -2675,3 +2675,20 @@ dialog.end-screen {
 .chat-row-actions {
   display: contents;
 }
+
+/* Banc visuel (développement, /visual/banc.html) : grille fixe pour les captures Playwright. */
+.banc-grille {
+  display: grid;
+  grid-template-columns: repeat(4, 240px);
+  gap: 12px;
+  padding: 12px;
+}
+.banc-grille figure {
+  margin: 0;
+  background: radial-gradient(ellipse at 50% 65%, #6a6e7c, #3a3d46 80%);
+  border-radius: 8px;
+}
+.banc-grille figcaption {
+  font: 12px/1.4 monospace;
+  padding: 4px 8px;
+}
