@@ -3597,3 +3597,47 @@ dialog.drawer::before {
 :root.in-game .die-fab.lg {
   background: #fbf8f1;
 }
+
+/* Toasts et dialogues : liseré du verre, entrée douce (refonte UI). */
+.toast,
+dialog:not(.drawer),
+.hub-menu {
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 -1px 0 var(--lg-shade),
+    var(--glass-shadow);
+}
+
+.toast {
+  border-radius: var(--radius-pill);
+  animation: card-in var(--dur) var(--ease-out) both;
+}
+
+/* Hors partie, le toast passe au-dessus de la barre de navigation flottante. */
+html:not(.in-game) .toast {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 900px) {
+  html:not(.in-game) .toast {
+    bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+dialog:not(.drawer)[open] {
+  animation: dialog-in var(--dur) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  dialog:not(.drawer)[open] {
+    animation: none;
+  }
+}
