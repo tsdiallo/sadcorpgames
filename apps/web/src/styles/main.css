@@ -2953,3 +2953,64 @@ dialog.end-screen {
     animation: none;
   }
 }
+
+/* Ludo sur téléphone (Lot 2a) : le dé est un large bouton en bas, sous le pouce. */
+.die-label {
+  display: none;
+}
+
+.die-fab.is-thumb {
+  left: 50%;
+  top: auto;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: min(300px, calc(100% - 150px));
+  min-width: 190px;
+  height: 64px;
+  padding: 0 22px 0 10px;
+  transform: translateX(-50%);
+  border-radius: 99px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: var(--weight-strong, 700);
+  color: #1a1406;
+}
+
+.die-fab.is-thumb .die-label {
+  display: inline;
+}
+
+.die-fab.is-thumb:active {
+  transform: translateX(-50%) scale(0.96);
+}
+
+/* Ludo (Lot 2a) : deux derniers coups, discrets, au-dessus des pions jouables. */
+.recent-log {
+  justify-self: center;
+  margin: 0;
+  padding: 6px 12px;
+  list-style: none;
+  border-radius: var(--radius-sm);
+  background: var(--glass-solid, rgb(14 18 32 / 80%));
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.recent-log[hidden] {
+  display: none;
+}
+
+.recent-log li:last-child {
+  color: var(--text);
+}
+
+/* Bouton du pouce visible : le contenu flottant du bas passe au-dessus de lui. */
+.die-fab.is-thumb:not([hidden]) ~ .stage-float {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}

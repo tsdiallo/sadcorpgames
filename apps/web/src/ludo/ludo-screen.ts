@@ -3,7 +3,6 @@ import {
   COLORS,
   COLOR_LETTERS,
   COLOR_NAMES_FR,
-  START_SQUARE,
   chooseAiMove,
   createLudoGame,
   finishedCount,
@@ -13,9 +12,7 @@ import {
   restoreLudoGame,
   type LudoColor,
   type LudoGameState,
-  type LudoMove,
   type SeatConfig,
-  type TokenPosition,
 } from '@jeux/ludo-core';
 import { playerCountHelp, presentColors } from './help';
 import { announce, prefersReducedMotion } from '../a11y/live';
@@ -53,6 +50,7 @@ import { LUDO_COLORS, LUDO_COLORS_ACTIVE } from './board-texture';
 import { describeEvent, describeRanks } from './describe';
 import { createLudoStore, secureDie } from './ludo-store';
 import { appendEvents, loadLog, saveLog, type LogEntry } from './move-log';
+import { describeMove, shortMove } from './move-label';
 import {
   autoMoveToken,
   dieButtonColor,
@@ -719,7 +717,18 @@ function gameScreen(
       { class: 'die-face', 'aria-hidden': 'true' },
       ...Array.from({ length: 5 }, () => h('span', { class: 'pip' })),
     ),
+    h('span', { class: 'die-label', 'aria-hidden': 'true' }, 'Lancer le dé'),
   ) as HTMLButtonElement;
+  // Téléphone (Lot 2a) : le dé devient un large bouton en bas, sous le pouce, au lieu de flotter
+  // près de l'écurie (petite cible, qui bouge avec la caméra).
+  const thumbQuery = window.matchMedia('(max-width: 700px), (pointer: coarse)');
+  const applyThumb = (): void => {
+    btnRoll.classList.toggle('is-thumb', thumbQuery.matches);
+    if (thumbQuery.matches) {
+      btnRoll.style.left = '';
+      btnRoll.style.top = '';
+    } else placeDie();
+  };
   const moveList = h('div', { class: 'move-list', role: 'group', 'aria-label': 'Pions jouables' });
   const fast = h('input', { type: 'checkbox', checked: loadFastAnimations() });
   const fastMoves = h('input', { type: 'checkbox', checked: loadFastMoves() });
@@ -729,6 +738,9 @@ function gameScreen(
   const scores = h('ul', { class: 'scores', 'aria-label': 'Pions arrivés' });
   const history = h('ol', { class: 'event-log', 'aria-label': 'Journal des coups' });
   const historyCount = h('span', { class: 'muted' });
+  // Lot 2a : les deux derniers coups restent visibles sur le plateau (le journal complet est dans
+  // le menu). Déjà dits par la région aria-live : masqués des lecteurs d'écran.
+  const recentLog = h('ol', { class: 'recent-log', 'aria-hidden': 'true' });
   // En ligne : « Tu joues Vert », en grand quelques secondes à l'arrivée.
   const arrival = online
     ? h(
@@ -792,7 +804,7 @@ function gameScreen(
       ? h('div', { class: 'status-stack' }, turnPill, timers?.element ?? null, players.strip)
       : turnPill,
     overlay: [btnRoll, liveShake, chat?.fab ?? null],
-    float: [banner?.element ?? null, arrival, handoff, resultBox, moveList],
+    float: [banner?.element ?? null, arrival, handoff, resultBox, recentLog, moveList],
     recenter: btnView,
     actions: [online ? btnResign : btnNew],
     sections: [
@@ -938,6 +950,7 @@ function gameScreen(
   /** Écurie près de laquelle flotte le bouton du dé (null : bouton masqué). */
   let dieColor: LudoColor | null = null;
   const placeDie = (): void => {
+    if (thumbQuery.matches) return; // bouton du pouce : position fixée par le CSS
     const w = stage.clientWidth;
     const hgt = stage.clientHeight;
     const p = dieColor ? view.yardScreenPoint(dieColor, w > hgt ? 'x' : 'z') : null;
@@ -948,6 +961,8 @@ function gameScreen(
     btnRoll.style.top = `${Math.min(hgt - r, Math.max(r + 60, p.y))}px`;
   };
   view.onCameraChange = placeDie;
+  thumbQuery.addEventListener('change', applyThumb);
+  applyThumb();
 
   /** Plateau tourné vers soi (en ligne), vers le joueur actif humain (option locale), ou d'origine. */
   const orient = (animate: boolean): void => {
@@ -1116,6 +1131,8 @@ function gameScreen(
   /** Journal des coups : affiché en entier (replié par défaut), gardé sur l'appareil. */
   const renderLog = (): void => {
     replace(history, ...log.map((e) => h('li', {}, e.text)));
+    replace(recentLog, ...log.slice(-2).map((e) => h('li', {}, e.text)));
+    recentLog.hidden = log.length === 0;
     historyCount.textContent = `(${log.length})`;
     history.parentElement?.scrollTo({ top: history.scrollHeight });
   };
@@ -1421,29 +1438,9 @@ function gameScreen(
       if (shakeTimer) clearTimeout(shakeTimer);
       layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
+      thumbQuery.removeEventListener('change', applyThumb);
       view.dispose();
       replace(root);
     },
   };
-}
-
-function place(color: LudoColor, pos: TokenPosition): string {
-  if (pos === 'yard') return 'écurie';
-  if (pos === 'finished') return 'arrivée';
-  if ('track' in pos) return pos.track === START_SQUARE[color] ? 'départ' : `case ${pos.track}`;
-  return `couloir ${pos.homeColumn + 1}`;
-}
-
-/** Libellé court d'un bouton de pion jouable (« R1 → case 6 », « R2 sort », « R3 → case 16 · prise »). */
-export function shortMove(color: LudoColor, m: LudoMove): string {
-  const label = `${COLOR_LETTERS[color]}${m.token + 1}`;
-  const capture = m.captures.length > 0 ? ' · prise' : '';
-  if (m.enters) return `${label} sort${capture}`;
-  return `${label} → ${place(color, m.to)}${capture}`;
-}
-
-export function describeMove(color: LudoColor, m: LudoMove): string {
-  const label = `Pion ${COLOR_LETTERS[color]}${m.token + 1}`;
-  const capture = m.captures.length > 0 ? ' — prise !' : '';
-  return `${label} : ${place(color, m.from)} → ${place(color, m.to)}${capture}`;
 }

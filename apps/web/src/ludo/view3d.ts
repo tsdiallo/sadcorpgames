@@ -210,6 +210,14 @@ export class LudoView {
   private pressed: TokenRef | null = null;
   private readonly container: HTMLElement;
   private lastSeq: number;
+  /** Dernier état recalé à l'écran (éventail des piles). */
+  private synced: LudoGameState | null = null;
+  /**
+   * Pile ouverte en éventail (clé de case) : un tap sur une pile mêlant un pion jouable et
+   * d'autres pions l'écarte, pour que le tap suivant vise le bon pion (Lot 2a).
+   */
+  private fanned: string | null = null;
+  private fanTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   /** Valeur actuellement montrée par le dé. */
   private dieValue: number | null = null;
@@ -483,6 +491,18 @@ export class LudoView {
     const color = items[0]?.ref.color;
     if (color) this.glowMat.color.set(LUDO_COLORS_ACTIVE[color]);
     const moving: TokenMesh[] = [];
+    // Prise possible (Lot 2a) : l'icône d'impact reste sur la case d'arrivée pendant tout le
+    // choix, sans attendre le survol ou l'appui long.
+    for (const item of items) {
+      const landing = item.path.at(-1);
+      if (!item.captures || landing === undefined) continue;
+      const at = toWorld(gridPointOf(item.ref.color, item.ref.token, landing));
+      const icon = new Sprite(this.impactMat);
+      icon.position.set(at.x, 1.15, at.z);
+      icon.scale.setScalar(0.6);
+      icon.renderOrder = 3;
+      this.markers.add(icon);
+    }
     for (const { ref } of items) {
       const t = this.tokens.get(`${ref.color}:${ref.token}`);
       if (!t) continue;
@@ -678,6 +698,7 @@ export class LudoView {
     if (this.disposed) return;
     this.disposed = true;
     setProbeTarget(null);
+    clearTimeout(this.fanTimer);
     this.container.removeEventListener('pointerdown', this.onTouchDown, true);
     this.container.removeEventListener('pointerup', this.onTouchUp, true);
     this.container.removeEventListener('pointercancel', this.onTouchCancel, true);
@@ -1059,7 +1080,8 @@ export class LudoView {
       });
     }
     const out = new Map<string, { x: number; z: number; scale: number }>();
-    for (const list of groups.values()) {
+    for (const [cell, list] of groups) {
+      const open = cell === this.fanned;
       list.forEach((item, i) => {
         const base = toWorld(gridPointOf(item.color, item.token, item.pos));
         const n = list.length;
@@ -1067,13 +1089,14 @@ export class LudoView {
         let dz = 0;
         if (n > 1) {
           const a = (i / n) * Math.PI * 2 + Math.PI / 4;
-          dx = Math.cos(a) * 0.2;
-          dz = Math.sin(a) * 0.2;
+          const r = open ? FAN_RADIUS : 0.2;
+          dx = Math.cos(a) * r;
+          dz = Math.sin(a) * r;
         }
         out.set(`${item.color}:${item.token}`, {
           x: base.x + dx,
           z: base.z + dz,
-          scale: n > 1 ? 0.72 : 1,
+          scale: n > 1 ? (open ? FAN_SCALE : 0.72) : 1,
         });
       });
     }
@@ -1082,6 +1105,10 @@ export class LudoView {
 
   /** Recale tous les pions et le dé sur l'état validé (aucun état final caché). */
   private sync(state: LudoGameState): void {
+    // Nouvel état : une pile ouverte en éventail se referme.
+    this.synced = state;
+    this.fanned = null;
+    clearTimeout(this.fanTimer);
     const layout = this.layout(state);
     for (const [key, t] of this.tokens) {
       const target = layout.get(key);
@@ -1169,10 +1196,63 @@ export class LudoView {
       noteEffect('feedback');
       return;
     }
+    // Pile mêlant un pion jouable et d'autres pions : le tap l'ouvre en éventail.
+    const touched = hits[0]?.object.userData as TokenRef | undefined;
+    const stack = touched && hits[0]?.object !== this.die ? this.stackWithPlayable(touched) : null;
+    if (stack && stack !== this.fanned) {
+      this.fan(stack);
+      noteEffect('feedback');
+      cancelEffect('move');
+      return;
+    }
     // Sonde : ce tap ne joue aucun pion.
     cancelEffect('feedback');
     cancelEffect('move');
     if (hits[0]?.object === this.die) this.onDieClick();
+  }
+
+  /** Clé de la case d'un pion si elle porte plusieurs pions dont au moins un jouable. */
+  private stackWithPlayable(ref: TokenRef): string | null {
+    const state = this.synced;
+    if (!state || typeof ref.token !== 'number') return null;
+    const pos = state.tokens[ref.color]?.[ref.token];
+    if (pos === undefined || pos === 'yard' || pos === 'finished') return null;
+    const key = cellKey(ref.color, ref.token, pos);
+    let n = 0;
+    let playable = false;
+    for (const color of COLORS) {
+      (state.tokens[color] ?? []).forEach((p, token) => {
+        if (cellKey(color, token, p) !== key) return;
+        n++;
+        if (this.selectable.some((s) => s.ref.color === color && s.ref.token === token))
+          playable = true;
+      });
+    }
+    return n > 1 && playable ? key : null;
+  }
+
+  /** Ouvre une pile en éventail (ou referme avec null), le temps de viser un pion (4 s). */
+  private fan(key: string | null): void {
+    clearTimeout(this.fanTimer);
+    const state = this.synced;
+    if (!state || this.fanned === key) return;
+    this.fanned = key;
+    const layout = this.layout(state);
+    const ms = this.stage.reducedMotion ? 0 : 180;
+    for (const [k, t] of this.tokens) {
+      const to = layout.get(k);
+      if (!to) continue;
+      const g = t.group;
+      const from = { x: g.position.x, z: g.position.z, scale: g.scale.x };
+      if (from.x === to.x && from.z === to.z && from.scale === to.scale) continue;
+      void this.stage.tweens.run(ms, (u) => {
+        g.position.x = from.x + (to.x - from.x) * u;
+        g.position.z = from.z + (to.z - from.z) * u;
+        g.scale.setScalar(from.scale + (to.scale - from.scale) * u);
+        this.stage.markDirty();
+      });
+    }
+    if (key) this.fanTimer = setTimeout(() => this.fan(null), FAN_MS);
   }
 
   /** Survol ou appui long : aperçu du trajet du pion jouable visé. */
@@ -1241,6 +1321,11 @@ export class LudoView {
     return selectableOnly ? null : (refs.find((r) => r !== undefined) ?? null);
   }
 }
+
+/** Éventail d'une pile : écart des pions, leur taille, durée avant de se refermer. */
+const FAN_RADIUS = 0.48;
+const FAN_SCALE = 0.92;
+const FAN_MS = 4000;
 
 /**
  * Hauteur au-dessus du point de contact pendant le lancer : une chute depuis la main, puis trois
