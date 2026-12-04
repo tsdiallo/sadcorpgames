@@ -64,10 +64,13 @@ function thumbnails(): void {
 }
 
 /** Une scène complète, figée après son entrée (animations réduites). */
-function scene(kind: 'echecs' | 'ludo'): void {
+function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
   root.className = 'banc-scene';
   const stage = document.createElement('div');
-  stage.style.cssText = 'position:relative;width:800px;height:500px';
+  stage.style.cssText =
+    kind === 'chasseur'
+      ? 'position:relative;width:1060px;height:760px'
+      : 'position:relative;width:800px;height:500px';
   root.append(stage);
   if (kind === 'echecs') {
     const chess = new ChessView(stage, {
@@ -94,6 +97,49 @@ function scene(kind: 'echecs' | 'ludo'): void {
       })(),
     });
     chess.setState(createGame({ id: 'banc', mode: 'local-hotseat' }), false);
+  } else if (kind === 'chasseur') {
+    // Rang de chasseur (Lot 3) : chaque couleur montre les rangs 1, 3 et 2 (le rang 3 près du centre), avec la forme
+    // évoluée de son skin (étoile, flamme, couronne par défaut).
+    const colors = ['red', 'green', 'yellow', 'blue'] as const;
+    const skins = {
+      red: byId('tokens-comete'),
+      green: byId('tokens-lanternes'),
+      yellow: byId('default-ludo-tokens'),
+      blue: byId('tokens-verre'),
+    };
+    const base = createLudoGame({ id: 'banc', playerCount: 4 });
+    const track = {
+      red: [2, 6, 10],
+      green: [15, 19, 23],
+      yellow: [28, 32, 36],
+      blue: [41, 45, 49],
+    };
+    const game = {
+      ...base,
+      tokens: Object.fromEntries(
+        colors.map((c) => [c, [...track[c].map((t) => ({ track: t })), 'yard' as const]]),
+      ),
+      hunts: Object.fromEntries(colors.map((c) => [c, [1, 3, 2, 0]])),
+    };
+    new LudoView(stage, game, {
+      present: [...colors],
+      reducedMotion: true,
+      look: {
+        ownColors: [...colors],
+        tokens: Object.fromEntries(
+          colors.map((c) => {
+            const st = skins[c];
+            return [c, st.slot === 'ludo-tokens' ? st.mat : null];
+          }),
+        ),
+        hunters: Object.fromEntries(
+          colors.map((c) => {
+            const st = skins[c];
+            return [c, st.slot === 'ludo-tokens' ? (st.hunter ?? null) : null];
+          }),
+        ),
+      },
+    }).update(game, false);
   } else {
     const tokens = byId('tokens-coquillages');
     const dice = byId('dice-givre');
@@ -121,5 +167,5 @@ function scene(kind: 'echecs' | 'ludo'): void {
   requestAnimationFrame(tick);
 }
 
-if (view === 'echecs' || view === 'ludo') scene(view);
+if (view === 'echecs' || view === 'ludo' || view === 'chasseur') scene(view);
 else thumbnails();

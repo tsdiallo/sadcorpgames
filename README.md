@@ -973,6 +973,29 @@ demandent des Éclats.
   au lieu de 36, géométries stables (aucune fuite). Sur un mobile d'entrée de gamme, viser
   ≥ 30 FPS avec ce même banc.
 
+### Rang de chasseur (Ludo)
+
+Chaque pion gagne un rang à chacune de ses prises dans la partie ; s'il est pris, il revient au
+rang 0. Purement visuel : aucune règle ne lit le rang.
+
+| Rang | Ce qu'on voit                                                                                                                     |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Lueur au pied du pion                                                                                                             |
+| 2    | En plus, un anneau d'aura                                                                                                         |
+| 3+   | En plus, la forme évoluée du skin (couronne par défaut, étoile pour Comète, flamme pour Lanternes) et une traînée quand il avance |
+
+- **Tenu par les règles :** le compteur `hunts` vit dans l'état de la partie (`ludo-core`). En
+  ligne, c'est donc le serveur qui le calcule, et une reconnexion le retrouve tel quel. Une
+  ancienne sauvegarde sans ce champ reste valide (rang 0 partout).
+- **Lisible par tous, sans la couleur seule :** une pastille porte le chiffre du rang et autant
+  d'encoches, même en mode réduit. Les montées et pertes de rang sont annoncées aux lecteurs
+  d'écran (« Le pion R1 passe au rang 2. »).
+- **Montée de rang :** courte pause visuelle (320 ms), trois notes qui montent, vibration légère
+  sur mes pions. **Perte de rang :** les marques éclatent à la couleur du pion pendant qu'il
+  rentre à l'écurie. Rien n'attend ces effets ; en mode réduit, ni pause ni éclats.
+- **Forme évoluée :** champ facultatif `hunter` du manifeste d'un skin de pions
+  (`{ form, accent }`, formes `couronne`, `etoile`, `flamme`, `ailes`).
+
 ### Régression visuelle des cosmétiques
 
 Chaque vignette de la boutique (rendue depuis le modèle 3D) et deux scènes habillées (échecs,

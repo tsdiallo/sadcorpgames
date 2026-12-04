@@ -33,3 +33,8 @@ test('scène de Ludo habillée', async ({ page }) => {
   await open(page, 'ludo');
   await expect(page.locator('#banc canvas')).toHaveScreenshot('scene-ludo.png');
 });
+
+test('rang de chasseur au Ludo (rangs 1 à 3, formes évoluées)', async ({ page }) => {
+  await open(page, 'chasseur');
+  await expect(page.locator('#banc canvas')).toHaveScreenshot('scene-chasseur.png');
+});
