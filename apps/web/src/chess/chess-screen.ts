@@ -38,6 +38,7 @@ import { COLOR_NAME, describeMove, describeResult, sanToFrench } from './notatio
 import { handleSquareClick } from './selection';
 import { gameHeading, hasEngineOpponent, opponentLoading, type ChessGameMode } from './game-mode';
 import { newId, setupScreen } from './setup-screen';
+import { ChessEventSource, GameEventBus } from '../game/game-events';
 import { ChessView } from './view3d';
 import { fenColorAt, livePresenceControl, liveSender, onLiveSignal } from '../net/live-presence';
 
@@ -410,8 +411,15 @@ function gameScreen(
 
   // --- Vue 3D
   let view: ChessView;
+  // Bus d'événements (Lot 0) : décide « en direct » ou « rattrapage silencieux » pour chaque état.
+  const ownColors: Color[] = human ? [human] : ['w', 'b'];
+  const gameEvents = new GameEventBus();
+  const eventSource = new ChessEventSource(
+    gameEvents,
+    (c) => ownColors.includes(c),
+    () => document.hidden,
+  );
   try {
-    const ownColors: Color[] = human ? [human] : ['w', 'b'];
     const others: Partial<Record<Color, string | undefined>> = {};
     for (const seat of online?.session.seats ?? []) {
       if (seat.seat === 'w' || seat.seat === 'b') others[seat.seat] = seat.cosmetics?.chessSet;
@@ -668,7 +676,7 @@ function gameScreen(
     const positionChanged = game.fen !== prev.fen || game.moves.length !== prev.moves.length;
     if (positionChanged) {
       clearSelection();
-      view.setState(game);
+      view.setState(game, eventSource.feed(game).live);
       if (game.status === 'playing') view.setOrientation(orientationFor(game));
     }
     renderPanel();
@@ -755,6 +763,7 @@ function gameScreen(
       })
     : null;
 
+  eventSource.feed(initial); // premier état : rien n'est rejoué
   view.setState(initial);
   renderPanel();
   renderHighlights();

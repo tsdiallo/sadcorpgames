@@ -276,8 +276,11 @@ export class ChessView {
   // -------------------------------------------------------------------------
   // API publique
 
-  /** Affiche un nouvel état validé (animé s'il s'agit du coup suivant). */
-  setState(state: ChessGameState): void {
+  /**
+   * Affiche un nouvel état validé (animé s'il s'agit du coup suivant). `live` faux : rattrapage
+   * décidé par le bus d'événements (arrière-plan, reconnexion), recalé sans animation ni effet.
+   */
+  setState(state: ChessGameState, live = true): void {
     const prev = this.rendered;
     this.rendered = state;
     const isNextMove =
@@ -288,7 +291,7 @@ export class ChessView {
       prev.lastMove?.fenAfter === state.moves.at(-2)?.fenAfter;
     const move = state.lastMove;
     const finish = state.status === 'checkmate' && state.winner !== null;
-    if (isNextMove && move) this.enqueue(() => this.animateMove(move, finish));
+    if (live && isNextMove && move) this.enqueue(() => this.animateMove(move, finish));
     else this.enqueue(() => this.sync(state.fen));
   }
 

@@ -400,9 +400,13 @@ export class LudoView {
     return this.queue;
   }
 
-  /** Affiche un nouvel état : anime les événements nouveaux, dans l'ordre, puis recale. */
-  update(state: LudoGameState): void {
-    const fresh = state.events.filter((e) => e.seq > this.lastSeq);
+  /**
+   * Affiche un nouvel état : anime les événements nouveaux, dans l'ordre, puis recale.
+   * `live` faux (rattrapage décidé par le bus d'événements : reconnexion, arrière-plan) : recale
+   * directement, sans animation, son ni effet.
+   */
+  update(state: LudoGameState, live = true): void {
+    const fresh = live ? state.events.filter((e) => e.seq > this.lastSeq) : [];
     this.lastSeq = Math.max(this.lastSeq, state.nextSeq - 1);
     this.pending++;
     this.queue = this.queue

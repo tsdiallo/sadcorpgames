@@ -51,6 +51,7 @@ import {
   saveFastAnimations,
   saveRotateBoard,
 } from './timing';
+import { GameEventBus, LudoEventSource } from '../game/game-events';
 import { LudoView, type SelectableToken } from './view3d';
 
 /** Écran /ludo : configuration puis partie locale (humains sur cet appareil + IA). */
@@ -1114,6 +1115,14 @@ function gameScreen(
 
   // --- Abonnement : sauvegarde, animation, annonces, puis étape suivante
   let lastAnnounced = initial.nextSeq - 1;
+  // Bus d'événements (Lot 0) : décide « en direct » ou « rattrapage silencieux » pour chaque état.
+  const gameEvents = new GameEventBus();
+  const eventSource = new LudoEventSource(
+    gameEvents,
+    (c) => humans.includes(c),
+    () => document.hidden,
+  );
+  eventSource.feed(initial); // premier état : rien n'est rejoué
 
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
@@ -1121,12 +1130,13 @@ function gameScreen(
     const g = state.game;
     if (!online) saveLudoGame(g); // en ligne, la partie vit sur le serveur
     view.setSelectable([]);
-    view.update(g);
+    const live = eventSource.feed(g).live;
+    view.update(g, live);
     const fresh = g.events.filter((e) => e.seq > lastAnnounced);
     lastAnnounced = g.nextSeq - 1;
     const lines = fresh.map(describeEvent).filter((l): l is string => l !== null);
     const captures = fresh.filter((e) => e.type === 'capture').map(describeEvent);
-    rolling = fresh.some((e) => e.type === 'roll');
+    rolling = live && fresh.some((e) => e.type === 'roll');
     render(); // boutons grisés pendant l'animation, résultat masqué pendant le lancer
     void view.idle().then(() => {
       if (disposed) return;
@@ -1137,8 +1147,9 @@ function gameScreen(
       saveLog(!!online, g.id, log);
       renderLog();
       // Prise : message bref à l'écran (le son et l'animation du retour à l'écurie sont joués).
-      for (const c of captures) if (c) toast(c, 2500);
-      if (lines.length) announce(lines.join(' '));
+      // Rattrapage : l'historique est complété, mais rien n'est annoncé ni affiché en toast.
+      if (live) for (const c of captures) if (c) toast(c, 2500);
+      if (live && lines.length) announce(lines.join(' '));
       step();
     });
   });
