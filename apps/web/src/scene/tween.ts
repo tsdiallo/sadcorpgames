@@ -18,6 +18,11 @@ interface Tween {
 
 export class TweenRunner {
   private tweens: Tween[] = [];
+  /**
+   * Avance rapide (Lot 4, « passer d'un tap ») : tant qu'elle dure, toute nouvelle interpolation
+   * applique directement son état final. La vue la lève (`resume`) quand sa file est vide.
+   */
+  private skipping = false;
 
   /** `clock` : heure de départ des interpolations (fixe pour un rendu figé et reproductible). */
   constructor(private readonly clock: () => number = () => performance.now()) {}
@@ -32,7 +37,7 @@ export class TweenRunner {
     onUpdate: (k: number) => void,
     easing: Easing = easeInOutCubic,
   ): Promise<void> {
-    if (duration <= 0) {
+    if (duration <= 0 || this.skipping) {
       onUpdate(1);
       return Promise.resolve();
     }
@@ -53,6 +58,26 @@ export class TweenRunner {
       this.tweens = this.tweens.filter((t) => !done.includes(t));
       for (const t of done) t.resolve();
     }
+  }
+
+  /** Attente qui suit l'horloge des animations (passée d'un tap comme le reste). */
+  wait(ms: number): Promise<void> {
+    return this.run(ms, () => {});
+  }
+
+  /** Passe les animations en cours et celles qui suivent, jusqu'à `resume`. */
+  skip(): void {
+    this.skipping = true;
+    this.finishAll();
+  }
+
+  /** Fin de l'avance rapide : les animations suivantes reprennent leur durée. */
+  resume(): void {
+    this.skipping = false;
+  }
+
+  get skipped(): boolean {
+    return this.skipping;
   }
 
   /** Termine immédiatement toutes les interpolations (état final appliqué). */

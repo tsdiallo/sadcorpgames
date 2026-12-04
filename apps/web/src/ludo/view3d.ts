@@ -419,6 +419,8 @@ export class LudoView {
       })
       .finally(() => {
         this.pending--;
+        // File vide : un tap qui a passé les animations ne s'applique pas au coup suivant.
+        if (this.pending === 0) this.stage.tweens.resume();
       });
   }
 

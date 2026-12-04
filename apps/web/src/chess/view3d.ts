@@ -28,7 +28,7 @@ import {
 } from '@jeux/chess-core';
 import { BoardStage } from '../scene/board-stage';
 import { getRenderer } from '../scene/renderer';
-import { delay, easeOutCubic } from '../scene/tween';
+import { easeOutCubic } from '../scene/tween';
 import type { MatStyle, ParticleStyle } from '../cosmetics/store';
 import { skinMaterial } from '../scene/skin-material';
 import { FxLayer } from '../scene/effects';
@@ -136,6 +136,7 @@ export class ChessView {
   private stopPulse: (() => void) | null = null;
 
   private queue: Promise<void> = Promise.resolve();
+  private pending = 0;
   private rendered: ChessGameState | null = null;
   private orientation: Color;
   private showCoordinates: boolean;
@@ -303,7 +304,7 @@ export class ChessView {
     const before = state.moves.at(-2)?.fenAfter ?? state.initialFen;
     this.enqueue(async () => {
       this.sync(before);
-      await delay(this.stage.reducedMotion ? 0 : 200);
+      await this.stage.tweens.wait(this.stage.reducedMotion ? 0 : 200);
       await this.animateMove(move);
     });
   }
@@ -417,6 +418,7 @@ export class ChessView {
   // Pièces
 
   private enqueue(task: () => void | Promise<void>): void {
+    this.pending++;
     this.queue = this.queue
       .then(async () => {
         if (!this.disposed) await task();
@@ -424,6 +426,10 @@ export class ChessView {
       .catch((err: unknown) => {
         console.error(err);
         if (this.rendered && !this.disposed) this.sync(this.rendered.fen);
+      })
+      .finally(() => {
+        // File vide : un tap qui a passé les animations ne s'applique pas au coup suivant.
+        if (--this.pending === 0) this.stage.tweens.resume();
       });
   }
 
@@ -524,7 +530,9 @@ export class ChessView {
     }
     if (captured) {
       jobs.push(
-        delay(this.stage.reducedMotion ? 0 : MOVE_MS * 0.5).then(() => this.vanish(captured)),
+        this.stage.tweens
+          .wait(this.stage.reducedMotion ? 0 : MOVE_MS * 0.5)
+          .then(() => this.vanish(captured)),
       );
     }
     await Promise.all(jobs);

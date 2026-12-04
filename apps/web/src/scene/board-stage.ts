@@ -12,6 +12,7 @@ import {
 import { onThemeChange } from '../ui/theme';
 import { attachRenderer, getRenderer, reportAnimatedFrame, sceneBackdrop } from './renderer';
 import { TweenRunner, easeInOutCubic, easeOutCubic } from './tween';
+import { momentMs, shakeOffset } from './motion';
 import {
   rotateBy,
   twoFingerStep,
@@ -32,6 +33,11 @@ import { PointerInput } from './pointer-input';
  * - souris : clic ou glisser-déposer des pièces, molette pour zoomer, clic droit glissé pour
  *   tourner.
  * Un tap ne compte que si le pointeur a bougé de moins de 10 px. `recenter()` rend la vue de jeu.
+ *
+ * Moments forts (Lot 4) : un appui sur le plateau pendant une animation la passe (avance rapide
+ * jusqu'à ce que la vue ait fini sa file, voir `TweenRunner.skip`) ; `shake` fait trembler la
+ * caméra (jamais en mode réduit) ; `overlay()` est un calque HTML au-dessus du canvas (tension,
+ * bannières), qui ne capte aucun pointeur.
  */
 
 export interface StageOptions {
@@ -107,12 +113,25 @@ export class BoardStage {
   private homeTheta: number;
   private dirty = true;
   private disposed = false;
-  /** Animations continues (halo pulsé…) : la boucle rend une image tant qu'il y en a une. */
-  private readonly tickers = new Set<(now: number) => void>();
+  /**
+   * Animations continues (halo pulsé…) : la boucle rend une image tant qu'il y en a une. `every` :
+   * cadence voulue en millisecondes (0 : chaque image) ; une animation au repos à 30 images par
+   * seconde coûte moitié moins de batterie.
+   */
+  private readonly tickers = new Map<(now: number) => void, { every: number; last: number }>();
+  private readonly container: HTMLElement;
+  private overlayEl: HTMLElement | null = null;
+  /** Tremblement en cours (décalage appliqué après le placement de la caméra). */
+  private shakeK = 1;
+  private shakeAmp = 0;
+  private lastTweenAt = 0;
+  /** Un appui a passé les animations (la vue reprend au bout de sa file). */
+  onSkip: () => void = () => {};
   private readonly projected = new Vector3();
 
   constructor(container: HTMLElement, options: StageOptions) {
     this.options = options;
+    this.container = container;
     this.reducedMotion = options.reducedMotion;
     this.phi = options.phi;
     this.theta = options.theta ?? 0;
@@ -165,9 +184,9 @@ export class BoardStage {
     };
   }
 
-  /** Ajoute une animation continue ; la fonction retournée l'arrête. */
-  addTicker(fn: (now: number) => void): () => void {
-    this.tickers.add(fn);
+  /** Ajoute une animation continue (à chaque image, ou toutes les `everyMs`) ; la fonction retournée l'arrête. */
+  addTicker(fn: (now: number) => void, everyMs = 0): () => void {
+    this.tickers.set(fn, { every: everyMs, last: -Infinity });
     return () => {
       this.tickers.delete(fn);
       this.dirty = true;
@@ -254,6 +273,49 @@ export class BoardStage {
     ]).then(() => undefined);
   }
 
+  /**
+   * Passe les animations en cours (un tap) : état final appliqué tout de suite, et la file de la vue
+   * se vide sans attendre. Purement local : la partie et les autres joueurs n'en savent rien.
+   */
+  skipAnimations(): void {
+    if (!this.tweens.active) return;
+    this.tweens.skip();
+    this.shakeK = 1;
+    this.placeCamera();
+    this.onSkip();
+  }
+
+  /**
+   * Léger tremblement de caméra (échec au roi). Coupé en mode réduit ; `amplitude` en unités monde
+   * (une case = 1), durée plafonnée à celle d'un moment.
+   */
+  shake(amplitude = 0.05, ms = 360): void {
+    if (this.reducedMotion || this.tweens.skipped) return;
+    this.shakeAmp = amplitude;
+    void this.tweens.run(
+      momentMs(ms),
+      (k) => {
+        this.shakeK = k;
+        this.placeCamera();
+      },
+      (t) => t,
+    );
+  }
+
+  /** Calque HTML au-dessus du plateau (tension, bannières) : ne capte aucun pointeur. */
+  overlay(): HTMLElement {
+    if (this.overlayEl) return this.overlayEl;
+    const el = document.createElement('div');
+    el.className = 'stage-overlay';
+    el.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+    if (getComputedStyle(this.container).position === 'static') {
+      this.container.style.position = 'relative';
+    }
+    this.container.append(el);
+    this.overlayEl = el;
+    return el;
+  }
+
   /** Termine immédiatement les animations en cours (transition interrompue). */
   finishAnimations(): void {
     this.tweens.finishAll();
@@ -264,6 +326,7 @@ export class BoardStage {
     this.disposed = true;
     this.tweens.finishAll();
     this.tickers.clear();
+    this.overlayEl?.remove();
     this.canvas.style.opacity = '';
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -339,10 +402,19 @@ export class BoardStage {
 
   private frame(): void {
     if (this.disposed) return;
-    const animating = this.tweens.active || this.tickers.size > 0;
     const now = performance.now();
+    let due = false;
+    for (const [tick, cadence] of this.tickers) {
+      if (now - cadence.last < cadence.every) continue;
+      cadence.last = now;
+      tick(now);
+      due = true;
+    }
+    const animating = this.tweens.active || due;
     this.tweens.update(now);
-    for (const tick of this.tickers) tick(now);
+    // Filet de sécurité : une avance rapide oubliée par la vue s'arrête d'elle-même.
+    if (this.tweens.active) this.lastTweenAt = now;
+    else if (this.tweens.skipped && now - this.lastTweenAt > 800) this.tweens.resume();
     if (animating || this.dirty) {
       getRenderer().render(this.scene, this.camera);
       this.dirty = false;
@@ -411,6 +483,11 @@ export class BoardStage {
     const target = this.targetFor(this.theta);
     this.camera.position.copy(target).add(offset);
     this.camera.lookAt(target);
+    if (this.shakeK < 1) {
+      const o = shakeOffset(this.shakeK, this.shakeAmp);
+      this.camera.translateX(o.x);
+      this.camera.translateY(o.y);
+    }
     this.camera.updateMatrixWorld();
     this.dirty = true;
     this.onCameraChange();
@@ -433,7 +510,11 @@ export class BoardStage {
     this.moveView((p, b) => zoomBy(p, Math.exp(ev.deltaY * 0.0015), b));
   };
 
-  private readonly onPointerDown = (ev: PointerEvent): void => this.input.down(ev);
+  private readonly onPointerDown = (ev: PointerEvent): void => {
+    // Un appui pendant une animation la passe ; il compte aussi pour la suite (tap, glisser).
+    this.skipAnimations();
+    this.input.down(ev);
+  };
   private readonly onPointerMove = (ev: PointerEvent): void => {
     this.input.move(ev);
     if (ev.pointerType === 'mouse' && ev.buttons === 0)
