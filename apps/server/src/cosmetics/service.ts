@@ -60,6 +60,32 @@ export interface PublicCosmetics {
   ludoTokens?: string;
 }
 
+/**
+ * « Vue joueur » de l'administrateur (Lot 0) : la boutique telle que la voit un COMPTE NEUF
+ * simulé — objets de base seulement, équipement par défaut, solde de départ (0 Jeton, 0 Éclat).
+ * Calculée sans aucune lecture de compte : aucune « vue en tant que » sur un compte réel n'est
+ * possible, et rien de ce qui est affiché n'est rattaché à un compte (lecture seule).
+ */
+export function newAccountShopPreview(now: Date = new Date()) {
+  const loadout = {} as Record<Slot, string>;
+  for (const slot of SLOTS) {
+    const d = defaultItem(slot);
+    if (d) loadout[slot] = d.id;
+  }
+  return {
+    preview: 'new-account' as const,
+    catalogVersion: CATALOG_VERSION,
+    seasons: SEASONS,
+    items: CATALOG.map((item) => ({
+      ...item,
+      availability: availability(item, now),
+      owned: Boolean(item.isDefault),
+    })),
+    loadout,
+    balance: { jetons: 0, eclats: 0 },
+  };
+}
+
 export class CosmeticsService {
   constructor(private readonly pool: Pool) {}
 

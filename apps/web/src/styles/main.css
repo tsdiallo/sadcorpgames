@@ -1684,6 +1684,25 @@ dialog .btn-row {
   margin: 0 0 6px;
 }
 
+/* « Vue joueur » de l'administrateur (Lot 0) : bandeau fixe, la page reste en lecture seule. */
+.player-view-banner {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 2px dashed var(--accent);
+  background: var(--surface-2);
+}
+
+.player-view-banner .btn {
+  margin-left: auto;
+}
+
 .balances {
   display: flex;
   flex-wrap: wrap;

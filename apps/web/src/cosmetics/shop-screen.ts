@@ -51,6 +51,10 @@ export const shopScreen: ScreenFactory = (root) => {
   let busy = false;
   // Lots d'Éclats (G8) : construits une fois, gardés d'un rendu à l'autre.
   let packs: HTMLElement | null = null;
+  // « Vue joueur » (Lot 0) : administrateur seulement, compte neuf simulé, lecture seule.
+  let isAdmin = false;
+  let playerView: CosmeticsState | null = null;
+  let ownState: CosmeticsState | null = null;
 
   const header = h(
     'header',
@@ -60,8 +64,41 @@ export const shopScreen: ScreenFactory = (root) => {
   );
   replace(root, h('div', { class: 'page' }, header, h('p', { class: 'muted' }, 'Chargement…')));
 
-  const render = (state: CosmeticsState): void => {
+  const render = (shown: CosmeticsState): void => {
     if (disposed) return;
+    if (!playerView) ownState = shown;
+    const state = playerView ?? shown;
+    const readOnly = playerView !== null;
+    const banner = readOnly
+      ? h(
+          'div',
+          { class: 'player-view-banner', role: 'status' },
+          h('strong', {}, 'Vue joueur — lecture seule.'),
+          ' Compte neuf simulé : objets de base, solde de départ. Rien n’est enregistré.',
+          h(
+            'button',
+            {
+              class: 'btn btn-small',
+              type: 'button',
+              onclick: () => {
+                playerView = null;
+                if (ownState) render(ownState);
+              },
+            },
+            'Quitter',
+          ),
+        )
+      : isAdmin && state.signedIn
+        ? h(
+            'button',
+            {
+              class: 'btn btn-small',
+              type: 'button',
+              onclick: () => void openPlayerView(),
+            },
+            'Voir comme un compte neuf',
+          )
+        : null;
     const balances = state.balance
       ? h(
           'div',
@@ -129,7 +166,7 @@ export const shopScreen: ScreenFactory = (root) => {
             {
               class: `btn btn-small${isEquipped ? '' : ' btn-primary'}`,
               type: 'button',
-              disabled: isEquipped,
+              disabled: isEquipped || readOnly,
               onclick: () => void equip(item),
             },
             isEquipped ? 'Équipé' : 'Équiper',
@@ -143,6 +180,7 @@ export const shopScreen: ScreenFactory = (root) => {
               {
                 class: 'btn btn-small btn-primary',
                 type: 'button',
+                disabled: readOnly,
                 onclick: () => void buy(item, 'jetons'),
               },
               `Acheter — ${item.priceJetons} Jetons`,
@@ -153,7 +191,12 @@ export const shopScreen: ScreenFactory = (root) => {
           actions.push(
             h(
               'button',
-              { class: 'btn btn-small', type: 'button', onclick: () => void buy(item, 'eclats') },
+              {
+                class: 'btn btn-small',
+                type: 'button',
+                disabled: readOnly,
+                onclick: () => void buy(item, 'eclats'),
+              },
               `Acheter — ${item.priceEclats} Éclats`,
             ),
           );
@@ -212,15 +255,16 @@ export const shopScreen: ScreenFactory = (root) => {
       root,
       h(
         'div',
-        { class: 'page account shop' },
+        { class: `page account shop${readOnly ? ' player-view' : ''}` },
         header,
+        banner,
         balances,
         h(
           'p',
           { class: 'muted' },
           'Purement cosmétique : rien ici ne change les règles, les dés ou l’ordinateur. Pas de tirage au sort : chaque objet a un prix affiché. Jetons et Éclats ne se convertissent pas.',
         ),
-        state.signedIn ? (packs ??= packsSection()) : null,
+        state.signedIn && !readOnly ? (packs ??= packsSection()) : null,
         tabs,
         h('label', { class: 'check' }, 'Saison : ', seasonSelect),
         items.length
@@ -246,13 +290,25 @@ export const shopScreen: ScreenFactory = (root) => {
     return { ok: res.ok, data };
   };
 
+  const openPlayerView = async (): Promise<void> => {
+    try {
+      const res = await fetch('/api/admin/shop-preview', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = (await res.json()) as Omit<CosmeticsState, 'signedIn'>;
+      playerView = { ...data, signedIn: true };
+      if (ownState) render(ownState);
+    } catch {
+      toast('Vue joueur indisponible.');
+    }
+  };
+
   const refresh = async (): Promise<void> => {
     const state = await loadCosmetics(true);
     if (state) render(state);
   };
 
   const buy = async (item: CatalogItem, currency: 'jetons' | 'eclats'): Promise<void> => {
-    if (busy) return;
+    if (busy || playerView) return; // vue joueur : lecture seule
     busy = true;
     try {
       const { ok, data } = await post('/api/cosmetics/buy', { itemId: item.id, currency });
@@ -264,7 +320,7 @@ export const shopScreen: ScreenFactory = (root) => {
   };
 
   const equip = async (item: CatalogItem): Promise<void> => {
-    if (busy) return;
+    if (busy || playerView) return; // vue joueur : lecture seule
     busy = true;
     try {
       const { ok, data } = await post('/api/cosmetics/equip', { slot: item.slot, itemId: item.id });
@@ -297,6 +353,13 @@ export const shopScreen: ScreenFactory = (root) => {
       return;
     }
     render(state);
+    if (state.signedIn) {
+      isAdmin = await fetch('/api/admin/me', { credentials: 'same-origin' })
+        .then((r) => (r.ok ? (r.json() as Promise<{ admin?: boolean }>) : { admin: false }))
+        .then((d) => d.admin === true)
+        .catch(() => false);
+      if (isAdmin && !disposed) render(state);
+    }
   })();
 
   return {

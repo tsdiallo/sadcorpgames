@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { JsonSender } from '../friends/routes.js';
 import { RateLimiter } from '../rate-limit.js';
+import { newAccountShopPreview } from '../cosmetics/service.js';
 import { AdminError, type AdminService } from './service.js';
 
 /**
@@ -13,9 +14,16 @@ import { AdminError, type AdminService } from './service.js';
  * - POST /api/admin/users/:id/close            fermeture (anonymisation) ;
  * - GET  /api/admin/purchases                  achats récents ;
  * - POST /api/admin/purchases/:id/refund       remboursement chez le prestataire ;
- * - GET  /api/admin/actions                    journal des actions.
+ * - GET  /api/admin/actions                    journal des actions ;
+ * - GET  /api/admin/shop-preview               boutique vue par un compte NEUF simulé, en
+ *                                              lecture seule ; aucun paramètre accepté (pas
+ *                                              d'identifiant de compte : jamais de « vue en tant
+ *                                              que » sur un vrai joueur).
  */
-export function createAdminRoutes(service: AdminService) {
+export function createAdminRoutes(
+  service: AdminService,
+  shopPreview: () => object = newAccountShopPreview,
+) {
   // Jeton : 5 essais par heure et par compte.
   const claims = new RateLimiter(5, 5 / 3600);
   const limiter = new RateLimiter(60, 2);
@@ -75,6 +83,17 @@ export function createAdminRoutes(service: AdminService) {
       if (refund?.[1] && req.method === 'POST') {
         await service.refund(userId, refund[1]);
         sendJson(res, 200, { ok: true });
+        return true;
+      }
+      if (path === '/api/admin/shop-preview' && req.method === 'GET') {
+        if ([...url.searchParams.keys()].length > 0) {
+          sendJson(res, 400, {
+            error: 'invalid',
+            message: 'La vue joueur simule un compte neuf : aucun paramètre accepté.',
+          });
+          return true;
+        }
+        sendJson(res, 200, shopPreview());
         return true;
       }
       if (path === '/api/admin/actions' && req.method === 'GET') {
