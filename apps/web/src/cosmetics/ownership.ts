@@ -31,10 +31,16 @@ export function formatAcquired(iso: string): string | null {
 export function ownershipLine(
   item: Pick<
     CatalogItem,
-    'owned' | 'isDefault' | 'availability' | 'priceJetons' | 'priceEclats' | 'acquiredAt'
+    | 'owned'
+    | 'isDefault'
+    | 'included'
+    | 'availability'
+    | 'priceJetons'
+    | 'priceEclats'
+    | 'acquiredAt'
   >,
 ): OwnershipLine {
-  const owned = item.owned || item.isDefault === true;
+  const owned = item.owned || item.isDefault === true || item.included === true;
   const parts = [
     item.priceJetons ? `${item.priceJetons} Jetons` : null,
     item.priceEclats ? `${item.priceEclats} Éclats` : null,
@@ -43,7 +49,7 @@ export function ownershipLine(
   if (!owned) {
     return { status: AVAILABILITY_LABEL[item.availability], price: prices, priceMuted: false };
   }
-  if (item.isDefault) return { status: 'Inclus', price: null, priceMuted: false };
+  if (item.isDefault || item.included) return { status: 'Inclus', price: null, priceMuted: false };
   const since = item.acquiredAt ? formatAcquired(item.acquiredAt) : null;
   return {
     status: since ? `Possédé depuis le ${since}` : 'Possédé',

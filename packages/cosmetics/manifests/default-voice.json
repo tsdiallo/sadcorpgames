@@ -1,0 +1,35 @@
+{
+  "id": "default-voice",
+  "category": "voice",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 45,
+  "name": "Commentateur",
+  "description": "Annonce les grands moments : « Échec ! », « I got you! », « On rentre ! ».",
+  "isDefault": true,
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 0,
+    "eclats": null
+  },
+  "look": {
+    "slot": "voice",
+    "pack": "commentateur"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "synthèse vocale du navigateur, sur l'appareil du joueur ; aucun fichier audio distribué"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

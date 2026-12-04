@@ -1,0 +1,35 @@
+{
+  "id": "voice-ma-voix",
+  "category": "voice",
+  "rarity": "commun",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 48,
+  "name": "Ma voix",
+  "description": "Enregistre tes propres répliques. Elles restent sur cet appareil, jamais diffusées.",
+  "included": true,
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": null,
+    "eclats": null
+  },
+  "look": {
+    "slot": "voice",
+    "pack": "ma-voix"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "enregistrements du joueur, gardés sur son appareil, jamais envoyés"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}

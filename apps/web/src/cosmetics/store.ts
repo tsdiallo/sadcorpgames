@@ -77,6 +77,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
   finisher: 'Finisher (mat, arrivée)',
   sounds: 'Sons',
   frame: 'Cadre de profil',
+  voice: 'Voix',
 };
 
 /** Charge (une fois) catalogue, inventaire et équipement. Ne lève jamais. */

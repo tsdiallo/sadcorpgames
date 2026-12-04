@@ -267,10 +267,15 @@ export const seatInfoSchema = z.object({
   /**
    * Phase 3 (G7) : apparence de ce joueur que voient les AUTRES — seulement son set d'échecs ou
    * ses pions (matériaux), jamais ses particules, traînées, finishers ni sons. Possession vérifiée
-   * par le serveur.
+   * par le serveur. Lot 5 : son pack de voix, que les autres n'entendent que s'ils l'ont choisi ;
+   * jamais « Ma voix » (enregistrements strictement locaux).
    */
   cosmetics: z
-    .object({ chessSet: z.string().max(60).optional(), ludoTokens: z.string().max(60).optional() })
+    .object({
+      chessSet: z.string().max(60).optional(),
+      ludoTokens: z.string().max(60).optional(),
+      voice: z.string().max(60).optional(),
+    })
     .optional(),
   /** Présence : en ligne, en cours de reconnexion, ou parti (absent : déduite de `connected`). */
   presence: z.enum(['online', 'reconnecting', 'gone']).optional(),

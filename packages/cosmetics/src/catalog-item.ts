@@ -13,6 +13,8 @@ export interface CatalogItem {
   priceJetons: number | null;
   priceEclats: number | null;
   isDefault?: boolean;
+  /** Inclus pour tous sans achat (pas l'objet de base). */
+  included?: boolean;
   style: Look;
 }
 
@@ -25,6 +27,7 @@ export function toCatalogItem(m: Manifest): CatalogItem {
     rarity: m.rarity,
     season: m.season,
     ...(m.isDefault ? { isDefault: true } : {}),
+    ...(m.included ? { included: true } : {}),
     style: m.look,
     limited: m.limited,
     payingOnly: m.payingOnly,
@@ -40,11 +43,11 @@ export function catalogFrom(manifests: readonly Manifest[]): CatalogItem[] {
 
 /** Disponibilité à l'achat aujourd'hui (les objets limités hors fenêtre restent VISIBLES). */
 export function availability(
-  item: Pick<CatalogItem, 'isDefault' | 'limited' | 'season'>,
+  item: Pick<CatalogItem, 'isDefault' | 'included' | 'limited' | 'season'>,
   seasons: readonly Season[],
   now: Date = new Date(),
 ): 'available' | 'past' | 'upcoming' | 'default' {
-  if (item.isDefault) return 'default';
+  if (item.isDefault || item.included) return 'default';
   if (!item.limited) return 'available';
   const season = seasons.find((s) => s.id === item.season);
   if (!season?.from || !season.until) return 'available';

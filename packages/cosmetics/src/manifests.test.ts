@@ -28,10 +28,10 @@ const errorsOf = (raw: unknown, fileId?: string): string[] => {
 };
 
 describe('manifestes du catalogue', () => {
-  it('les 45 manifestes sont valides, sans doublon', () => {
+  it('les 49 manifestes sont valides, sans doublon', () => {
     expect(rejected).toEqual([]);
-    expect(manifests).toHaveLength(45);
-    expect(new Set(manifests.map((m) => m.id)).size).toBe(45);
+    expect(manifests).toHaveLength(49);
+    expect(new Set(manifests.map((m) => m.id)).size).toBe(49);
   });
 
   it('ordre d’affichage unique', () => {

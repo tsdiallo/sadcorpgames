@@ -58,6 +58,13 @@ const fail = (code: ShopErrorCode): never => {
 export interface PublicCosmetics {
   chessSet?: string;
   ludoTokens?: string;
+  voice?: string;
+}
+
+/** Pack de voix qui ne quitte jamais l'appareil du joueur (Lot 5 : « Ma voix »). */
+export function isLocalOnlyVoice(itemId: string): boolean {
+  const style = itemById(itemId)?.style;
+  return style?.slot === 'voice' && style.pack === 'ma-voix';
 }
 
 /**
@@ -79,7 +86,7 @@ export function newAccountShopPreview(now: Date = new Date()) {
     items: CATALOG.map((item) => ({
       ...item,
       availability: availability(item, now),
-      owned: Boolean(item.isDefault),
+      owned: Boolean(item.isDefault || item.included),
     })),
     loadout,
     balance: { jetons: 0, eclats: 0 },
@@ -101,7 +108,7 @@ export class CosmeticsService {
         return {
           ...item,
           availability: availability(item, now),
-          owned: Boolean(item.isDefault) || since !== undefined,
+          owned: Boolean(item.isDefault || item.included) || since !== undefined,
           // Lot 1.5 : date d'obtention (achat, succès, geste du support) ; absente pour les
           // objets de base, possédés d'office.
           ...(since ? { acquiredAt: since.toISOString() } : {}),
@@ -152,6 +159,8 @@ export class CosmeticsService {
     return {
       ...(l['chess-set'] ? { chessSet: l['chess-set'] } : {}),
       ...(l['ludo-tokens'] ? { ludoTokens: l['ludo-tokens'] } : {}),
+      // « Ma voix » ne quitte jamais l'appareil : les autres n'en reçoivent même pas le nom.
+      ...(l.voice && !isLocalOnlyVoice(l.voice) ? { voice: l.voice } : {}),
     };
   }
 
@@ -161,7 +170,7 @@ export class CosmeticsService {
     currency: 'jetons' | 'eclats',
   ): Promise<{ balance: { jetons: number; eclats: number } }> {
     const item = itemById(itemId) ?? fail('not-found');
-    if (item.isDefault) fail('not-for-sale');
+    if (item.isDefault || item.included) fail('not-for-sale');
     if (availability(item) !== 'available') fail('not-available');
     const price = currency === 'jetons' ? item.priceJetons : item.priceEclats;
     // Un objet « payant uniquement » n'a pas de prix en Jetons : refus.
@@ -220,7 +229,9 @@ export class CosmeticsService {
     }
     const item = itemById(itemId) ?? fail('not-found');
     if (item.slot !== slot) fail('wrong-slot');
-    if (!item.isDefault && !(await this.ownedIds(userId)).has(itemId)) fail('not-owned');
+    if (!item.isDefault && !item.included && !(await this.ownedIds(userId)).has(itemId)) {
+      fail('not-owned');
+    }
     await this.pool.query(
       `INSERT INTO loadouts (user_id, slot, item_id) VALUES ($1, $2, $3)
        ON CONFLICT (user_id, slot) DO UPDATE SET item_id = EXCLUDED.item_id, updated_at = now()`,

@@ -20,6 +20,7 @@ export const SLOTS = [
   'finisher',
   'sounds',
   'frame',
+  'voice',
 ] as const;
 export type Slot = (typeof SLOTS)[number];
 
@@ -71,6 +72,9 @@ export const particleStyleSchema = z.strictObject({
   durationMs: z.number().int().min(100).max(1000),
 });
 
+/** Packs de voix (Lot 5). `ma-voix` : enregistrements du joueur, jamais diffusés. */
+export const VOICE_PACK_IDS = ['commentateur', 'griot', 'robot', 'ma-voix'] as const;
+
 /** Apparence : les mêmes champs que le moteur lit aujourd'hui, par emplacement. */
 export const lookSchema = z.discriminatedUnion('slot', [
   z.strictObject({
@@ -104,6 +108,8 @@ export const lookSchema = z.discriminatedUnion('slot', [
     wave: z.enum(['sine', 'triangle', 'square']),
   }),
   z.strictObject({ slot: z.literal('frame'), color: hex, width: z.number().min(0).max(12) }),
+  /** Lot 5 : pack de voix (répliques dans le code client, voice/packs.ts). */
+  z.strictObject({ slot: z.literal('voice'), pack: z.enum(VOICE_PACK_IDS) }),
 ]);
 
 /** Événements de jeu auxquels un effet peut répondre (bus d'événements, étape 0.c). */
@@ -170,6 +176,11 @@ export const manifestSchema = z.strictObject({
   name: z.string().min(1).max(40),
   description: z.string().min(1).max(120),
   isDefault: z.boolean().optional(),
+  /**
+   * Inclus pour tous les comptes sans être l'objet de base (rien à acheter, rien au grand livre) :
+   * par exemple le pack « Ma voix », qui n'est que les enregistrements du joueur.
+   */
+  included: z.boolean().optional(),
   /** Limité à la fenêtre de sa saison pour l'obtention ; reste visible ensuite. */
   limited: z.boolean(),
   /** Seulement contre des Éclats. */

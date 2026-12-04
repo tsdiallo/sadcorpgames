@@ -21,6 +21,7 @@ const LIMITS: Record<Slot, Limits> = {
   finisher: { triangles: 128, drawCalls: 2, textureKB: 16, gltfKB: 0, particles: 160 },
   sounds: NONE,
   frame: NONE,
+  voice: NONE,
 };
 
 /** Un Légendaire peut porter un modèle unique plus détaillé. */

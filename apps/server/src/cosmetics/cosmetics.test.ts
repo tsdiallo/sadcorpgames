@@ -26,6 +26,7 @@ describe('catalogue', () => {
       'ludo-tokens',
       'dice',
       'sounds',
+      'voice',
     ] as const) {
       expect(defaultItem(slot)?.priceJetons).toBe(0);
     }
@@ -33,7 +34,7 @@ describe('catalogue', () => {
   });
 
   it('payant uniquement : jamais de prix en Jetons ; standard : un prix en Jetons (joueur gratuit)', () => {
-    for (const i of CATALOG.filter((x) => !x.isDefault)) {
+    for (const i of CATALOG.filter((x) => !x.isDefault && !x.included)) {
       if (i.payingOnly) {
         expect(i.priceJetons).toBeNull();
         expect(i.priceEclats).toBeGreaterThan(0);
@@ -275,9 +276,21 @@ describe.skipIf(!dbAvailable)('boutique et équipement (PostgreSQL réel)', () =
     expect(await shop.publicCosmetics(u)).toEqual({
       chessSet: 'set-staunton-laque',
       ludoTokens: 'default-ludo-tokens',
+      voice: 'default-voice',
     });
     expect((await shop.equip(u, 'chess-set', null))['chess-set']).toBe('default-chess-set');
     // Objet de base : toujours équipable.
     expect(await code(shop.equip(u, 'dice', 'default-dice'))).toBe('ok');
+  });
+
+  it('« Ma voix » : incluse pour tous (rien à acheter), jamais transmise aux autres joueurs', async () => {
+    const u = await player(0);
+    expect(await code(shop.buy(u, 'voice-ma-voix', 'jetons'))).toBe('not-for-sale');
+    expect((await shop.equip(u, 'voice', 'voice-ma-voix')).voice).toBe('voice-ma-voix');
+    const pub = await shop.publicCosmetics(u);
+    expect(pub).not.toHaveProperty('voice');
+    expect(JSON.stringify(pub)).not.toContain('ma-voix');
+    // Un pack payant reste refusé tant qu'il n'est pas possédé.
+    expect(await code(shop.equip(u, 'voice', 'voice-robot'))).toBe('not-owned');
   });
 });

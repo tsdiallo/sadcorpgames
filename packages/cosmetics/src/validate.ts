@@ -45,6 +45,10 @@ export function validateManifest(raw: unknown, ctx: ValidationContext): Validati
     if (m.price.jetons !== 0 || m.price.eclats !== null || m.limited || m.payingOnly) {
       errors.push('objet de base : gratuit (0 Jeton), ni limité ni payant');
     }
+  } else if (m.included) {
+    if (m.price.jetons !== null || m.price.eclats !== null || m.limited || m.payingOnly) {
+      errors.push('objet inclus : sans prix, ni limité ni payant');
+    }
   } else if (m.payingOnly) {
     if (m.price.jetons !== null || !m.price.eclats) {
       errors.push('objet payant : prix en Éclats seulement');

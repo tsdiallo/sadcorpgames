@@ -66,7 +66,7 @@ describe('vue joueur de l’administrateur', () => {
     expect(body.preview).toBe('new-account');
     expect(body.balance).toEqual({ jetons: 0, eclats: 0 });
     expect(body.items).toHaveLength(CATALOG.length);
-    for (const i of body.items) expect(i.owned).toBe(Boolean(i.isDefault));
+    for (const i of body.items) expect(i.owned).toBe(Boolean(i.isDefault || i.included));
     for (const id of Object.values(body.loadout)) {
       expect(CATALOG.find((i) => i.id === id)?.isDefault).toBe(true);
     }

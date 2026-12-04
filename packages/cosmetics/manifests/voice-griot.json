@@ -1,0 +1,34 @@
+{
+  "id": "voice-griot",
+  "category": "voice",
+  "rarity": "rare",
+  "collection": "fondation",
+  "season": "fondation",
+  "order": 47,
+  "name": "Griot",
+  "description": "Voix grave et posée, au rythme du conteur.",
+  "limited": false,
+  "payingOnly": false,
+  "price": {
+    "jetons": 250,
+    "eclats": null
+  },
+  "look": {
+    "slot": "voice",
+    "pack": "griot"
+  },
+  "assets": [],
+  "licence": {
+    "type": "procedural",
+    "note": "synthèse vocale du navigateur, sur l'appareil du joueur ; aucun fichier audio distribué"
+  },
+  "effects": {},
+  "reduced": {},
+  "budget": {
+    "triangles": 0,
+    "drawCalls": 0,
+    "textureKB": 0,
+    "gltfKB": 0,
+    "particles": 0
+  }
+}
