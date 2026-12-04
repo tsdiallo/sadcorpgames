@@ -27,6 +27,7 @@ import {
   startTrial,
   trialGame,
   trialItem,
+  myItem,
 } from '../cosmetics/store';
 import { trialBanner } from '../cosmetics/trial-banner';
 import { clearLudoGame, loadLudoGame, saveLudoGame } from '../persist/ludo-save';
@@ -41,6 +42,8 @@ import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
 import { chatUi } from '../net/chat';
 import { attachVoices, otherVoicePack } from '../voice/runtime';
+import { attachLeitmotiv } from '../cosmetics/leitmotiv';
+import { playMotif } from '../ui/sound';
 import { turnAlert } from '../net/turn-alert';
 import { endPanel, watchRounds } from '../net/endgame';
 import { ludoTurnTimer } from '../net/timers';
@@ -1183,6 +1186,8 @@ function gameScreen(
     },
     host: () => stage,
   });
+  // Lot 5 : leitmotiv de mes Légendaires (prise, montée de rang, victoire).
+  const offMotif = attachLeitmotiv(gameEvents, { equipped: myItem, play: playMotif });
 
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.lastError && state.lastError !== previous.lastError) toast('Action impossible.');
@@ -1369,6 +1374,7 @@ function gameScreen(
       players?.dispose();
       chat?.dispose();
       offVoices();
+      offMotif();
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();

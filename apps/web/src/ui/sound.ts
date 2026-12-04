@@ -198,6 +198,17 @@ export function play(name: SoundName, delaySeconds = 0): void {
   }
 }
 
+/** Lot 5 : leitmotiv d'un Légendaire (notes déjà calculées par cosmetics/leitmotiv.ts). */
+export function playMotif(
+  notes: readonly { freq: number; at: number; dur: number; gain: number }[],
+  wave: OscillatorType,
+  delaySeconds = 0,
+): void {
+  if (!isSoundEnabled() || !ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime + delaySeconds;
+  for (const n of notes) tone(t + n.at, n.freq, n.gain, n.dur, wave);
+}
+
 function thud(t: number, freq: number, gain: number, duration: number): void {
   const out = output();
   if (!ctx || !out) return;
@@ -231,13 +242,20 @@ function click(t: number, gain: number, cutoff: number): void {
   src.start(t);
 }
 
-function tone(t: number, freq: number, gain: number, duration: number): void {
+function tone(
+  t: number,
+  freq: number,
+  gain: number,
+  duration: number,
+  // Leitmotiv : timbre et hauteur propres à l'objet, indépendants du pack de sons.
+  own?: OscillatorType,
+): void {
   const out = output();
   if (!ctx || !out) return;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
-  osc.type = pack.wave;
-  osc.frequency.value = freq * pack.pitch;
+  osc.type = own ?? pack.wave;
+  osc.frequency.value = own ? freq : freq * pack.pitch;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);

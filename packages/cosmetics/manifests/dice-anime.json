@@ -20,6 +20,10 @@
     "edge": "#8fa8ff",
     "glow": "#8fa8ff"
   },
+  "leitmotiv": {
+    "notes": [60, 64, 67],
+    "wave": "square"
+  },
   "assets": [],
   "licence": {
     "type": "procedural",

@@ -44,6 +44,17 @@ describe('manifestes du catalogue', () => {
     for (const d of defaults) expect(d.price).toEqual({ jetons: 0, eclats: null });
   });
 
+  it('chaque Légendaire a un leitmotiv de 3 notes, tous différents', () => {
+    const legendaries = manifests.filter((m) => m.rarity === 'legendaire');
+    expect(legendaries.length).toBeGreaterThan(0);
+    const motifs = legendaries.map((m) => m.leitmotiv?.notes.join(' '));
+    expect(motifs.every((x) => x !== undefined)).toBe(true);
+    expect(new Set(motifs).size).toBe(legendaries.length);
+    for (const m of manifests.filter((x) => x.rarity !== 'legendaire')) {
+      expect(m.leitmotiv, m.id).toBeUndefined();
+    }
+  });
+
   it('chaque effet a un comportement en mode réduit', () => {
     for (const m of manifests) {
       for (const event of Object.keys(m.effects)) expect(m.reduced, m.id).toHaveProperty(event);

@@ -23,6 +23,10 @@
       "durationMs": 600
     }
   },
+  "leitmotiv": {
+    "notes": [65, 69, 72],
+    "wave": "sine"
+  },
   "assets": [],
   "licence": {
     "type": "procedural",

@@ -1,6 +1,6 @@
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
-import { play, setSoundPack, unlock } from '../ui/sound';
+import { play, playMotif, setSoundPack, unlock } from '../ui/sound';
 import { toast } from '../ui/toast';
 import { packsSection } from '../payments/packs';
 import { openItemPreview, previewLook } from './item-preview';
@@ -218,6 +218,27 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
               },
             },
             '▶ Écouter',
+          ),
+        );
+      }
+      if (item.leitmotiv) {
+        // Lot 5 : le motif de 3 notes du Légendaire, dans sa variante « victoire ».
+        const motif = item.leitmotiv;
+        actions.push(
+          h(
+            'button',
+            {
+              class: 'btn btn-small',
+              type: 'button',
+              'aria-label': `Écouter le leitmotiv de ${item.name}`,
+              onclick: () => {
+                unlock();
+                void import('./leitmotiv').then((l) =>
+                  playMotif(l.motifNotes(motif, 'win'), motif.wave),
+                );
+              },
+            },
+            '♫ Leitmotiv',
           ),
         );
       }

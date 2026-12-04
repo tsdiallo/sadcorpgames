@@ -112,6 +112,17 @@ export const lookSchema = z.discriminatedUnion('slot', [
   z.strictObject({ slot: z.literal('voice'), pack: z.enum(VOICE_PACK_IDS) }),
 ]);
 
+/**
+ * Leitmotiv d'un Légendaire (Lot 5) : 3 notes (MIDI, 36 à 96) et un timbre. Le moteur le décline
+ * en prise, montée de rang et victoire ; il n'est joué que pour le joueur qui l'a équipé.
+ */
+const midi = z.number().int().min(36).max(96);
+export const leitmotivSchema = z.strictObject({
+  notes: z.tuple([midi, midi, midi]),
+  wave: z.enum(['sine', 'triangle', 'square']),
+});
+export type Leitmotiv = z.infer<typeof leitmotivSchema>;
+
 /** Événements de jeu auxquels un effet peut répondre (bus d'événements, étape 0.c). */
 export const EFFECT_EVENTS = [
   'onMove',
@@ -190,6 +201,8 @@ export const manifestSchema = z.strictObject({
     eclats: z.number().int().min(0).nullable(),
   }),
   look: lookSchema,
+  /** Obligatoire pour un Légendaire, réservé aux Légendaires. */
+  leitmotiv: leitmotivSchema.optional(),
   /** Fichiers utilisés, relatifs à `packages/cosmetics/assets/` (vide : tout est procédural). */
   assets: z.array(z.string().regex(/^[a-z0-9/_.-]+$/)),
   budget: budgetSchema,

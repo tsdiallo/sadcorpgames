@@ -1,4 +1,4 @@
-import type { Look, Manifest, Rarity, Season, Slot } from './schema';
+import type { Leitmotiv, Look, Manifest, Rarity, Season, Slot } from './schema';
 
 /** Objet tel que la boutique et le moteur le lisent aujourd'hui (forme de `catalog.ts`). */
 export interface CatalogItem {
@@ -16,6 +16,8 @@ export interface CatalogItem {
   /** Inclus pour tous sans achat (pas l'objet de base). */
   included?: boolean;
   style: Look;
+  /** Lot 5 : motif de 3 notes d'un Légendaire. */
+  leitmotiv?: Leitmotiv;
 }
 
 export function toCatalogItem(m: Manifest): CatalogItem {
@@ -29,6 +31,7 @@ export function toCatalogItem(m: Manifest): CatalogItem {
     ...(m.isDefault ? { isDefault: true } : {}),
     ...(m.included ? { included: true } : {}),
     style: m.look,
+    ...(m.leitmotiv ? { leitmotiv: m.leitmotiv } : {}),
     limited: m.limited,
     payingOnly: m.payingOnly,
     priceJetons: m.price.jetons,

@@ -126,22 +126,27 @@ export function styleOf(itemId: string | undefined): Style | null {
  * l'objet de base : la scène garde alors exactement son apparence d'origine (v2).
  */
 export function myStyle<S extends Slot>(slot: S): Extract<Style, { slot: S }> | null {
+  return (myItem(slot)?.style as Extract<Style, { slot: S }> | undefined) ?? null;
+}
+
+/** Mon objet équipé (essai et banc compris), hors objet de base : null sinon. */
+export function myItem(slot: Slot): CatalogItem | null {
   if (!state) return null;
   // Essai en partie (Lot 1.3) : l'objet essayé remplace l'équipement de SON emplacement, ici
   // seulement (rien n'est équipé ni enregistré côté serveur).
   const tried = trial ? state.items.find((i) => i.id === trial) : undefined;
-  if (tried && tried.slot === slot) return tried.style as Extract<Style, { slot: S }>;
+  if (tried && tried.slot === slot) return tried;
   if (BENCH === 'legendary') {
     // L'objet le plus rare de l'emplacement (légendaire s'il existe, sinon épique…).
     const order: Rarity[] = ['legendaire', 'epique', 'rare', 'commun'];
     for (const r of order) {
       const best = state.items.find((i) => i.slot === slot && i.rarity === r && !i.isDefault);
-      if (best) return best.style as Extract<Style, { slot: S }>;
+      if (best) return best;
     }
   }
   const item = state.items.find((i) => i.id === state?.loadout[slot]);
   if (!item || item.isDefault || item.slot !== slot) return null;
-  return item.style as Extract<Style, { slot: S }>;
+  return item;
 }
 
 /** Style d'un objet d'un AUTRE joueur, s'il est du bon emplacement (et pas l'objet de base). */

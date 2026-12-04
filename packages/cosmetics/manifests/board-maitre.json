@@ -20,6 +20,10 @@
     "frame": "#d4af37",
     "base": "#2b130b"
   },
+  "leitmotiv": {
+    "notes": [55, 62, 67],
+    "wave": "triangle"
+  },
   "assets": [],
   "licence": {
     "type": "procedural",

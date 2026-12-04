@@ -20,6 +20,7 @@ import {
   startTrial,
   trialGame,
   trialItem,
+  myItem,
 } from '../cosmetics/store';
 import { trialBanner } from '../cosmetics/trial-banner';
 import { clearChessGame, loadChessGame, saveChessGame } from '../persist/chess-save';
@@ -34,6 +35,8 @@ import { lobbyScreen, onlineBanner } from '../net/lobby';
 import { playersPanel } from '../net/players';
 import { chatUi } from '../net/chat';
 import { attachVoices, otherVoicePack } from '../voice/runtime';
+import { attachLeitmotiv } from '../cosmetics/leitmotiv';
+import { playMotif } from '../ui/sound';
 import { turnAlert } from '../net/turn-alert';
 import { endPanel, watchRounds } from '../net/endgame';
 import { chessClocks } from '../net/timers';
@@ -463,6 +466,8 @@ function gameScreen(
     },
     host: () => stage,
   });
+  // Lot 5 : leitmotiv de mes Légendaires (prise, montée de rang, victoire).
+  const offMotif = attachLeitmotiv(gameEvents, { equipped: myItem, play: playMotif });
   try {
     const others: Partial<Record<Color, string | undefined>> = {};
     for (const seat of online?.session.seats ?? []) {
@@ -1122,6 +1127,7 @@ function gameScreen(
       players?.dispose();
       chat?.dispose();
       offVoices();
+      offMotif();
       timers?.dispose();
       alerts?.dispose();
       end?.dispose();

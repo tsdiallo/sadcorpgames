@@ -40,6 +40,10 @@ export function validateManifest(raw: unknown, ctx: ValidationContext): Validati
     errors.push(`saison inconnue « ${m.season} »`);
   }
 
+  // Lot 5 : chaque Légendaire a son leitmotiv, et lui seul en a un.
+  if (m.rarity === 'legendaire' && !m.leitmotiv) errors.push('légendaire sans leitmotiv');
+  if (m.rarity !== 'legendaire' && m.leitmotiv) errors.push('leitmotiv réservé aux légendaires');
+
   // Prix : jamais de boîte opaque, et cohérence avec le type d'objet.
   if (m.isDefault) {
     if (m.price.jetons !== 0 || m.price.eclats !== null || m.limited || m.payingOnly) {

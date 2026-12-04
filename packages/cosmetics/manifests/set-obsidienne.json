@@ -33,6 +33,10 @@
       "clearcoat": 1
     }
   },
+  "leitmotiv": {
+    "notes": [50, 53, 57],
+    "wave": "triangle"
+  },
   "assets": [],
   "licence": {
     "type": "procedural",
