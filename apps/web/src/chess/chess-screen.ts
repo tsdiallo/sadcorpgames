@@ -1,3 +1,10 @@
+import {
+  keepBoardClear,
+  shareResultButton,
+  type ResultToShare,
+  type ShareOutcome,
+} from '../ui/result-panel';
+import { loadGuestName } from '../net/profile';
 import { resumeCodeControl } from '../net/resume-code';
 import { TIMINGS, type ChessClockMode } from '@jeux/protocol';
 import {
@@ -409,6 +416,8 @@ function gameScreen(
           { class: 'btn btn-primary', type: 'button', onclick: () => btnNew.click() },
           'Nouvelle partie',
         ),
+    // Lot 2c : partager le résultat (seulement son propre pseudo, jamais le code de la salle).
+    shareResultButton(() => chessResultToShare()),
     h('button', { class: 'btn', type: 'button', onclick: () => btnHome.click() }, 'Accueil'),
   );
 
@@ -818,6 +827,34 @@ function gameScreen(
   let promptedOffer: string | null = null;
   /** Proposition de l'adversaire affichée : fermée si elle expire ou devient sans objet. */
   let offerPrompt: AbortController | null = null;
+  // Lot 2c : le panneau de fin ne recouvre pas le plateau, qui se cadre au-dessus.
+  const offClear = keepBoardClear(resultBox, stage, (px) => view.setBottomInset(px));
+
+  /** Résultat à partager, vu de ce joueur (local à deux : le camp gagnant). */
+  function chessResultToShare(): ResultToShare {
+    const game = store.getState().game;
+    const mine: Color | null = online ? online.color : ai ? human : null;
+    const winner = game.winner;
+    const outcome: ShareOutcome =
+      winner === null
+        ? { kind: 'draw' }
+        : mine === null
+          ? { kind: 'winner', winner: `les ${COLOR_NAME[winner]}`, plural: true }
+          : winner === mine
+            ? { kind: 'win' }
+            : { kind: 'loss' };
+    const seatName = online?.session.seats.find((x) => x.seat === online.color)?.displayName;
+    const ownName =
+      seatName && seatName !== COLOR_NAME[online?.color ?? 'w'] ? seatName : loadGuestName();
+    const plies = game.moves.length;
+    return {
+      game: 'chess',
+      outcome,
+      name: mine === null ? undefined : ownName || undefined,
+      detail: game.status === 'checkmate' ? `mat en ${Math.ceil(plies / 2)} coups` : undefined,
+    };
+  }
+
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
       const game = restoreGame(e.state);
@@ -1220,6 +1257,7 @@ function gameScreen(
       offLiveRoom?.();
       motionQuery.removeEventListener('change', onMotionChange);
       layout.dispose();
+      offClear();
       view.dispose();
       replace(root);
     },

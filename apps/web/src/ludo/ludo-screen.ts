@@ -1,3 +1,10 @@
+import {
+  keepBoardClear,
+  shareResultButton,
+  type ResultToShare,
+  type ShareOutcome,
+} from '../ui/result-panel';
+import { loadGuestName } from '../net/profile';
 import { resumeCodeControl } from '../net/resume-code';
 import { livePresenceControl, liveSender, onLiveSignal } from '../net/live-presence';
 import {
@@ -784,6 +791,8 @@ function gameScreen(
           { class: 'btn btn-primary', type: 'button', onclick: () => btnNew.click() },
           'Nouvelle partie',
         ),
+    // Lot 2c : partager le résultat (seulement son propre pseudo, jamais le code de la salle).
+    shareResultButton(() => ludoResultToShare()),
     h('button', { class: 'btn', type: 'button', onclick: () => btnHome.click() }, 'Quitter'),
   );
 
@@ -1353,6 +1362,33 @@ function gameScreen(
   if (arrival) window.setTimeout(() => arrival.classList.add('is-leaving'), 3200);
   if (arrival) window.setTimeout(() => (arrival.hidden = true), 3700);
   if (!online && !trial) saveLudoGame(initial);
+  // Lot 2c : le panneau de fin ne recouvre pas le plateau, qui se cadre au-dessus.
+  const offClear = keepBoardClear(resultBox, stage, (px) => view.setBottomInset(px));
+
+  /** Résultat à partager : sa place (seul humain de l'appareil) ou le vainqueur (à plusieurs). */
+  function ludoResultToShare(): ResultToShare {
+    const g = game();
+    const me = humans.length === 1 ? humans[0] : undefined;
+    const rank = g.rank.length ? g.rank : g.winner ? [g.winner] : [];
+    const place = me ? rank.indexOf(me) + 1 : 0;
+    const outcome: ShareOutcome =
+      me === undefined
+        ? { kind: 'winner', winner: g.winner ? COLOR_NAMES_FR[g.winner] : '?' }
+        : place === 1
+          ? { kind: 'win' }
+          : place > 1
+            ? { kind: 'place', place, of: g.playerCount }
+            : { kind: 'loss' };
+    const seatName = me ? online?.session.seats.find((x) => x.seat === me)?.displayName : undefined;
+    const ownName = seatName && me && seatName !== COLOR_NAMES_FR[me] ? seatName : loadGuestName();
+    return {
+      game: 'ludo',
+      outcome,
+      name: me ? ownName || undefined : undefined,
+      detail: me && place === 1 ? '4 pions rentrés' : undefined,
+    };
+  }
+
   const offSession = online?.session.on((e) => {
     if (e.kind === 'state') {
       optimistic = false;
@@ -1443,6 +1479,7 @@ function gameScreen(
       layout.dispose();
       motionQuery.removeEventListener('change', onMotionChange);
       thumbQuery.removeEventListener('change', applyThumb);
+      offClear();
       view.dispose();
       replace(root);
     },

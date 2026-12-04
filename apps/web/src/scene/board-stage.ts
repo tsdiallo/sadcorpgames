@@ -490,8 +490,8 @@ export class BoardStage {
   }
 
   private resize(width: number, height: number): void {
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.size = { width, height };
+    this.applyInset();
     if (!this.tweens.active) {
       const b = this.bounds();
       this.radius = this.userView
@@ -504,6 +504,42 @@ export class BoardStage {
     this.onCameraChange();
   }
 
+  /** Taille du canvas (pixels CSS) et bande du bas réservée à un panneau (fin de partie). */
+  private size = { width: 1, height: 1 };
+  private bottomInset = 0;
+
+  /**
+   * Cadre virtuel plus court que le canvas (Lot 2c) : le plateau se cadre dans la zone libre
+   * au-dessus d'une bande de `bottomInset` pixels, que le panneau de fin occupe sans le cacher.
+   * La caméra garde tout le canvas (`setViewOffset`) : rayons et projections restent justes.
+   */
+  private applyInset(): void {
+    const { width, height } = this.size;
+    // Jamais plus de 55 % de la hauteur : le plateau garde une taille jouable.
+    const inset = Math.min(this.bottomInset, height * 0.55);
+    const frame = Math.max(1, height - inset);
+    this.camera.aspect = width / frame;
+    if (inset > 0) this.camera.setViewOffset(width, frame, 0, 0, width, height);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Réserve une bande en bas du plateau (panneau de fin de partie) : le plateau glisse au-dessus,
+   * en douceur (immédiat en mode réduit). 0 : tout le canvas.
+   */
+  setBottomInset(px: number): void {
+    const target = Math.max(0, Math.round(px));
+    if (target === this.bottomInset) return;
+    const from = this.bottomInset;
+    void this.tweens.run(this.reducedMotion ? 0 : 320, (k) => {
+      this.bottomInset = from + (target - from) * k;
+      this.applyInset();
+      if (!this.userView) this.radius = this.fitRadius();
+      this.placeCamera();
+    });
+  }
+
   /** Distance caméra pour que le plateau tienne dans le cadre, quel que soit le format. */
   private fitRadius(): number {
     const vfov = (this.camera.fov * Math.PI) / 180;
@@ -513,6 +549,9 @@ export class BoardStage {
     if (!half) return sphere;
     // Recul jusqu'à ce que les quatre coins tiennent dans le cadre (marge de 4 %).
     const probe = this.camera.clone();
+    // Cadre de jeu seul (sans la bande réservée en bas, voir `applyInset`).
+    probe.clearViewOffset();
+    probe.updateProjectionMatrix();
     const corner = new Vector3();
     const fits = (r: number): boolean => {
       const target = this.targetFor(this.homeTheta);
