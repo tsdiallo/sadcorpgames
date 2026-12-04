@@ -2614,3 +2614,26 @@ dialog.end-screen {
 .chat-row-actions {
   display: contents;
 }
+
+/* Avis « Nouvelle version disponible » (après un déploiement). */
+.new-version {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 50;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-solid);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 30%);
+  color: var(--text);
+  font-size: 0.92rem;
+}

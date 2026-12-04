@@ -6,11 +6,12 @@
  * - Fichiers statiques de la même origine (bundles hachés /assets/, moteur /stockfish/, icônes) :
  *   cache d'abord, puis réseau ; une réponse réseau valide est mise en cache.
  * - Jamais mis en cache : /api/ (session, comptes, boutique : toujours la réponse du serveur),
- *   /ws (WebSocket), /health, les requêtes autres que GET et les autres origines.
+ *   /ws (WebSocket), /health, la vérification de version (?version-check), les requêtes autres
+ *   que GET et les autres origines.
  *
  * Changer CACHE à chaque évolution de ce fichier : l'ancien cache est supprimé à l'activation.
  */
-const CACHE = 'jeux3d-v2';
+const CACHE = 'jeux3d-v3';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -36,7 +37,8 @@ function neverCached(url) {
     url.pathname.startsWith('/api/') ||
     url.pathname === '/ws' ||
     url.pathname.startsWith('/ws/') ||
-    url.pathname === '/health'
+    url.pathname === '/health' ||
+    url.searchParams.has('version-check')
   );
 }
 

@@ -148,6 +148,11 @@ void Promise.all([import('./net/presence'), import('./ui/end-screen')]).then(([p
 );
 
 // PWA (bonus) : le service worker n'est enregistré qu'en production (pas de cache en développement).
+// Après un déploiement, propose de recharger un onglet resté sur l'ancienne version.
+if (import.meta.env.PROD) {
+  void import('./ui/new-version').then((m) => m.watchNewVersion());
+}
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((err: unknown) => {
