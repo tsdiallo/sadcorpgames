@@ -19,6 +19,9 @@ interface Tween {
 export class TweenRunner {
   private tweens: Tween[] = [];
 
+  /** `clock` : heure de départ des interpolations (fixe pour un rendu figé et reproductible). */
+  constructor(private readonly clock: () => number = () => performance.now()) {}
+
   get active(): boolean {
     return this.tweens.length > 0;
   }
@@ -34,7 +37,7 @@ export class TweenRunner {
       return Promise.resolve();
     }
     return new Promise((resolve) => {
-      this.tweens.push({ start: performance.now(), duration, easing, onUpdate, resolve });
+      this.tweens.push({ start: this.clock(), duration, easing, onUpdate, resolve });
     });
   }
 

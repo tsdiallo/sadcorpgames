@@ -57,7 +57,7 @@ const CACHE_KEY = 'boardgames:v1:cosmetics-thumbs';
 /** Plafond du cache local (les vignettes se régénèrent sinon à chaque visite). */
 const CACHE_MAX_CHARS = 1_500_000;
 /** Version du rendu : l'augmenter régénère toutes les vignettes (cadrage, lumière…). */
-const RENDER_VERSION = 5;
+const RENDER_VERSION = 6;
 /** Particules un peu plus grosses qu'en partie : la vignette est petite. */
 const PARTICLE_BOOST = 1.6;
 
@@ -435,9 +435,10 @@ function build(
       const piece = new Mesh(style.slot === 'finisher' ? geos.k : geos.n, mat);
       piece.rotation.y = -Math.PI / 2;
       scene.add(piece);
-      const tweens = new TweenRunner();
+      // Horloge figée : l'effet est saisi exactement au même instant à chaque rendu.
+      const t0 = 0;
+      const tweens = new TweenRunner(() => t0);
       const fx = new FxLayer(scene, tweens, () => false, false);
-      const t0 = performance.now();
       if (style.slot === 'trail') {
         const at = new Vector3(-1.4, 0.35, 0);
         piece.position.set(0.9, 0, 0);
