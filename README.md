@@ -957,12 +957,15 @@ demandent des Éclats.
 - **Aura de prise** à mes prises, **traînée** derrière mes pièces et pions, **finisher** au mat ou à
   l'arrivée d'un pion : des nuages de points (un appel de dessin par effet), chargés à la demande
   avec la scène (le module de la boutique et les styles n'alourdissent pas l'accueil).
-- **Durée plafonnée à 700 ms**, la plus longue animation de la v2 hors lancer de dé : un finisher
-  ne retarde jamais la fin de partie (rien ne l'attend).
-- **Plafond de particules** : deux effets simultanés au plus ; au-delà, l'effet est ignoré (jamais
-  mis en file).
-- **Niveau de détail mobile** : 40 % des particules, jamais plus de 60 par effet (un légendaire
-  est ramené au niveau d'un épique).
+- **Durée plafonnée à 1 s** par effet de particules (1,5 s pour un moment fort complet) : rien
+  ne l'attend, la partie continue.
+- **Pool réutilisable** : au plus 6 systèmes de particules simultanés au bureau, 4 sur mobile,
+  200 particules par emplacement, recyclés (aucune géométrie créée en cours de partie).
+- **Priorité** : mes effets d'abord, puis ceux des adversaires ; à rang égal, finisher > moment
+  > aura > traînée. Quand le pool est plein, l'effet le moins prioritaire cède sa place ou est
+  > ignoré (jamais mis en file).
+- **Niveau de détail mobile** : 40 % des particules, jamais plus de 60 par effet ; les effets des
+  adversaires sont encore divisés par deux.
 - **« Réduire les animations »** (système ou compte) : aucun effet animé ; les skins statiques
   restent.
 - **Banc d'essai** : `?fxbench=legendary&debug=1` équipe localement (aperçu, jamais côté serveur)
@@ -995,6 +998,39 @@ rang 0. Purement visuel : aucune règle ne lit le rang.
   rentre à l'écurie. Rien n'attend ces effets ; en mode réduit, ni pause ni éclats.
 - **Forme évoluée :** champ facultatif `hunter` du manifeste d'un skin de pions
   (`{ form, accent }`, formes `couronne`, `etoile`, `flamme`, `ailes`).
+
+### Moments forts (Lot 4)
+
+| Jeu    | Moment                  | Ce qu'on voit                                                               |
+| ------ | ----------------------- | --------------------------------------------------------------------------- |
+| Ludo   | Prise                   | Impact, pion éjecté en arc jusqu'à l'écurie, éclats à la couleur du capteur |
+| Ludo   | Sortie avec un 6        | Petit flash                                                                 |
+| Ludo   | Pion à la maison        | Feu d'artifice discret                                                      |
+| Ludo   | Série de prises         | Bannière « Combo ×2 », « ×3 »… en haut du cadre, hors plateau               |
+| Ludo   | Dernier pion à 1 case   | Tension : lumière qui se resserre, battement sourd au lancer                |
+| Ludo   | Victoire                | Finisher, flash, trois notes                                                |
+| Échecs | Prise                   | Aura de prise équipée                                                       |
+| Échecs | Échec                   | Pulsation rouge autour du roi, léger tremblement de caméra                  |
+| Échecs | Promotion               | Transformation lumineuse (flash doré, éclats)                               |
+| Échecs | Roque                   | Glissé fluide, la tour suit le roi avec 60 ms d'écart                       |
+| Échecs | Mat                     | Ralenti, puis le roi tombe sur le côté vers le bord le plus proche          |
+| Échecs | Pièces au repos         | Respiration légère et reflet qui glisse (coupés en mode réduit)             |
+| Échecs | Temps critique (< 20 s) | Tension à la pendule seulement, jamais selon l'évaluation ni le matériel    |
+
+- **Courbes communes** dans `scene/motion.ts` (anticipation, impact, retour) ; chaque moment dure
+  moins de 1,5 s (mesuré : roque 374 ms, promotion 673 ms, échec 305 ms, prise 480 ms, mat
+  1236 ms).
+- **Passer d'un tap** : un appui sur le plateau termine tout de suite les animations en cours et
+  en attente (état final appliqué) ; le moment suivant reprend son rythme normal.
+- **Jamais bloquant, toujours local** : le serveur n'attend aucune animation ; passer une animation
+  chez soi ne change rien chez les autres.
+- **Mode réduit** : ni tremblement de caméra, ni flash, ni pièces vivantes ; la tension reste,
+  sans fondu (ce n'est pas un mouvement).
+- **Lisibilité** : aucun effet ne cache une case ni une pièce ; la bannière dit tout en texte
+  (`role="status"`), la couleur n'est qu'un liseré.
+- **Pire cas** (4 joueurs en Légendaire, prise pendant une évolution) : au bureau, au plus 6 effets
+  et 720 particules, image médiane de 7 ms ; en mobile émulé, au plus 4 effets et 208 particules.
+  Testé par `visual/moments.visual.ts`.
 
 ### Régression visuelle des cosmétiques
 
