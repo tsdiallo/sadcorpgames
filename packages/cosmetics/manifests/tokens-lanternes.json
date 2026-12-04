@@ -20,6 +20,10 @@
       "metalness": 0.05,
       "emissive": "#ffcf6b",
       "emissiveIntensity": 0.35
+    },
+    "hunter": {
+      "form": "flamme",
+      "accent": "#ffb347"
     }
   },
   "assets": [],

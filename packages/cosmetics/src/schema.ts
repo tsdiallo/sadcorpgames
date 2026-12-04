@@ -53,6 +53,16 @@ export const matStyleSchema = z.strictObject({
   tint: z.strictObject({ color: hex, amount: unit }).optional(),
 });
 
+/**
+ * Évolution d'un pion de Ludo au rang 3 (« rang de chasseur », Lot 3) : la forme posée sur le pion
+ * et la couleur de son accent. Purement visuel.
+ */
+export const HUNTER_FORMS = ['couronne', 'etoile', 'flamme', 'ailes'] as const;
+export const hunterStyleSchema = z.strictObject({
+  form: z.enum(HUNTER_FORMS),
+  accent: hex,
+});
+
 export const particleStyleSchema = z.strictObject({
   color: hex,
   count: z.number().int().min(1).max(160),
@@ -72,7 +82,12 @@ export const lookSchema = z.discriminatedUnion('slot', [
   }),
   z.strictObject({ slot: z.literal('chess-set'), white: matStyleSchema, black: matStyleSchema }),
   z.strictObject({ slot: z.literal('ludo-board'), paper: hex, base: hex }),
-  z.strictObject({ slot: z.literal('ludo-tokens'), mat: matStyleSchema }),
+  z.strictObject({
+    slot: z.literal('ludo-tokens'),
+    mat: matStyleSchema,
+    /** Rang de chasseur (Lot 3) : forme évoluée du pion à 3 prises. Absent : couronne. */
+    hunter: hunterStyleSchema.optional(),
+  }),
   z.strictObject({
     slot: z.literal('dice'),
     body: hex,
@@ -176,6 +191,7 @@ export type Manifest = z.infer<typeof manifestSchema>;
 export type Look = z.infer<typeof lookSchema>;
 export type MatStyle = z.infer<typeof matStyleSchema>;
 export type ParticleStyle = z.infer<typeof particleStyleSchema>;
+export type HunterStyle = z.infer<typeof hunterStyleSchema>;
 
 export const seasonSchema = z.strictObject({
   id,
