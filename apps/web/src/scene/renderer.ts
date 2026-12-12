@@ -1,4 +1,5 @@
 import { CanvasTexture, PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Texture } from 'three';
+import { AnimationQuality, MOBILE_PIXEL_RATIO_CAP } from './mobile-quality';
 import { disableBlur, getTheme, type Theme } from '../ui/theme';
 
 /**
@@ -53,6 +54,7 @@ export function attachRenderer(
   });
   observer.observe(container);
   return () => {
+    quality.pause();
     observer.disconnect();
     r.setAnimationLoop(null);
     r.domElement.remove();
@@ -62,45 +64,24 @@ export function attachRenderer(
 // ---------------------------------------------------------------------------
 // Mesure des FPS pendant les animations et plafond adaptatif de densité (section 4.5)
 
-export const MOBILE_PIXEL_RATIO_CAP = 1.5;
-const WINDOW = 30; // images d'animation consécutives prises en compte
+const quality = new AnimationQuality();
 
-const frameTimes: number[] = [];
-let lastFrameAt = 0;
-let degraded = false;
-
-/**
- * Appelé à chaque image dessinée pendant une animation : mesure des FPS (overlay ?debug=1). Filet
- * de sécurité : si la densité dépasse encore 1,5 sur mobile et que la moyenne des 30 dernières
- * images descend sous 30 FPS, elle est plafonnée à 1,5 pour la session.
- */
-export function reportAnimatedFrame(now: number): void {
-  const dt = lastFrameAt ? now - lastFrameAt : 0;
-  lastFrameAt = now;
-  // Une pause (> 250 ms) marque le début d'une nouvelle animation : on ne la compte pas.
-  if (dt <= 0 || dt > 250) return;
-  frameTimes.push(dt);
-  if (frameTimes.length > WINDOW) frameTimes.shift();
-  if (
-    !degraded &&
-    renderer &&
-    isMobileDevice() &&
-    frameTimes.length === WINDOW &&
-    currentFps() < 30 &&
-    renderer.getPixelRatio() > MOBILE_PIXEL_RATIO_CAP
-  ) {
-    degraded = true;
-    renderer.setPixelRatio(MOBILE_PIXEL_RATIO_CAP);
-    // Le verre dépoli des écrans hors partie coûte aussi au GPU : coupé pour la session.
-    disableBlur();
-  }
+export function pauseFrameMeasurement(): void {
+  quality.pause();
 }
 
-/** FPS moyens des dernières images d'animation (0 si aucune mesure). */
+/** Appeler avant le rendu : Three.js efface le canevas en changeant sa densité. */
+export function reportAnimatedFrame(now: number): void {
+  if (!renderer) return;
+  const limit = isMobileDevice() ? Math.min(window.devicePixelRatio, MOBILE_PIXEL_RATIO_CAP) : null;
+  const wasDegraded = quality.degraded;
+  const next = quality.frame(now, renderer.getPixelRatio(), limit);
+  if (!wasDegraded && quality.degraded) disableBlur();
+  if (next !== undefined) renderer.setPixelRatio(next);
+}
+
 export function currentFps(): number {
-  if (frameTimes.length === 0) return 0;
-  const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
-  return 1000 / avg;
+  return quality.fps;
 }
 
 /** Informations de diagnostic (overlay ?debug=1). */
@@ -114,7 +95,7 @@ export function rendererStats(): {
   if (!renderer) return null;
   return {
     pixelRatio: renderer.getPixelRatio(),
-    degraded,
+    degraded: quality.degraded,
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,
     calls: renderer.info.render.calls,

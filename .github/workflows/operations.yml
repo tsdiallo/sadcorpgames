@@ -1,0 +1,47 @@
+name: Surveillance et sauvegardes
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+    - cron: '27 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Vérifier la réponse JSON du serveur
+        env:
+          URL: ${{ vars.HEALTH_URL || 'https://jeux-production-26a1e25d.up.railway.app/health' }}
+        run: |
+          set -eo pipefail
+          curl --proto '=https' --fail --silent --show-error --retry 2 --max-time 15 "$URL" |
+            jq -e '.status == "ok" or .status == "ready"'
+  backup:
+    if: github.event.schedule != '13,43 * * * *' && vars.BACKUP_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Installer age et préparer PostgreSQL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          docker pull postgres:18-alpine
+      - name: Exporter et chiffrer sans fichier temporaire en clair
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          test -n "$BACKUP_DATABASE_URL"
+          test -n "$AGE_RECIPIENT"
+          docker run --rm -e BACKUP_DATABASE_URL -e PGCONNECT_TIMEOUT=15 postgres:18-alpine \
+            sh -ec 'exec pg_dump --no-owner --no-acl -Fc "$BACKUP_DATABASE_URL"' |
+            age -r "$AGE_RECIPIENT" -o jeux.dump.age
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jeux-${{ github.run_id }}-${{ github.run_attempt }}
+          path: jeux.dump.age
+          retention-days: 28
+          if-no-files-found: error

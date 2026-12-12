@@ -30,6 +30,7 @@ import { createInvitesRoutes } from './invites/routes.js';
 import { InvitesService } from './invites/service.js';
 import type { AccountHooks } from './accounts/hooks.js';
 import { ClientConnection } from './connection.js';
+import { createReadinessProbe, drainServer } from './lifecycle.js';
 import { LudoRoom } from './ludo-room.js';
 import { createGameLimiter, createRoomLimiter } from './rate-limit.js';
 import { RoomRegistry } from './rooms.js';
@@ -39,11 +40,10 @@ import { roomPreviewHtml } from './preview.js';
 /**
  * Serveur de jeu en LAN (étape E) : un seul processus Node sert
  * - le build statique du front (si WEB_DIST est défini), avec repli SPA ;
- * - GET /health ;
+ * - GET /health (processus), /ready (PostgreSQL et disponibilité du serveur) ;
  * - le WebSocket /ws (origine vérifiée, messages limités en taille et en débit) ;
  * - les comptes (phase 3) : /api/auth/* (Better Auth) et /api/account/*, sur PostgreSQL.
- * Les salles vivent en mémoire : un redémarrage du serveur les efface. Les comptes et les
- * sessions sont en base : ils survivent à un redémarrage.
+ * Les salles persistées sont restaurées avant l’ouverture du port.
  */
 const config = loadConfig();
 let authConfig;
@@ -171,6 +171,8 @@ const serveStatic = config.webDist
     )
   : null;
 const startedAt = Date.now();
+let shuttingDown = false;
+const databaseReady = createReadinessProbe(() => accounts.pool.query('SELECT 1'));
 
 const server = createServer((req, res) => {
   void route(req, res).catch((err: unknown) => {
@@ -183,6 +185,16 @@ const server = createServer((req, res) => {
 });
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.url === '/ready' || shuttingDown) {
+    const ready = !shuttingDown && (await databaseReady()) && !shuttingDown;
+    res.writeHead(ready ? 200 : 503, {
+      ...SECURITY_HEADERS,
+      'Cache-Control': 'no-store',
+      'Content-Type': 'application/json',
+    });
+    res.end(JSON.stringify({ status: ready ? 'ready' : 'unavailable' }));
+    return;
+  }
   // Webhook du prestataire : avant toute authentification par cookie (corps brut, signature).
   if (req.url === '/api/payments/webhook') {
     await handleWebhookRequest(payments, req, res, SECURITY_HEADERS);
@@ -237,6 +249,7 @@ function refuse(socket: Duplex, status: string): void {
  * silencieux en invité.
  */
 async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+  if (shuttingDown) return refuse(socket, '503 Service Unavailable');
   const url = new URL(req.url ?? '/', 'http://local');
   if (
     url.pathname !== '/ws' ||
@@ -260,17 +273,20 @@ async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Prom
     // G7 : ce que les autres joueurs verront de lui (set, pions), lu une fois à la connexion.
     account = { ...owner, cosmetics: await cosmetics.publicCosmetics(owner.userId) };
   }
+  if (shuttingDown) return refuse(socket, '503 Service Unavailable');
   wss.handleUpgrade(req, socket, head, (ws) => {
     const ip = clientIp(req, config.trustProxy);
     const conn = new ClientConnection(ws, ip, registry, limits, account, protocol);
     connections.add(conn);
     if (account) presence.add(account.userId, conn);
     ws.on('message', (data, isBinary) => {
+      if (shuttingDown) return;
       if (isBinary) return ws.close(1003, 'Texte uniquement');
       conn.receive(data.toString());
     });
     ws.on('close', () => {
       connections.delete(conn);
+      if (shuttingDown) return;
       conn.closed();
       if (account) presence.remove(account.userId, conn);
     });
@@ -295,7 +311,6 @@ server.listen(config.port, config.host, () => {
     console.log('WEB_DIST non défini : seul le WebSocket est servi (mode développement).');
 });
 
-let shuttingDown = false;
 function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -303,15 +318,35 @@ function shutdown(): void {
   clearInterval(sweepTimer);
   // Mise à jour : chacun est prévenu, et son client se reconnectera seul au nouveau serveur.
   for (const c of connections) c.restarting(Math.round(TIMINGS.restartEta / 1000));
+  const httpClosed = new Promise<void>((resolve) => server.close(() => resolve()));
+  const socketsClosed = new Promise<void>((resolve) => wss.close(() => resolve()));
+  for (const ws of wss.clients) ws.close(1012, 'Service Restart');
+  // Un client hors ligne peut ne jamais confirmer la fermeture.
+  setTimeout(() => {
+    for (const ws of wss.clients) ws.terminate();
+  }, 1000).unref();
   registry.disposeAll();
   invites.dispose();
-  wss.close();
-  // Dernières positions écrites avant de fermer la base : les parties reprendront au redémarrage.
-  void Promise.all([gameStore.flush(), waitingStore.flush()]).finally(
-    () => void accounts.pool.end(),
+  const configured = Number(process.env['SHUTDOWN_TIMEOUT_MS']);
+  const timeout =
+    Number.isInteger(configured) && configured >= 2000 && configured <= 120_000
+      ? configured
+      : 10_000;
+  // Réserver la seconde moitié du délai aux écritures si une requête HTTP reste bloquée.
+  setTimeout(() => server.closeAllConnections(), timeout / 2).unref();
+  setTimeout(() => {
+    console.error('[arrêt] délai dépassé, persistance non confirmée');
+    process.exit(1);
+  }, timeout);
+  void drainServer([httpClosed, socketsClosed], [gameStore, waitingStore], () =>
+    accounts.pool.end(),
+  ).then(
+    () => process.exit(0),
+    (err: unknown) => {
+      console.error("[arrêt] échec de l'arrêt ordonné", (err as Error).message);
+      process.exit(1);
+    },
   );
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 2000).unref();
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

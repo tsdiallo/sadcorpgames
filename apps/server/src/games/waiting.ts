@@ -25,7 +25,9 @@ export interface WaitingStore {
  */
 export function createWaitingStore(pool: Pool): WaitingStore {
   const chains = new Map<string, Promise<void>>();
+  let writeFailed = false;
   const log = (err: unknown): void => {
+    writeFailed = true;
     console.error(`[salles] écriture impossible : ${(err as Error).message}`);
   };
   const enqueue = (code: string, fn: () => Promise<unknown>): void => {
@@ -52,6 +54,10 @@ export function createWaitingStore(pool: Pool): WaitingStore {
     },
     async flush() {
       await Promise.all([...chains.values()]);
+      if (writeFailed) {
+        writeFailed = false;
+        throw new Error('Une écriture a échoué depuis le dernier vidage.');
+      }
     },
   };
 }

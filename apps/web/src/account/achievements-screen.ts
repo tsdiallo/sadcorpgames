@@ -1,3 +1,4 @@
+import { levelTitle, mastery } from './titles';
 import { ledgerAmount, ledgerLabel, type LedgerEntry } from './ledger-label';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
@@ -59,13 +60,23 @@ export const achievementsScreen: ScreenFactory = (root) => {
       return;
     }
     const data = (await res.json()) as Overview;
+    if (disposed) return;
+    const rank = data.progress && levelTitle(data.progress.level);
     const section = (game: 'chess' | 'ludo', title: string): HTMLElement => {
       const list = data.achievements.filter((a) => a.game === game);
-      const done = list.filter((a) => a.unlockedAt).length;
+      const { done, title: stage, next } = mastery(data.achievements, game);
       return h(
         'section',
         { class: 'panel-box', 'aria-label': title },
         h('h2', {}, `${title} — ${done} / ${list.length}`),
+        h('span', { class: 'badge' }, stage),
+        next && next.threshold <= list.length
+          ? h(
+              'p',
+              { class: 'muted' },
+              `À ${next.threshold} succès, tu passes au palier « ${next.title} ».`,
+            )
+          : null,
         h(
           'ul',
           { class: 'achievement-grid' },
@@ -103,7 +114,7 @@ export const achievementsScreen: ScreenFactory = (root) => {
         'div',
         { class: 'page account' },
         header,
-        data.progress
+        data.progress && rank
           ? h(
               'section',
               { class: 'panel-box level-card', 'aria-label': 'Niveau' },
@@ -113,16 +124,28 @@ export const achievementsScreen: ScreenFactory = (root) => {
                 h('strong', { class: 'xp-level' }, `Niveau ${data.progress.level}`),
                 h('span', { class: 'muted' }, `${data.progress.xp} XP au total`),
               ),
-              h('progress', {
-                class: 'achievement-progress',
-                max: data.progress.span,
-                value: data.progress.into,
-                'aria-label': `${data.progress.into} sur ${data.progress.span} XP vers le niveau ${data.progress.level + 1}`,
-              }),
+              h('p', {}, `Titre du profil · ${rank.title}`),
+              rank.next
+                ? h(
+                    'p',
+                    { class: 'muted' },
+                    `Au niveau ${rank.next.threshold}, tu obtiendras le titre « ${rank.next.title} ».`,
+                  )
+                : null,
+              data.progress.into < data.progress.span
+                ? h('progress', {
+                    class: 'achievement-progress',
+                    max: data.progress.span,
+                    value: data.progress.into,
+                    'aria-label': `${data.progress.into} sur ${data.progress.span} XP vers le niveau ${data.progress.level + 1}`,
+                  })
+                : null,
               h(
                 'p',
                 { class: 'muted xp-count' },
-                `${data.progress.into} / ${data.progress.span} XP vers le niveau ${data.progress.level + 1}. L’XP se gagne avec les mêmes parties que les Jetons et ne sert qu’à afficher ton niveau.`,
+                data.progress.into < data.progress.span
+                  ? `${data.progress.into} / ${data.progress.span} XP vers le niveau ${data.progress.level + 1}. Les parties qui rapportent des Jetons font aussi progresser ton niveau.`
+                  : 'Niveau maximum atteint.',
               ),
             )
           : null,

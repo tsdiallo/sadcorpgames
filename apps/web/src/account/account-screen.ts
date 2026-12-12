@@ -1,3 +1,4 @@
+import { levelTitle, mastery, type ProfileProgress } from './titles';
 import { loadCosmetics, myStyle } from '../cosmetics/store';
 import { setAccountReducedMotion } from '../a11y/live';
 import { presence } from '../net/presence';
@@ -370,6 +371,36 @@ function framedAvatar(icon: string): HTMLElement {
   return el;
 }
 
+function profileTitles(): HTMLElement {
+  const panel = h('div', {});
+  const link = h('a', { href: '/succes', 'data-link': true }, 'Voir mes succès');
+  panel.append(link);
+  void (async () => {
+    try {
+      const response = await fetch('/api/rewards', { credentials: 'same-origin' });
+      if (!response.ok) return;
+      const data = (await response.json()) as ProfileProgress;
+      if (!panel.isConnected) return;
+      if (data.progress) {
+        const { level } = data.progress;
+        const { title } = levelTitle(level);
+        panel.prepend(h('span', { class: 'badge' }, `Niveau ${level} · ${title}`));
+      }
+      const list = h('ul', { class: 'plain-list' });
+      for (const game of ['chess', 'ludo'] as const) {
+        const { done, total, title } = mastery(data.achievements, game);
+        if (!total) continue;
+        const name = game === 'chess' ? 'Échecs' : 'Ludo';
+        list.append(h('li', {}, `${name} · ${title} · ${done}/${total} succès`));
+      }
+      link.before(list);
+    } catch {
+      // La gestion du compte reste disponible si le service de gains est inaccessible.
+    }
+  })();
+  return panel;
+}
+
 function signedIn(
   user: AccountUser,
   refresh: () => Promise<void>,
@@ -388,6 +419,7 @@ function signedIn(
       framedAvatar(avatarIcon),
       user.displayUsername,
     ),
+    profileTitles(),
     h(
       'p',
       {},

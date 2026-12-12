@@ -25,6 +25,11 @@ const router = new Router(
   [
     { path: '/', title: 'Salle de jeux 3D', load: () => Promise.resolve(hubScreen) },
     {
+      path: '/tournoi',
+      title: 'Tournoi local',
+      load: () => import('./hub/tournament-screen').then((m) => m.tournamentScreen),
+    },
+    {
       path: '/chess',
       title: 'Échecs — Salle de jeux 3D',
       // Code-splitting : Three.js et chess.js ne sont chargés qu'à l'entrée dans les échecs.

@@ -1569,3 +1569,7 @@ distinct), qui ne commence qu'après la validation de l'étape E.
 - **MVP** : A (fondations + échecs hotseat) → B (Stockfish) → C (Ludo local) → D (animations, transitions, polish responsive). Chaque étape attend la validation du relecteur.
 - **Phase 2** : E (multijoueur WebSocket en LAN, docker-compose) → F (reprise formalisée, accessibilité, performance, PWA optionnelle).
 - **Phase 3** (cahier des charges distinct) : G1 (comptes, PostgreSQL) → G2 (serveur public WSS, ticket, test de charge) → G3 (amis) → G4 (parties entre amis) → G5 (historique, reprise) → G6 (succès, monnaie gagnée) → G7 (cosmétiques) → G8 (paiements réels). Même règle : validation du relecteur à chaque sous-étape.
+
+## Exploitation Railway
+
+Voir le [guide des contrôles de disponibilité, des sauvegardes et de la restauration](deploy/operations.md).
