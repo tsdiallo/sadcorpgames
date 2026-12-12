@@ -89,7 +89,9 @@ export function createGameStore(
 ): GameStore {
   const pending = new Map<string, RoomSnapshot>();
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let writeFailed = false;
   const log = (err: unknown): void => {
+    writeFailed = true;
     console.error(`[games] écriture impossible : ${(err as Error).message}`);
   };
   // Les écritures d'une même partie sont faites dans l'ordre (début, progrès, fin).
@@ -138,6 +140,10 @@ export function createGameStore(
       if (timer) clearTimeout(timer);
       await flush();
       await Promise.all([...chains.values()]);
+      if (writeFailed) {
+        writeFailed = false;
+        throw new Error('Une écriture a échoué depuis le dernier vidage.');
+      }
     },
   };
 }

@@ -174,6 +174,20 @@ describe.skipIf(!dbAvailable)('parties persistées (PostgreSQL réel)', () => {
     expect(forBruno[0]).toMatchObject({ outcome: 'loss', id: forAlice[0]?.id });
     expect((await api(registry, alice.userId, '/api/games?kind=ludo')).body['games']).toEqual([]);
 
+    const cup = '/api/games/cup?kind=chess';
+    expect((await api(registry, alice.userId, cup)).body).toEqual({ cup: null });
+    await pool.query(
+      `INSERT INTO game_rewards (user_id, game_id, kind, eligible, outcome)
+       VALUES ($1, $3, 'chess', true, 'win'), ($2, $3, 'chess', true, 'loss')`,
+      [alice.userId, bruno.userId, forAlice[0]?.id],
+    );
+    expect((await api(registry, alice.userId, cup)).body).toEqual({
+      cup: { points: 3, rank: 1, total: 2, played: 1 },
+    });
+    expect((await api(registry, bruno.userId, cup)).body).toEqual({
+      cup: { points: 0, rank: 2, total: 2, played: 1 },
+    });
+
     // Revoir : coups, FEN après chaque coup, PGN relisible par chess.js.
     const detail = (await api(registry, alice.userId, `/api/games/${forAlice[0]?.id}`)).body;
     const chess = detail['chess'] as { pgn: string; moves: { fenAfter: string }[] };

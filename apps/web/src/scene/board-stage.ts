@@ -12,7 +12,13 @@ import {
   type Object3D,
 } from 'three';
 import { onThemeChange } from '../ui/theme';
-import { attachRenderer, getRenderer, reportAnimatedFrame, sceneBackdrop } from './renderer';
+import {
+  attachRenderer,
+  getRenderer,
+  pauseFrameMeasurement,
+  reportAnimatedFrame,
+  sceneBackdrop,
+} from './renderer';
 import { TweenRunner, easeInOutCubic, easeOutCubic } from './tween';
 import { momentMs, shakeOffset } from './motion';
 import {
@@ -471,9 +477,11 @@ export class BoardStage {
     if (this.disposed) return;
     const now = performance.now();
     let due = false;
+    let fullSpeed = this.tweens.active;
     for (const [tick, cadence] of this.tickers) {
       if (now - cadence.last < cadence.every) continue;
       cadence.last = now;
+      if (cadence.every === 0) fullSpeed = true;
       tick(now);
       due = true;
     }
@@ -482,10 +490,11 @@ export class BoardStage {
     // Filet de sécurité : une avance rapide oubliée par la vue s'arrête d'elle-même.
     if (this.tweens.active) this.lastTweenAt = now;
     else if (this.tweens.skipped && now - this.lastTweenAt > 800) this.tweens.resume();
+    if (fullSpeed) reportAnimatedFrame(now);
+    else pauseFrameMeasurement();
     if (animating || this.dirty) {
       getRenderer().render(this.scene, this.camera);
       this.dirty = false;
-      if (animating) reportAnimatedFrame(now);
     }
   }
 

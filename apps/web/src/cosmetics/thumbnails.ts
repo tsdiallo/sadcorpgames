@@ -389,7 +389,7 @@ function build(
       };
     }
     case 'ludo-tokens': {
-      const body = bag.add(createTokenBodyGeometry());
+      const body = bag.add(createTokenBodyGeometry(style.mat));
       const label = bag.add(createTokenLabelGeometry());
       const group = new Group();
       const colors: LudoColor[] = ['red', 'green', 'yellow', 'blue'];

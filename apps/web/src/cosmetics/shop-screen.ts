@@ -8,6 +8,7 @@ import { packsSection } from '../payments/packs';
 import { openItemPreview, previewLook } from './item-preview';
 import type * as ThumbnailsModule from './thumbnails';
 import { applyMySounds } from './looks';
+import { groupCollections } from './collections';
 import { ownershipLine } from './ownership';
 import {
   RARITY_LABEL,
@@ -48,6 +49,7 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
   let disposed = false;
   let slot: Slot = 'chess-board';
   let season = 'all';
+  let collection = '';
   let busy = false;
   // Lots d'Éclats (G8) : construits une fois, gardés d'un rendu à l'autre.
   let packs: HTMLElement | null = null;
@@ -144,14 +146,31 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
       render(state);
     });
 
-    const items = state.items.filter(
-      (i) => i.slot === slot && (season === 'all' || i.season === season),
+    const groups = groupCollections(state.items);
+    const group = groups.find((g) => g.id === collection);
+    const selector = h(
+      'select',
+      { class: 'select', 'aria-label': 'Collection' },
+      h('option', { value: '' }, 'Par emplacement'),
+      ...groups.map((g) =>
+        h(
+          'option',
+          { value: g.id, selected: g === group },
+          state.signedIn ? `${g.name} · ${g.owned}/${g.items.length}` : g.name,
+        ),
+      ),
     );
-    const equipped =
-      state.loadout[slot] ?? state.items.find((i) => i.slot === slot && i.isDefault)?.id;
-
+    selector.addEventListener('change', () => {
+      collection = selector.value;
+      render(state);
+      root.querySelector<HTMLSelectElement>('select[aria-label="Collection"]')?.focus();
+    });
+    const items =
+      group?.items ??
+      state.items.filter((i) => i.slot === slot && (season === 'all' || i.season === season));
     const card = (item: CatalogItem): HTMLElement => {
-      const isEquipped = item.id === equipped;
+      const equipped = state.loadout[item.slot];
+      const isEquipped = equipped ? item.id === equipped : item.isDefault === true;
       const owned = item.owned || item.isDefault === true;
       const actions: HTMLElement[] = [];
       if (state.signedIn && owned) {
@@ -305,6 +324,7 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
           'p',
           { class: 'shop-badges' },
           h('span', { class: `badge rarity-${item.rarity}` }, RARITY_LABEL[item.rarity]),
+          group ? h('span', { class: 'badge' }, SLOT_LABEL[item.slot]) : null,
           h('span', { class: 'badge' }, seasonName(item.season, state)),
           item.payingOnly ? h('span', { class: 'badge' }, 'Éclats uniquement') : null,
           item.limited ? h('span', { class: 'badge' }, 'Édition limitée') : null,
@@ -340,10 +360,30 @@ export const shopScreen: ScreenFactory = (root, ctx) => {
           'Purement cosmétique : rien ici ne change les règles, les dés ou l’ordinateur. Pas de tirage au sort : chaque objet a un prix affiché. Jetons et Éclats ne se convertissent pas.',
         ),
         state.signedIn && !readOnly ? (packs ??= packsSection()) : null,
-        tabs,
-        h('label', { class: 'check' }, 'Saison : ', seasonSelect),
+        groups.length ? h('label', { class: 'field' }, 'Collection', selector) : null,
+        group && state.signedIn
+          ? h(
+              'div',
+              { role: 'status' },
+              group.owned === items.length
+                ? 'Collection complète'
+                : `${group.owned} sur ${items.length} en ta possession`,
+              h('progress', {
+                class: 'achievement-progress',
+                'aria-label': group.name,
+                max: items.length,
+                value: group.owned,
+              }),
+            )
+          : null,
+        group ? null : tabs,
+        group ? null : h('label', { class: 'check' }, 'Saison : ', seasonSelect),
         items.length
-          ? h('ul', { class: 'shop-grid', 'aria-label': SLOT_LABEL[slot] }, ...items.map(card))
+          ? h(
+              'ul',
+              { class: 'shop-grid', 'aria-label': group?.name ?? SLOT_LABEL[slot] },
+              ...items.map(card),
+            )
           : h('p', { class: 'muted' }, 'Aucun objet de cette saison dans cet emplacement.'),
         h(
           'p',

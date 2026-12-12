@@ -8,6 +8,7 @@ export interface CatalogItem {
   description: string;
   rarity: Rarity;
   season: string;
+  collection?: string;
   limited: boolean;
   payingOnly: boolean;
   priceJetons: number | null;
@@ -28,6 +29,7 @@ export function toCatalogItem(m: Manifest): CatalogItem {
     description: m.description,
     rarity: m.rarity,
     season: m.season,
+    collection: m.collection,
     ...(m.isDefault ? { isDefault: true } : {}),
     ...(m.included ? { included: true } : {}),
     style: m.look,

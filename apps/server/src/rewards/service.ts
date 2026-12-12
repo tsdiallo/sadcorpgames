@@ -3,6 +3,7 @@ import type { LudoEvent } from '@jeux/ludo-core';
 import type { ServerMessage } from '@jeux/protocol';
 import type { Pool, PoolClient } from 'pg';
 import type { GameRecord } from '../games/record.js';
+import { privateRankings } from './rankings.js';
 import { ACHIEVEMENTS, type AchievementContext } from './catalog.js';
 import {
   applyDailyLimits,
@@ -36,10 +37,14 @@ export interface Balance {
 }
 
 export class RewardsService {
+  private readonly rankings: ReturnType<typeof privateRankings>;
+
   constructor(
     private readonly pool: Pool,
     private readonly notify: Notify = () => {},
-  ) {}
+  ) {
+    this.rankings = privateRankings(pool);
+  }
 
   async processGame(record: GameRecord): Promise<void> {
     const elig = eligibility(record);
@@ -305,6 +310,7 @@ export class RewardsService {
     return {
       balance,
       progress,
+      rankings: await this.rankings(userId),
       achievements: ACHIEVEMENTS.map((a) => ({
         id: a.id,
         game: a.game,

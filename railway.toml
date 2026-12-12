@@ -1,0 +1,4 @@
+[deploy]
+healthcheckPath = "/ready"
+healthcheckTimeout = 90
+drainingSeconds = "15"

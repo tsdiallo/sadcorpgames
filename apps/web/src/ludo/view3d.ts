@@ -8,7 +8,6 @@ import {
   DirectionalLight,
   Group,
   HemisphereLight,
-  LatheGeometry,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -19,14 +18,16 @@ import {
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
-  Vector2,
   Vector3,
   type BufferGeometry,
   type Material,
 } from 'three';
+import { dieFlight, captureHeight } from './trajectory';
+import { createTokenBodyGeometry, tokenProfile } from './token-body';
 import { skinMaterial, tinted } from '../scene/skin-material';
 import {
   COLORS,
+  finishedCount,
   hunterRank,
   type LudoColor,
   type LudoEvent,
@@ -47,13 +48,15 @@ import { StageTension } from '../scene/tension';
 import {
   ComboTracker,
   comboLabel,
+  finishLabel,
   fireworkStyle,
   shardsStyle,
   tenseColors,
   victoryStyle,
+  winLabel,
 } from './moments';
 import { getRenderer } from '../scene/renderer';
-import { easeInOutCubic, easeOutCubic } from '../scene/tween';
+import { easeInOutCubic } from '../scene/tween';
 import { play } from '../ui/sound';
 import {
   LUDO_COLORS,
@@ -75,7 +78,7 @@ import { NORMAL_TIMINGS, enterMs, walkMs, type LudoTimings } from './timing';
  * du moteur de règles.
  *
  * Un pion avance case par case le long du chemin fourni par l'événement `move` (on peut compter
- * les cases) ; un pion pris s'élève, s'efface puis réapparaît dans son écurie.
+ * les cases) ; un pion pris rejoint son écurie en un saut.
  */
 
 export interface LudoViewOptions {
@@ -231,6 +234,7 @@ export class LudoView {
   private stopHunterTicker: (() => void) | null = null;
   /** Moments forts (Lot 4) : séries de prises, tension du dernier pion. */
   private readonly combo = new ComboTracker();
+  private banner?: HTMLElement;
   private readonly tension: StageTension;
   private tense: LudoColor[] = [];
 
@@ -302,15 +306,22 @@ export class LudoView {
     this.stage.scene.add(top, new Mesh(baseGeo, baseMat));
     this.owned.push(topGeo, topMat, baseGeo, baseMat);
 
-    // Pions : silhouette commune, couleur + lettre sur le dessus.
-    const bodyGeo = createTokenBodyGeometry();
+    // Pions : une géométrie par silhouette, une étiquette par pion.
+    const bodies = new Map<string, BufferGeometry>();
     const labelGeo = createTokenLabelGeometry();
     // Zone tactile : un cylindre invisible plus large et plus haut que le pion.
     const hitGeo = new CylinderGeometry(0.46, 0.46, 1.1, 12).translate(0, 0.55, 0);
     const hitMat = new MeshBasicMaterial({ visible: false });
-    this.owned.push(bodyGeo, labelGeo, hitGeo, hitMat);
+    this.owned.push(labelGeo, hitGeo, hitMat);
     for (const color of options.present) {
       const st = this.look.tokens?.[color];
+      const profile = tokenProfile(st);
+      let bodyGeo = bodies.get(profile);
+      if (!bodyGeo) {
+        bodyGeo = createTokenBodyGeometry(st);
+        bodies.set(profile, bodyGeo);
+        this.owned.push(bodyGeo);
+      }
       const bodyMat = skinMaterial(st, LUDO_COLORS[color], { roughness: 0.45, metalness: 0 });
       this.restEmissive(bodyMat, color);
       this.tokenMaterials.set(color, bodyMat);
@@ -730,6 +741,12 @@ export class LudoView {
   // -------------------------------------------------------------------------
   // Animations d'événements
 
+  // En mode rapide, le moment suivant remplace la bannière encore visible.
+  private celebrate(color: LudoColor, label: string): void {
+    this.banner?.remove();
+    this.banner = showMomentBanner(this.stage, label, LUDO_COLORS_ACTIVE[color]);
+  }
+
   private async animate(event: LudoEvent, state: LudoGameState): Promise<void> {
     const combo = this.combo.see(event);
     switch (event.type) {
@@ -743,7 +760,7 @@ export class LudoView {
         if (!t) return;
         const to = this.targetOf(state, event.color, event.token);
         noteEffect('move'); // sonde : le pion part (seulement si un tap l'a demandé)
-        await this.hop(t, to, enterMs(this.t), 0.8);
+        await this.hop(t, to, this.stage.reducedMotion ? 0 : enterMs(this.t), 0.8);
         play('place');
         // Sortie avec un 6 : petit flash à la couleur du joueur (coupé en mode réduit).
         this.fx.flash(to, LUDO_COLORS_ACTIVE[event.color], this.owner(event.color), 1.1);
@@ -785,7 +802,7 @@ export class LudoView {
         if (hunter) void this.punchToken(hunter);
         if (combo >= 2) {
           // Série de prises : « Combo ×N » (le texte dit tout, la couleur n'est qu'un liseré).
-          showMomentBanner(this.stage, comboLabel(combo), LUDO_COLORS_ACTIVE[event.color]);
+          this.celebrate(event.color, comboLabel(combo));
           play('combo', 0.05);
         }
         play('capture');
@@ -803,6 +820,9 @@ export class LudoView {
         return;
       }
       case 'finish': {
+        // Le coup gagnant déclenche déjà la célébration centrale, même en mode rapide.
+        if (state.winner === event.color) return;
+        this.celebrate(event.color, finishLabel(event.color, finishedCount(state, event.color)));
         play('finish');
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
@@ -821,6 +841,7 @@ export class LudoView {
         return;
       }
       case 'game-won': {
+        this.celebrate(event.color, winLabel(event.color));
         // Victoire : le finisher du gagnant (cosmétique s'il en a un, sinon celui du jeu de base)
         // au centre du plateau, un flash et quatre notes. Rien n'attend sa fin.
         const owner = this.owner(event.color);
@@ -951,9 +972,7 @@ export class LudoView {
         qRoll.setFromAxisAngle(rollAxis, rollAngle * remaining);
         qWobble.setFromAxisAngle(wobbleAxis, wobbleAngle * remaining);
         this.die.quaternion.copy(qRoll).multiply(qWobble).multiply(target);
-        // Trajet horizontal freiné, terminé un peu avant la fin (le dé glisse puis s'arrête).
-        const travel = easeOutCubic(Math.min(1, t / 0.9));
-        const height = bounceHeight(t);
+        const { travel, height } = dieFlight(t);
         this.die.position.set(
           start.x + (end.x - start.x) * travel,
           restHeight(this.die.quaternion) + height,
@@ -997,7 +1016,7 @@ export class LudoView {
    * Marche case par case le long du chemin validé par ludo-core (un petit saut par case, on peut
    * compter les cases). Une seule interpolation pour tout le trajet : sa durée totale est plafonnée
    * (`walkMs`) et ne s'allonge pas quand les images sont lentes. Le trajet n'est jamais
-   * interrompu. Avec « réduire les animations » : le pion s'efface et réapparaît à l'arrivée.
+   * interrompu. Avec « réduire les animations », le pion rejoint directement l'arrivée.
    */
   private async walk(
     t: TokenMesh,
@@ -1008,9 +1027,8 @@ export class LudoView {
   ): Promise<void> {
     const final = this.targetOf(state, color, token);
     if (this.stage.reducedMotion) {
-      await this.pop(t, 1, 0.05, 120);
       t.group.position.set(final.x, 0, final.z);
-      await this.pop(t, 0.05, final.scale, 120);
+      t.group.scale.setScalar(final.scale);
       play('place');
       return;
     }
@@ -1052,23 +1070,36 @@ export class LudoView {
     return this.stage.tweens.run(ms, (k) => t.group.scale.setScalar(from + (to - from) * k));
   }
 
-  /**
-   * Pion pris : il s'élève, file vers son écurie en un grand arc et s'y pose. Avec « réduire les
-   * animations » : il s'efface et réapparaît chez lui.
-   */
+  /** Atterrissage à 80 % du temps disponible, sans délai supplémentaire. */
   private async sendHome(
     t: TokenMesh,
     home: { x: number; z: number; scale: number },
   ): Promise<void> {
     const ms = Math.min(this.t.vanishMs + this.t.appearMs, this.t.moveCapMs);
     if (this.stage.reducedMotion) {
-      await this.pop(t, t.group.scale.x, 0.05, 80);
       t.group.position.set(home.x, 0, home.z);
-      await this.pop(t, 0.05, home.scale, 80);
+      t.group.scale.setScalar(home.scale);
       return;
     }
-    await this.hop(t, home, ms, 1.8);
-    play('place');
+    const from = t.group.position.clone();
+    const scale = t.group.scale.x;
+    const dx = home.x - from.x;
+    const dz = home.z - from.z;
+    const distance = Math.hypot(dx, dz);
+    let landed = false;
+    await this.stage.tweens.run(
+      ms,
+      (k) => {
+        const u = Math.min(1, k / 0.8);
+        t.group.position.set(from.x + dx * u, captureHeight(k, distance), from.z + dz * u);
+        t.group.scale.setScalar(scale + (home.scale - scale) * u);
+        if (!landed && k >= 0.8) {
+          landed = true;
+          play('place');
+        }
+      },
+      (k) => k,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -1342,26 +1373,6 @@ const FAN_RADIUS = 0.48;
 const FAN_SCALE = 0.92;
 const FAN_MS = 4000;
 
-/**
- * Hauteur au-dessus du point de contact pendant le lancer : une chute depuis la main, puis trois
- * rebonds de plus en plus bas (paraboles), puis le dé reste au sol.
- */
-function bounceHeight(t: number): number {
-  const arcs: [start: number, end: number, peak: number][] = [
-    [0.36, 0.62, 0.55],
-    [0.62, 0.8, 0.2],
-    [0.8, 0.9, 0.06],
-  ];
-  if (t < 0.36) return 2.2 * (1 - (t / 0.36) ** 2);
-  for (const [a, b, peak] of arcs) {
-    if (t < b) {
-      const u = (t - a) / (b - a);
-      return 4 * peak * u * (1 - u);
-    }
-  }
-  return 0;
-}
-
 /** Centre (monde) du quartier 6 × 6 d'une écurie. */
 function yardCenter(color: LudoColor): { x: number; z: number } {
   const [ox, oy] = YARD_ORIGIN[color];
@@ -1386,23 +1397,7 @@ export function dieQuaternion(value: number, yaw: number): Quaternion {
   return new Quaternion().setFromAxisAngle(up, yaw).multiply(align);
 }
 
-/** Silhouette commune des pions (partagée par la scène et les vignettes de la boutique). */
-export function createTokenBodyGeometry(): LatheGeometry {
-  return new LatheGeometry(
-    [
-      [0, 0],
-      [0.3, 0],
-      [0.3, 0.06],
-      [0.22, 0.12],
-      [0.14, 0.3],
-      [0.12, 0.42],
-      [0.21, 0.5],
-      [0.21, 0.56],
-      [0, 0.56],
-    ].map(([r, y]) => new Vector2(r, y)),
-    24,
-  );
-}
+export { createTokenBodyGeometry };
 
 /** Disque du dessus d'un pion, où s'affichent sa lettre et son numéro. */
 export function createTokenLabelGeometry(): CircleGeometry {
