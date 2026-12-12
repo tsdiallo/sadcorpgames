@@ -1,3 +1,4 @@
+import { cupPanel } from './cup';
 import { readJson, writeJson } from '../persist/storage';
 import type { ScreenFactory } from '../router';
 import { h, replace } from '../ui/dom';
@@ -52,14 +53,16 @@ export const tournamentScreen: ScreenFactory = (root, { params }) => {
   replace(root, h('div', { class: 'page' },
     h('div', { class: 'page-header' },
       h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
-      h('h1', {}, 'Tournoi local · ' + (chess ? 'Échecs' : 'Ludo'))),
+      h('h1', {}, 'Tournois · ' + (chess ? 'Échecs' : 'Ludo'))),
     h('section', { class: 'panel-box' },
       h('a', { class: 'btn', 'data-link': true, href: chess ? '/tournoi?jeu=ludo' : '/tournoi' },
         chess ? 'Voir le Ludo' : 'Voir les échecs'),
+      h('h2', {}, 'Tournoi local à quatre'),
       h('p', {}, 'Choisissez vos numéros de J1 à J4. Jouez en duel puis indiquez le résultat ici. ' +
         (chess ? 'Le premier joue les blancs. Une nulle vaut ½ point. ' : '') +
         'Une victoire vaut 1 point. Résultats sur cet appareil uniquement, sans récompenses.'),
       h('a', { class: 'btn btn-primary', href: '/' + game, 'data-link': true }, 'Configurer un duel')),
+    cupPanel(game),
     warning, board,
     ...[0, 2, 4].map((start) => h('section', { class: 'panel-box' },
       h('h2', {}, 'Ronde ' + (start / 2 + 1)),

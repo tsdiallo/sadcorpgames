@@ -26,7 +26,7 @@ const router = new Router(
     { path: '/', title: 'Salle de jeux 3D', load: () => Promise.resolve(hubScreen) },
     {
       path: '/tournoi',
-      title: 'Tournoi local',
+      title: 'Tournois',
       load: () => import('./hub/tournament-screen').then((m) => m.tournamentScreen),
     },
     {

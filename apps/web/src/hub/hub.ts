@@ -267,7 +267,7 @@ export const hubScreen: ScreenFactory = (root) => {
       h(
         'footer',
         { class: 'hub-footer' },
-        h('a', { class: 'btn', href: '/tournoi', 'data-link': true }, 'Tournoi local'),
+        h('a', { class: 'btn', href: '/tournoi', 'data-link': true }, 'Tournois'),
         h(
           'p',
           {},

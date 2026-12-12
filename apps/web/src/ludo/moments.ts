@@ -1,5 +1,6 @@
 import {
   COLORS,
+  COLOR_NAMES_FR,
   STEPS_TO_FINISH,
   progressOf,
   type LudoColor,
@@ -64,6 +65,15 @@ export class ComboTracker {
 /** Texte de la bannière d'un combo (le sens est dans le texte, jamais dans la seule couleur). */
 export function comboLabel(n: number): string {
   return `Combo ×${n}`;
+}
+
+// Une victoire par abandon ne suppose pas que les quatre pions soient arrivés.
+export function finishLabel(color: LudoColor, count: number): string {
+  return `${COLOR_NAMES_FR[color]} · ${count}/4 à la maison`;
+}
+
+export function winLabel(color: LudoColor): string {
+  return `${COLOR_NAMES_FR[color]} gagne !`;
 }
 
 /** Éclats d'une prise, à la couleur du capteur. */

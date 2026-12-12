@@ -84,8 +84,17 @@ describe.skipIf(!dbAvailable)('comptes (PostgreSQL réel)', () => {
   afterAll(async () => {
     await new Promise((r) => server?.close(r));
     await pool?.end();
-    await admin?.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-    await admin?.end();
+    // pg peut résoudre end() avant la fermeture effective des sockets.
+    try {
+      for (let i = 0; i < 40; i++) {
+        const active = await admin.query('SELECT 1 FROM pg_stat_activity WHERE datname = $1', [dbName]);
+        if (!active.rowCount) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    } finally {
+      await admin.end();
+    }
   });
 
   // Les limites de débit sont testées à part : on les remet à zéro entre deux tests.

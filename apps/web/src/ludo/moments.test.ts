@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createLudoGame, type LudoEvent } from '@jeux/ludo-core';
-import { ComboTracker, comboLabel, shardsStyle, tenseColors } from './moments';
+import { ComboTracker, comboLabel, finishLabel, shardsStyle, tenseColors, winLabel } from './moments';
 import { LUDO_COLORS_ACTIVE } from './board-texture';
 
 describe('Ludo : tension du dernier pion', () => {
@@ -68,4 +68,9 @@ describe('Ludo : combo de prises', () => {
   it('les éclats prennent la couleur du capteur', () => {
     expect(shardsStyle('green').color).toBe(LUDO_COLORS_ACTIVE.green);
   });
+});
+
+it('distingue la progression des arrivées et la victoire, possible aussi par abandon', () => {
+  expect(finishLabel('green', 3)).toBe('Vert · 3/4 à la maison');
+  expect(winLabel('blue')).toBe('Bleu gagne !');
 });

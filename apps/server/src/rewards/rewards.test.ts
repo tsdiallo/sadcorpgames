@@ -92,6 +92,23 @@ describe.skipIf(!dbAvailable)('gains et succès (PostgreSQL réel)', () => {
     });
   });
 
+  it('classe uniquement les parties entre comptes, sans identifier les adversaires', async () => {
+    const [a, b] = [await user('EloA'), await user('EloB')];
+    await finish(chessGame(a, b));
+    await finish(chessGame(a, null));
+    await finish(chessGame(a, b, { plies: 1 }));
+    await finish(chessGame(a, null, {
+      players: [
+        { seat: 'w', kind: 'human', userId: a },
+        { seat: 'b', kind: 'guest', userId: null },
+      ],
+    }));
+    const result = await new RewardsService(pool).overview(a);
+    expect(result.rankings?.chess).toMatchObject({ score: 1216, games: 1 });
+    expect(result.rankings?.ludo).toBeNull();
+    expect(JSON.stringify(result.rankings)).not.toContain(b);
+  });
+
   it('une partie ne paie qu’une fois (traitement rejoué = aucun crédit de plus)', async () => {
     const [w, b] = [await user('Une'), await user('Fois')];
     const record = chessGame(w, b);

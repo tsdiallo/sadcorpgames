@@ -27,6 +27,7 @@ import { createTokenBodyGeometry, tokenProfile } from './token-body';
 import { skinMaterial, tinted } from '../scene/skin-material';
 import {
   COLORS,
+  finishedCount,
   hunterRank,
   type LudoColor,
   type LudoEvent,
@@ -47,10 +48,12 @@ import { StageTension } from '../scene/tension';
 import {
   ComboTracker,
   comboLabel,
+  finishLabel,
   fireworkStyle,
   shardsStyle,
   tenseColors,
   victoryStyle,
+  winLabel,
 } from './moments';
 import { getRenderer } from '../scene/renderer';
 import { easeInOutCubic } from '../scene/tween';
@@ -231,6 +234,7 @@ export class LudoView {
   private stopHunterTicker: (() => void) | null = null;
   /** Moments forts (Lot 4) : séries de prises, tension du dernier pion. */
   private readonly combo = new ComboTracker();
+  private banner?: HTMLElement;
   private readonly tension: StageTension;
   private tense: LudoColor[] = [];
 
@@ -737,6 +741,12 @@ export class LudoView {
   // -------------------------------------------------------------------------
   // Animations d'événements
 
+  // En mode rapide, le moment suivant remplace la bannière encore visible.
+  private celebrate(color: LudoColor, label: string): void {
+    this.banner?.remove();
+    this.banner = showMomentBanner(this.stage, label, LUDO_COLORS_ACTIVE[color]);
+  }
+
   private async animate(event: LudoEvent, state: LudoGameState): Promise<void> {
     const combo = this.combo.see(event);
     switch (event.type) {
@@ -792,7 +802,7 @@ export class LudoView {
         if (hunter) void this.punchToken(hunter);
         if (combo >= 2) {
           // Série de prises : « Combo ×N » (le texte dit tout, la couleur n'est qu'un liseré).
-          showMomentBanner(this.stage, comboLabel(combo), LUDO_COLORS_ACTIVE[event.color]);
+          this.celebrate(event.color, comboLabel(combo));
           play('combo', 0.05);
         }
         play('capture');
@@ -810,6 +820,9 @@ export class LudoView {
         return;
       }
       case 'finish': {
+        // Le coup gagnant déclenche déjà la célébration centrale, même en mode rapide.
+        if (state.winner === event.color) return;
+        this.celebrate(event.color, finishLabel(event.color, finishedCount(state, event.color)));
         play('finish');
         const t = this.tokens.get(`${event.color}:${event.token}`);
         if (!t) return;
@@ -828,6 +841,7 @@ export class LudoView {
         return;
       }
       case 'game-won': {
+        this.celebrate(event.color, winLabel(event.color));
         // Victoire : le finisher du gagnant (cosmétique s'il en a un, sinon celui du jeu de base)
         // au centre du plateau, un flash et quatre notes. Rien n'attend sa fin.
         const owner = this.owner(event.color);

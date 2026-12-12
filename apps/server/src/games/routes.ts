@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { weeklyCup } from './cup.js';
 import type { Pool } from 'pg';
 import type { JsonSender } from '../friends/routes.js';
 import type { RoomRegistry } from '../rooms.js';
@@ -67,6 +68,16 @@ export function createGamesRoutes(pool: Pool, registry: RoomRegistry) {
   ): Promise<boolean> {
     if (req.method !== 'GET') return false;
     const path = url.pathname;
+
+    if (path === '/api/games/cup') {
+      const kind = url.searchParams.get('kind');
+      if (kind !== 'chess' && kind !== 'ludo') {
+        sendJson(res, 400, { error: 'invalid-kind' });
+      } else {
+        sendJson(res, 200, { cup: await weeklyCup(pool, userId, kind) });
+      }
+      return true;
+    }
 
     if (path === '/api/games/active') {
       const room = registry.activeRoomOf(userId);
