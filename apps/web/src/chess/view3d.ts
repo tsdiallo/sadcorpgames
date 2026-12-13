@@ -48,6 +48,8 @@ import {
   worldToSquare,
 } from './board';
 import { createPieceGeometries } from './pieces';
+import { getStudioStyle } from '../scene/studio-style';
+import { chessCollection, studioPieces } from './studio-pieces';
 import { pickSquare } from './pick';
 import { noteEffect, setProbeTarget } from '../scene/probe';
 
@@ -150,7 +152,7 @@ export class ChessView {
   private readonly piecesGroup = new Group();
   private readonly markersGroup = new Group();
   private readonly pieces = new Map<Square, Mesh>();
-  private readonly geometries: Record<PieceType, BufferGeometry>;
+  private readonly geometries: Record<Color, Record<PieceType, BufferGeometry>>;
   private readonly pieceMaterials: Record<Color, MeshStandardMaterial>;
   private readonly owned: { dispose(): void }[] = [];
   private readonly boardCanvas = document.createElement('canvas');
@@ -287,12 +289,37 @@ export class ChessView {
     this.owned.push(topGeo, topMat, baseGeo, baseMat, this.boardTexture);
 
     // Pièces.
-    this.geometries = createPieceGeometries();
+    const fallback = createPieceGeometries();
+    this.geometries = { w: fallback, b: fallback };
     this.pieceMaterials = {
       w: skinMaterial(this.look.sets?.w, PIECE_COLORS.w, { roughness: 0.45, metalness: 0.05 }),
       b: skinMaterial(this.look.sets?.b, PIECE_COLORS.b, { roughness: 0.35, metalness: 0.1 }),
     };
-    this.owned.push(...Object.values(this.geometries), ...Object.values(this.pieceMaterials));
+    this.owned.push(...Object.values(fallback), ...Object.values(this.pieceMaterials));
+    const style = getStudioStyle().pieces;
+    for (const color of ['w', 'b'] as const) {
+      if (this.look.sets?.[color]) continue;
+      void chessCollection(style, color).then((set) => {
+        if (this.disposed || !set) return;
+        const geometries = studioPieces(set);
+        const material = new MeshStandardMaterial({
+          vertexColors: true, roughness: 0.39, metalness: 0.12,
+        });
+        this.owned.push(...Object.values(geometries), material);
+        // Une pièce en cours de capture possède déjà son propre matériau de fondu.
+        for (const child of this.piecesGroup.children) {
+          if (child instanceof Mesh && child.material === this.pieceMaterials[color]) {
+            child.geometry = geometries[(child.userData as PieceData).type];
+            child.material = material;
+          }
+        }
+        this.geometries[color] = geometries;
+        this.pieceMaterials[color] = material;
+        this.stage.markDirty();
+      }).catch(() => {
+        // Hors ligne, la collection procédurale est déjà en place.
+      });
+    }
 
     // Marqueurs : formes distinctes (anneau, disque), pas seulement des couleurs.
     this.markerGeo = {
@@ -544,7 +571,7 @@ export class ChessView {
   }
 
   private createPiece(type: PieceType, color: Color, square: Square): Mesh {
-    const mesh = new Mesh(this.geometries[type], this.pieceMaterials[color]);
+    const mesh = new Mesh(this.geometries[color][type], this.pieceMaterials[color]);
     const data: PieceData = { square, type, color };
     mesh.userData = data;
     const { x, z } = squareToWorld(square);

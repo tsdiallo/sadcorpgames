@@ -1,0 +1,122 @@
+.club-home {
+  width: 100%;
+  max-width:1370px;
+  margin:auto;
+  padding:35px 4.5% 48px;
+  font-size:15px;
+}
+.club-svg {
+  width:20px;height:20px;
+  stroke:currentColor;fill:none;stroke-width:1.85;
+  stroke-linecap:round;stroke-linejoin:round;
+  flex:none;
+}
+.club-home :is(h1,h2,p) {margin:0}
+.club-home :is(h1,h2){font-family:var(--font);font-weight:750}
+.club-home h2{font-size:21px;letter-spacing:-.7px}
+.club-heading,.club-row,.club-goal,.club-progress,.club-standing a {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+.club-heading{margin-bottom:27px}
+.club-heading>div:first-child{flex:1;min-width:0}
+.club-heading h1{font-size:clamp(28px,2.7vw,41px);letter-spacing:-1.55px;line-height:1.17;overflow-wrap:anywhere}
+.club-heading p{margin-top:7px;color:var(--text-muted)}
+.club-heading .hub-menu-wrap:has(.hub-menu-button[hidden]){display:none}
+.club-heading .hub-menu-wrap{flex:none}
+.club-home .club-invite{background:var(--surface);font-size:14px}
+.club-home > .resume-list:not(:empty),.club-home>.invite-box{margin-bottom:16px}
+.club-cards,.club-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.club-grid{grid-template-columns:minmax(0,1.26fr) minmax(0,1fr);margin-top:24px}
+.club-card.game-card{
+  position:relative;isolation:isolate;
+  border:none;overflow:hidden;
+  padding:clamp(20px,2.2vw,34px) clamp(20px,2.2vw,34px) 12px;
+  border-radius:25px;min-height:264px;display:flex;align-items:flex-start;
+  flex-direction:column;justify-content:center;color:#252046;
+  background:linear-gradient(115deg,#e7e2ff,#b9a7ff);
+}
+.club-card.club-ludo{background:linear-gradient(115deg,#ffe6c7,#ffb679);color:#4a2818}
+.club-card::before,.club-card::after{content:'';position:absolute;border:1px solid #ffffff73;width:76%;aspect-ratio:1;border-radius:50%;right:-17%;top:-19%;z-index:-2}
+.club-card::after{width:62%;top:-5%;right:-10%}
+.club-card img{position:absolute;height:auto;pointer-events:none;width:60%;max-width:285px;bottom:-10%;right:-2%;z-index:-1;filter:drop-shadow(0 13px 12px #31234530);transition:transform var(--dur) ease}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  :root:not(.reduce-motion) .club-card:hover img{transform:translateY(-5px) rotate(2deg)}
+}
+.club-card h2{font-size:clamp(34px,3.5vw,55px);letter-spacing:-2px;line-height:1.15;margin:10px 0 5px}
+.club-card p{font-size:13px;font-weight:550;max-width:47%;line-height:1.3}
+.club-chip,.club-play,.club-shortcuts,.club-shortcuts a,.club-more,.club-prize>span{display:inline-flex;align-items:center;gap:6px}
+.club-chip{font-size:12px;font-weight:700;border-radius:20px;padding:6px 11px;background:#ffffff75}
+.club-chip svg,.club-more svg{width:15px;height:15px}
+.club-home .club-play{background:#212039;color:#fff;text-decoration:none;font-size:14px;font-weight:700;gap:12px;min-height:44px;margin-top:16px;min-width:120px;justify-content:center;border-radius:12px}
+.club-play:hover{background:#383354}
+.club-shortcuts{margin:2px 0 0 -6px;gap:0}
+.club-shortcuts a{color:inherit;width:44px;height:44px;border-radius:50%;justify-content:center}
+.club-shortcuts a:hover{background:#ffffff80}
+.club-shortcuts svg{width:18px}
+.club-card a:focus-visible{outline-color:#15162b}
+.club-panel{border-radius:22px;background:var(--surface);border:1px solid var(--border);padding:23px 25px;min-width:0;box-shadow:0 4px 12px #29214d04}
+.club-row{margin-bottom:14px}
+.club-more{color:var(--accent-ink);font-weight:650;font-size:13px;gap:4px;text-decoration:none;min-height:32px}
+.club-home a:hover:not(.club-play){text-decoration:underline}
+.club-goal{padding:16px 0;gap:14px;font-size:14px;text-decoration:none;color:var(--text)}
+.club-goal+.club-goal,.club-standing a+a{border-top:1px solid var(--border)}
+.club-goal>div{flex:1}
+.club-goal small{display:block;color:var(--text-muted);font-size:12px;margin-top:4px}
+.club-medal{width:43px;height:43px;border-radius:14px;background:#efebff;color:#6546da;display:grid;place-items:center;flex:none}
+.club-goal:nth-child(2) .club-medal{background:#fff0d6;color:#ae5d08}
+.club-goal:nth-child(3) .club-medal{background:#d9f8ee;color:#107563}
+.club-progress{margin-top:6px}
+.club-progress progress{accent-color:#8061f0;width:30px;flex:1;height:12px;border:0}
+.club-progress small{margin:0}
+.club-prize{display:grid;gap:4px;color:var(--accent-ink);font-weight:700;font-size:12px}
+.club-prize i{width:16px;height:16px;border-radius:50%;background:#ffca44;border:2px solid #ec9c15;box-shadow:inset 0 0 0 2px #ffe690}
+.club-prize i.club-gem{background:linear-gradient(125deg,#b2f6ff 20%,#2cbad9 25% 60%,#007dc3 61%);border:0;box-shadow:none;clip-path:polygon(25% 8%,75% 8%,100% 40%,50% 100%,0 40%)}
+.club-banner{background:linear-gradient(120deg,#302753,#181733);border-radius:16px;padding:17px 18px;color:white;overflow:hidden}
+.club-banner small{color:#d5c9ff;font-size:13px}
+.club-banner strong{display:block;font-size:clamp(16px,1.45vw,21px);margin:6px 0;letter-spacing:-.5px}
+.club-banner svg{float:right;margin:6px 0 0 6px;color:#ffce61;transform:rotate(12deg);width:20%;height:auto;max-width:70px;filter:drop-shadow(0 6px 12px #fbc85150)}
+.club-standing{margin-top:14px;font-size:14px}
+.club-standing p{margin-bottom:12px;color:var(--text-muted)}
+.club-standing a:not(.btn){color:inherit;text-decoration:none;padding:15px 0}
+.club-standing small{font-size:13px;color:var(--text-muted)}
+.club-home .hub-footer{font-size:12px;display:grid;gap:8px}
+@media(min-width:1500px){.club-card.game-card{min-height:315px}.club-card img{max-width:341px}}
+@media(max-width:1110px){
+  .club-home{padding:26px 3%}
+  .club-grid,.club-cards{gap:14px}
+  .club-card.game-card{min-height:228px}
+  .club-card img{max-width:244px;right:-5%;bottom:-4%}
+  .club-panel{padding:18px}
+  .club-goal{gap:10px}
+  .club-grid{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+}
+@media(max-width:740px){
+  .club-cards,.club-grid{grid-template-columns:minmax(0,1fr)}
+  .club-home{padding:25px 16px 36px}
+  .club-heading{margin-bottom:19px;gap:6px}
+  .club-heading p{font-size:13px}
+  .club-invite.btn{padding:10px;gap:0}
+  .club-invite span{display:none}
+  .club-card.game-card{min-height:196px;border-radius:20px;padding:15px 22px 4px}
+  .club-card h2{font-size:35px;margin:6px 0 3px}
+  .club-play{margin-top:10px;min-width:110px}
+  .club-card img{max-width:225px;width:61%;right:-4%;bottom:-6%}
+  .club-grid{margin-top:14px}
+  .club-panel{padding:18px 16px}
+  .club-home .club-panel h2{font-size:19px}
+  .club-goal{gap:9px;font-size:13px}
+  .club-medal{width:36px;height:36px}
+  .club-chip{padding:4px 9px}
+}
+@media(max-width:370px){
+  .club-panel{padding:14px 11px}
+  .club-card.game-card{padding-left:15px}
+  .club-card img{right:-7%}
+  .club-card p{font-size:12px}
+  .club-goal{gap:5px}
+  .club-medal{width:28px}
+  .club-row{gap:4px}
+}

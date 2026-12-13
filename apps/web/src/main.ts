@@ -1,4 +1,6 @@
 import './styles/main.css';
+import './styles/club-shell.css';
+import './styles/screens.css';
 import { hubScreen } from './hub/hub';
 import { notFoundScreen } from './hub/not-found';
 import { Router } from './router';

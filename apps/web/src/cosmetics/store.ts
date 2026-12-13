@@ -53,9 +53,17 @@ export interface CosmeticsState {
   loadout: Partial<Record<Slot, string>>;
   balance: { jetons: number; eclats: number } | null;
   signedIn: boolean;
+  unlockedAchievements?: string[];
 }
 
 let state: CosmeticsState | null = null;
+let revision = 0;
+export function resetCosmetics(): void {
+  revision++;
+  loading = null;
+  state = null;
+  trial = null;
+}
 let loading: Promise<CosmeticsState | null> | null = null;
 const BENCH =
   typeof location !== 'undefined' && new URLSearchParams(location.search).get('fxbench');
@@ -85,6 +93,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
 export function loadCosmetics(force = false): Promise<CosmeticsState | null> {
   if (state && !force) return Promise.resolve(state);
   if (loading && !force) return loading;
+  const current = ++revision;
   loading = (async () => {
     try {
       // Sans session, pas d'appel à /api/cosmetics (il répondrait 401) : catalogue public seul.
@@ -92,6 +101,7 @@ export function loadCosmetics(force = false): Promise<CosmeticsState | null> {
       const mine = signedIn ? await fetch('/api/cosmetics', { credentials: 'same-origin' }) : null;
       if (mine?.ok) {
         const data = (await mine.json()) as Omit<CosmeticsState, 'signedIn'>;
+        if (revision !== current) return null;
         state = { ...data, signedIn: true };
         return state;
       }
@@ -101,12 +111,13 @@ export function loadCosmetics(force = false): Promise<CosmeticsState | null> {
         CosmeticsState,
         'catalogVersion' | 'seasons' | 'items'
       >;
+      if (revision !== current) return null;
       state = { ...data, loadout: {}, balance: null, signedIn: false };
       return state;
     } catch {
       return null;
     } finally {
-      loading = null;
+      if (revision === current) loading = null;
     }
   })();
   return loading;

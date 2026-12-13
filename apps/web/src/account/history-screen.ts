@@ -32,7 +32,8 @@ export const historyScreen: ScreenFactory = (root) => {
       h(
         'div',
         {},
-        h('strong', {}, `${g.kind === 'chess' ? '♞ Échecs' : '🎲 Ludo'} — ${outcomeText(g)}`),
+        h('strong', {}, g.kind === 'chess' ? 'Échecs' : 'Ludo'),
+        h('span', {class:'badge history-'+g.outcome}, outcomeText(g)),
         h(
           'div',
           { class: 'muted' },
@@ -57,9 +58,13 @@ export const historyScreen: ScreenFactory = (root) => {
     );
   };
 
+  let request = 0;
   const load = async (append: boolean): Promise<void> => {
+    const id = ++request;
+    more.hidden = true;
+    if (!append) replace(list, h('li', {role:'status'}, 'Chargement…'));
     const page = await gamesApi.list(kind, append ? (next ?? undefined) : undefined);
-    if (disposed) return;
+    if (disposed || id !== request) return;
     if (!page) {
       replace(
         list,

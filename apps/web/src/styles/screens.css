@@ -1,0 +1,281 @@
+/* Club · espace personnel, collections et jeu */
+.page:is(.account, .setup-page), dialog.end-screen {
+  --club-soft: color-mix(in srgb, var(--accent-ink) 10%, var(--surface));
+}
+.account :is(.panel-box, .field, .session-row, .form, .shop-item),
+.setup-page fieldset {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account .panel-box, .setup-page .panel-box, .shop .shop-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: clamp(16px, 2vw, 25px);
+  box-shadow: 0 4px 12px #29214d04;
+}
+.account :is(.muted, .field-hint), .setup-page .muted, .setup-page .mode-hint {
+  font-size: .9rem;
+  line-height: 1.5;
+}
+.account :is(.page-header,.xp-head,.profile-title,.progress-heading,.social-invite),
+.setup-page .resume {
+  flex-wrap: wrap;
+}
+.account .panel-box h2, .account .panel-box h3 {
+  letter-spacing: -.025em;
+}
+.account .panel-box h2:first-child {margin-top:0;}
+.account .session-row + .session-row {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.account :is(.avatar, .history-playing), .progression .badge, .profile-progress .badge {
+  background: var(--club-soft);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.account .history-win, .achievement.is-unlocked .badge {
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  color: var(--success);
+}
+.account .badge {font-weight: 650; padding: 3px 9px;}
+.account .btn-row[role='group'] {
+  margin-block: 18px;
+  width: fit-content;
+}
+.account :is(.btn[aria-pressed='true'],.btn[aria-selected='true']) {
+  color: var(--accent-ink);
+  background: var(--club-soft);
+  border-color: var(--accent-ink);
+  box-shadow: none;
+}
+.account .social-invite, .progress-heading {
+  display:flex;
+  align-items:center;
+  gap: 12px;
+  justify-content:space-between;
+}
+.account .social-invite p, .account .social-invite h2, .account .progress-heading h2 {
+  margin: 0;
+}
+.account .social-invite, .account [aria-labelledby='profile-title'] {
+  background:linear-gradient(120deg, var(--club-soft), var(--surface) 75%);
+}
+.account .profile-title .avatar {
+  background:var(--surface);
+  width:54px;
+  height:54px;
+}
+.profile-progress {
+  display:grid;
+  justify-items:start;
+  margin-bottom:18px;
+  gap:14px;
+}
+.profile-progress ul {
+  width:100%;
+  font-size:.9rem;
+}
+.profile-progress li a {display:block; text-decoration:none; color:var(--text);}
+.profile-progress li a:hover {color:var(--accent-ink);}
+.profile-progress progress {display:block; margin-top:7px;}
+
+/* Succès et récompenses */
+.account .level-card {
+  background: radial-gradient(circle at 90% 115%, #56428a, transparent 48%),linear-gradient(125deg,#302753,#181733);
+  color: white;
+  border-color: transparent;
+}
+.level-card .muted {color:#dfd7f8;}
+.level-card .xp-level {
+  font-size:clamp(1.3rem, 3vw, 1.85rem);
+  letter-spacing:-.04em;
+}
+.level-card p {margin:6px 0;}
+progress.achievement-progress {
+  appearance:none;
+  height:8px;
+  overflow:hidden;
+  border:0;
+  border-radius:10px;
+  background:var(--border);
+}
+progress.achievement-progress::-webkit-progress-bar {background:transparent;}
+progress.achievement-progress::-webkit-progress-value {background:#8061f0; border-radius:10px;}
+progress.achievement-progress::-moz-progress-bar {background:#8061f0; border-radius:10px;}
+.level-card progress.achievement-progress {background:#655983;}
+.level-card progress::-webkit-progress-value {background:#ffe0a6;}
+.level-card progress::-moz-progress-bar {background:#ffe0a6;}
+.progression .achievement-grid {
+  gap:14px;
+  margin-top:18px;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));
+}
+.progression .achievement {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:16px;
+  background:var(--bg);
+  opacity:1;
+  font-size:.88rem;
+}
+.progression .achievement.is-unlocked {
+  border-color: color-mix(in srgb,var(--success) 35%, var(--surface));
+}
+.progression .achievement h3 {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.progression .achievement :is(h3,p) {margin:0;}
+.progression .achievement p:last-child {
+  font-weight:650;
+  color:var(--accent-ink);
+  margin-top:auto;
+}
+.progression .achievement.is-unlocked p:last-child {color:var(--success);}
+.progression .reward-rules {
+  font-size:.9rem;
+  color:var(--text-muted);
+  margin:16px 0;
+}
+.progression .reward-rules summary {
+  cursor:pointer;
+  font-weight:650;
+  color:var(--accent-ink);
+  padding:8px 0;
+}
+.account .balance {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-size:.94rem;
+  background:var(--surface);
+}
+.account .balance::before {
+  content:'';
+  width:18px;
+  height:18px;
+  border-radius:50%;
+  border:2px solid #ec9c15;
+  background:#ffca44;
+  box-shadow: inset 0 0 0 2px #ffe690;
+}
+.account .balance:nth-child(2)::before {
+  background:linear-gradient(125deg,#b2f6ff 20%,#2cbad9 25% 60%,#007dc3 61%);
+  clip-path:polygon(25% 8%,75% 8%,100% 40%,50% 100%,0 40%);
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+
+/* Boutique */
+.shop .shop-grid {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));
+  gap:18px;
+}
+.shop .shop-item {padding:14px; gap:10px;}
+.shop .shop-item.is-equipped {outline-color:var(--accent-ink);}
+.shop .shop-preview {
+  height:146px;
+  border-radius:14px;
+  background:radial-gradient(ellipse at 50% 75%,#746795,#32274b);
+}
+.shop .shop-item h3 {font-size:1.13rem;}
+.shop .shop-status {margin-top:auto; font-size:.9rem; font-weight:650;}
+.shop .shop-badges .rarity-rare {background:#285eae;}
+.shop .shop-badges .rarity-epique {background:#7f42ac;}
+.shop .shop-tabs {gap:8px; margin-block:18px;}
+
+/* Préparation et bilan de partie */
+.setup-page .page-header {
+  overflow:hidden;
+  background:linear-gradient(110deg,#ece8ff,#bdadff);
+  color:#252046;
+  padding:16px 22px;
+  position:relative;
+  border-radius:22px;
+  min-height:128px;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  gap:8px;
+}
+.setup-page.ludo-setup .page-header {
+  background:linear-gradient(110deg,#ffe6c7,#ffb679);
+  color:#4a2818;
+}
+.setup-page .setup-art {
+  position:absolute;
+  right:0;
+  bottom:-14px;
+  width:min(45%,145px);
+  pointer-events:none;
+}
+.setup-page .page-header h1 {font-size:2rem; letter-spacing:-.05em;}
+.setup-page .page-header .btn {
+  background:#ffffff75;
+  color:inherit;
+  border-color:transparent;
+}
+.setup-page .segmented {
+  grid-auto-columns:minmax(0,1fr);
+  border-radius:16px;
+  background:var(--bg);
+}
+.setup-page .segmented .check {
+  padding:7px 4px;
+  overflow-wrap:anywhere;
+  border-radius:12px;
+}
+.setup-page .segmented .check:has(input:checked) {
+  background:var(--club-soft);
+  color:var(--accent-ink);
+  box-shadow:none;
+}
+.setup-page .mode-hint {
+  color:var(--accent-ink);
+  font-weight:650;
+  margin:0 0 18px;
+}
+.setup-page .select,.setup-page .code-input, .shop .select {max-width:100%; min-width:0;}
+.setup-page .btn-primary {width:100%;}
+.setup-page details {margin-top:16px;}
+dialog.end-screen:not(.drawer) {
+  background:var(--surface);
+  border-radius:24px;
+  border:1px solid var(--border);
+  padding:22px;
+  max-height:90dvh;
+  overflow:auto;
+}
+.end-screen .end-game {
+  font-weight:700;
+  letter-spacing:.12em;
+  font-size:.75rem;
+  text-transform:uppercase;
+}
+.end-screen .end-result h2 {font-size:2rem; letter-spacing:-.04em;}
+.end-screen .end-gains, .end-screen .level-up {color:var(--success);}
+.end-screen .end-xp {
+  border-radius:16px;
+  padding:14px;
+  background:var(--club-soft);
+}
+.end-screen .xp-bar {height:9px; border:none; background:var(--border);}
+.end-screen .xp-fill {background:#8061f0;}
+.end-screen .end-achievements li {color:var(--accent-ink);font-weight:650;}
+@media (max-width:430px) {
+  .setup-page .segmented:has([name='mode']) {
+    grid-auto-flow:row;
+    grid-template-columns:1fr;
+  }
+  .setup-page .seat-row {grid-template-columns: auto 1fr;}
+  .setup-page .seat-row .select {grid-column:1/-1;}
+  .account .balance {padding:9px 10px; font-size:.83rem;}
+  .account .balances {gap:6px;}
+}

@@ -98,9 +98,16 @@ export class CosmeticsService {
 
   /** Catalogue complet (saisons passées comprises), avec possession si un compte est donné. */
   async catalog(userId: string | null) {
-    const owned = userId ? await this.ownedSince(userId) : new Map<string, Date>();
+    const [owned, achievements] = await Promise.all([
+      userId ? this.ownedSince(userId) : new Map<string, Date>(),
+      userId ? this.pool.query<{ achievement_id:string }>(
+        'SELECT achievement_id FROM user_achievements WHERE user_id = $1', [userId]
+      ) : null,
+    ]);
     const now = new Date();
     return {
+      // Réservé au catalogue privé. Le Studio n’accorde aucune monnaie ni objet achetable.
+      ...(achievements ? { unlockedAchievements: achievements.rows.map(row => row.achievement_id) } : {}),
       catalogVersion: CATALOG_VERSION,
       seasons: SEASONS,
       items: CATALOG.map((item) => {

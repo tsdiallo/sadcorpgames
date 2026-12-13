@@ -2,7 +2,7 @@ import { prefersReducedMotion } from '../a11y/live';
 import { readJson, writeJson } from '../persist/storage';
 
 /**
- * Thème clair / sombre. Sombre par défaut ; le choix est mémorisé localement.
+ * Thème clair / sombre. Clair par défaut ; le choix est mémorisé localement.
  * Le thème est porté par l'attribut `data-theme` de <html> (variables CSS) ; les scènes 3D
  * écoutent l'événement `themechange` pour reprendre leur fond (`sceneBackdrop`).
  */
@@ -18,14 +18,14 @@ export function getTheme(): Theme {
 /** Applique le thème mémorisé (appelé au démarrage, avant le premier rendu). */
 export function initTheme(): void {
   const saved = readJson(KEY);
-  applyTheme(saved === 'light' ? 'light' : 'dark', false);
+  applyTheme(saved === 'dark' ? 'dark' : 'light', false);
   initGlass();
 }
 
 export function applyTheme(theme: Theme, persist = true): void {
   document.documentElement.dataset['theme'] = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute('content', theme === 'light' ? '#f5ede1' : '#14110f');
+  meta?.setAttribute('content', theme === 'light' ? '#f6f7fb' : '#131522');
   const scheme = document.querySelector('meta[name="color-scheme"]');
   scheme?.setAttribute('content', theme);
   if (persist) writeJson(KEY, theme);

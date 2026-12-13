@@ -1,3 +1,4 @@
+import { ludo as setupArt } from '../hub/hero-ludo';
 import { inviteScreen } from '../net/invite-screen';
 import {
   keepBoardClear,
@@ -549,8 +550,12 @@ function setupScreen(
     : null;
   const localBox = h('div', {});
   const onlineBox = h('div', {});
+  const modeHint = h('p', {class:'mode-hint', role:'status'});
   const refresh = (): void => {
     const s = read();
+    modeHint.textContent = s.online
+      ? 'Partie arbitrée · Gains possibles avec un compte'
+      : 'Partie locale · Sans gains';
     const present = presentColors(s.playerCount);
     for (const c of COLORS) {
       const row = seatRows.get(c);
@@ -693,12 +698,13 @@ function setupScreen(
     root,
     h(
       'div',
-      { class: 'page' },
+      { class: 'page setup-page ludo-setup' },
       h(
         'div',
         { class: 'page-header' },
         h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
         h('h1', {}, 'Ludo'),
+        h('img', {class:'setup-art',alt:'',src:setupArt}),
       ),
       resumeBox,
       h(
@@ -733,6 +739,7 @@ function setupScreen(
             h('label', { class: 'check' }, modeOnline, 'En ligne'),
           ),
         ),
+        modeHint,
         h(
           'fieldset',
           {},

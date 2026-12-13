@@ -1,4 +1,5 @@
 import { getStudioStyle } from '../scene/studio-style';
+import { studioDie } from './studio-die';
 import { studioToken } from './studio-token';
 import { palettes } from './studio-yard';
 import { SOFT } from '../scene/soft-light';
@@ -422,13 +423,17 @@ export class LudoView {
     this.halo.visible = false;
     this.stage.scene.add(this.halo);
 
-    // Dé au centre du plateau.
-    const dieGeo = new BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
-    const dieMats = DIE_FACES.map((f) => {
-      const c = document.createElement('canvas');
-      drawDieFace(c, f.value, this.look.dice ?? null);
-      return new MeshStandardMaterial({ map: this.texture(c), roughness: 0.5 });
-    });
+    // Le dé équipé ou en essai garde sa texture. Le studio utilise le même pivot.
+    const dieModel =
+      !this.look.dice && studio.die !== 'catalogue' ? studioDie(studio.die, DIE_SIZE) : null;
+    const dieGeo = dieModel?.geometry ?? new BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
+    const dieMats =
+      dieModel?.materials ??
+      DIE_FACES.map((f) => {
+        const c = document.createElement('canvas');
+        drawDieFace(c, f.value, this.look.dice ?? null);
+        return new MeshStandardMaterial({ map: this.texture(c), roughness: 0.5 });
+      });
     this.die = new Mesh(dieGeo, dieMats);
     this.die.position.set(0, DIE_SIZE / 2 + 0.02, 0);
     this.die.castShadow = this.stage.shadows;

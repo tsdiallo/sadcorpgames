@@ -1,3 +1,4 @@
+import { chess as setupArt } from '../hub/hero-chess';
 import {
   createGame,
   defaultHotseatPlayers,
@@ -174,8 +175,12 @@ export function setupScreen(
     steepView: steep.checked,
   });
 
+  const modeHint = h('p', {class:'mode-hint', role:'status'});
   const refresh = (): void => {
     const s = read();
+    modeHint.textContent = s.mode === 'online' || (s.mode === 'ai' && ranked.checked)
+      ? 'Partie arbitrée · Gains possibles avec un compte'
+      : 'Partie locale · Sans gains';
     aiOptions.hidden = s.mode !== 'ai';
     // En ligne, la couleur se choisit dans la salle d'attente (un seul endroit, Lot 2b).
     colorOptions.hidden = s.mode !== 'ai';
@@ -187,6 +192,7 @@ export function setupScreen(
   };
   for (const input of [
     modeHotseat,
+    ranked,
     modeAi,
     modeOnline,
     ...colorInputs,
@@ -228,18 +234,19 @@ export function setupScreen(
     ranked.disabled = !signedIn;
     if (!signedIn) ranked.checked = false;
     rankedHint.textContent = signedIn
-      ? 'Le serveur valide chaque coup : rapporte des Jetons et des succès.'
+      ? 'Active cette option pour jouer en ligne et progresser.'
       : 'Connecte-toi pour jouer une partie arbitrée (Jetons et succès).';
     replace(
       root,
       h(
         'div',
-        { class: 'page' },
+        { class: 'page setup-page chess-setup' },
         h(
           'div',
           { class: 'page-header' },
           h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
           h('h1', {}, 'Échecs'),
+        h('img', {class:'setup-art',alt:'',src:setupArt}),
         ),
         saved
           ? h(
@@ -278,6 +285,7 @@ export function setupScreen(
               h('label', { class: 'check' }, modeOnline, 'En ligne'),
             ),
           ),
+          modeHint,
           colorOptions,
           aiOptions,
           onlineOptions,

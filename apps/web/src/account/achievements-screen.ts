@@ -32,55 +32,85 @@ interface Overview {
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
 
-export const achievementsScreen: ScreenFactory = (root) => {
+function earningRules(): HTMLElement {
+  const limits = h('p', { role: 'status' });
+  const details = h('details', {class:'reward-rules'},
+    h('summary', {}, 'Comment gagner des XP et des jetons ?'),
+    h('p', {}, 'Termine des parties arbitrées par le serveur. Les parties locales ne rapportent rien. Certains succès offrent aussi des éclats. Les jetons et les éclats servent uniquement à personnaliser ton jeu.'),
+    limits,
+  );
+  details.addEventListener('toggle', async () => {
+    if (!details.open || limits.textContent) return;
+    limits.textContent = 'Chargement des seuils…';
+    try {
+      const response = await fetch('/api/rewards/rules');
+      if (!response.ok) throw new Error();
+      const { eligibility: { chess, ludo }, antiFarm } = await response.json() as {
+        eligibility: { chess: { minMinutes: number; minPlies: number }; ludo: { minMinutes: number; minEvents: number } };
+        antiFarm: { dailyGameJetons: number; dailyGameXp: number; fullRateGamesPerDay: number };
+      };
+      limits.textContent = `Aux échecs, joue au moins ${chess.minMinutes} minutes et ${chess.minPlies} demi-coups. Au Ludo, atteins ${ludo.minMinutes} minutes et ${ludo.minEvents} événements. Les gains diminuent après ${antiFarm.fullRateGamesPerDay} parties éligibles dans la journée. Les gains de partie sont plafonnés à ${antiFarm.dailyGameJetons} jetons et ${antiFarm.dailyGameXp} XP par jour.`;
+    } catch {
+      limits.textContent = 'Les seuils sont momentanément indisponibles.';
+    }
+  });
+  return details;
+}
+
+export const achievementsScreen: ScreenFactory = (root, ctx) => {
   let disposed = false;
   const header = h(
     'header',
     { class: 'page-header' },
     h('a', { class: 'btn', href: '/', 'data-link': true }, '← Accueil'),
-    h('h1', {}, 'Succès'),
+    h('h1', {}, 'Ma progression'),
   );
   replace(root, h('div', { class: 'page' }, header, h('p', { class: 'muted' }, 'Chargement…')));
 
   void (async () => {
     const user = await accountApi.me();
-    const res = user ? await fetch('/api/rewards', { credentials: 'same-origin' }) : null;
     if (disposed) return;
-    if (!user || !res?.ok) {
-      replace(
-        root,
-        h(
-          'div',
-          { class: 'page' },
-          header,
-          h(
-            'p',
-            { class: 'panel-box' },
-            'Les succès et les Jetons demandent un compte, et ne s’obtiennent qu’en parties arbitrées par le serveur (en ligne, ou « partie arbitrée » contre l’ordinateur).',
-          ),
-          h('a', { class: 'btn btn-primary', href: '/compte', 'data-link': true }, 'Se connecter'),
-        ),
-      );
+    if (!user) {
+      replace(root, h('div', {class:'page'}, header, h('section', {class:'panel-box'},
+        h('h2', {}, 'Suis tes progrès aux échecs et au Ludo'),
+        h('p', {class:'muted'}, 'Connecte-toi pour retrouver ton niveau, débloquer des succès et gagner des jetons en partie arbitrée.'),
+        h('a', {class:'btn btn-primary', href:'/compte', 'data-link':true}, 'Se connecter'),
+      )));
       return;
     }
-    const data = (await res.json()) as Overview;
+    let data: Overview;
+    try {
+      const res = await fetch('/api/rewards', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error();
+      data = await res.json() as Overview;
+    } catch {
+      if (!disposed) replace(root, h('div', {class:'page'}, header,
+        h('p', {role:'alert'}, 'La progression est indisponible pour le moment.'),
+        h('a', {class:'btn', href:location.pathname + location.search, 'data-link':true}, 'Réessayer')));
+      return;
+    }
     if (disposed) return;
     const rank = data.progress && levelTitle(data.progress.level);
     const section = (game: 'chess' | 'ludo', title: string): HTMLElement => {
       const standing = data.rankings?.[game];
-      const list = data.achievements.filter((a) => a.game === game);
+      const ratio = (item: Overview['achievements'][number]): number =>
+        item.unlockedAt ? -1 : item.target ? (item.progress ?? 0) / item.target : 0;
+      const list = data.achievements.filter((a) => a.game === game).sort((a,b) => ratio(b) - ratio(a));
       const { done, title: stage, next } = mastery(data.achievements, game);
       return h(
         'section',
         { class: 'panel-box', 'aria-label': title },
-        h('h2', {}, `${title} — ${done} / ${list.length}`),
+        h('div', {class:'progress-heading'},
+          h('h2', {}, `${title} · ${done} / ${list.length} succès`),
+          h('a', {class:'btn btn-primary', href:'/' + game, 'data-link':true}, 'Jouer'),
+        ),
         standing === undefined
           ? null
           : h(
               'p',
               {},
               standing
-                ? `Rang ${standing.rank} sur ${standing.total} · ${game === 'chess' ? `Elo ${standing.score}` : `Victoires ${standing.score}`} · Parties jouées ${standing.games}`
+                ? `Rang sur 30 jours · ${standing.rank} sur ${standing.total} · ${game === 'chess' ? `Elo ${standing.score}` : `Victoires ${standing.score}`} · Parties jouées ${standing.games}`
                 : 'Pas encore classé sur cette période.',
             ),
         h('span', { class: 'badge' }, stage),
@@ -98,7 +128,7 @@ export const achievementsScreen: ScreenFactory = (root) => {
             h(
               'li',
               { class: `achievement ${a.unlockedAt ? 'is-unlocked' : 'is-locked'}` },
-              h('h3', {}, `${a.unlockedAt ? '🏆' : '🔒'} ${a.title}`),
+              h('h3', {}, a.title, a.unlockedAt ? h('span', {class:'badge'}, 'Obtenu') : a.target ? h('span',{class:'badge'}, `${a.progress ?? 0} / ${a.target}`) : null),
               h('p', { class: 'muted' }, a.description),
               a.target !== undefined && !a.unlockedAt
                 ? h('progress', {
@@ -114,7 +144,7 @@ export const achievementsScreen: ScreenFactory = (root) => {
                 a.unlockedAt
                   ? `Débloqué le ${dateFormat.format(new Date(a.unlockedAt))}`
                   : a.reward.jetons || a.reward.eclats
-                    ? `Récompense : ${a.reward.jetons} Jetons${a.reward.eclats ? ` + ${a.reward.eclats} Éclats` : ''}`
+                    ? `+${a.reward.jetons} jetons${a.reward.eclats ? ` + ${a.reward.eclats} éclats` : ''}`
                     : 'Succès d’exploit (sans récompense)',
               ),
             ),
@@ -122,11 +152,25 @@ export const achievementsScreen: ScreenFactory = (root) => {
         ),
       );
     };
+    const games = {chess:section('chess', 'Échecs'), ludo:section('ludo', 'Ludo')};
+    const filter = h('div', {class:'btn-row', role:'group', 'aria-label':'Succès par jeu'});
+    for (const game of ['chess','ludo'] as const) {
+      const active = game === (ctx.params.get('jeu') === 'ludo' ? 'ludo' : 'chess');
+      games[game].hidden = !active;
+      const button = h('button', {class:'btn', type:'button', 'aria-pressed':String(active)}, game==='chess'?'Échecs':'Ludo');
+      button.addEventListener('click', () => {
+        for (const item of filter.children) item.setAttribute('aria-pressed',String(item===button));
+        games.ludo.hidden = game !== 'ludo';
+        games.chess.hidden = game !== 'chess';
+        history.replaceState(history.state,'','/succes?jeu=' + game);
+      });
+      filter.append(button);
+    }
     replace(
       root,
       h(
         'div',
-        { class: 'page account' },
+        { class: 'page account progression' },
         header,
         data.progress && rank
           ? h(
@@ -158,7 +202,7 @@ export const achievementsScreen: ScreenFactory = (root) => {
                 'p',
                 { class: 'muted xp-count' },
                 data.progress.into < data.progress.span
-                  ? `${data.progress.into} / ${data.progress.span} XP vers le niveau ${data.progress.level + 1}. Les parties qui rapportent des Jetons font aussi progresser ton niveau.`
+                  ? `Encore ${data.progress.span - data.progress.into} XP avant le niveau ${data.progress.level + 1}.`
                   : 'Niveau maximum atteint.',
               ),
             )
@@ -169,20 +213,12 @@ export const achievementsScreen: ScreenFactory = (root) => {
           h('span', { class: 'balance' }, `${data.balance.jetons} Jetons`),
           h('span', { class: 'balance' }, `${data.balance.eclats} Éclats`),
         ),
-        h(
-          'p',
-          { class: 'muted' },
-          'Les Jetons se gagnent en jouant des parties arbitrées par le serveur, assez longues ; les Éclats, rares ici, viennent de quelques succès. Les deux soldes sont distincts et ne se convertissent pas. Ils ne servent qu’aux cosmétiques et n’ont aucun effet sur le jeu.',
-        ),
-        data.rankings
-          ? h(
-              'p',
-              { class: 'muted' },
-              'Ton rang privé couvre les 1 000 dernières parties éligibles de chaque jeu commencées dans les 30 derniers jours, entre joueurs connectés, sans invité ni IA. L’Elo démarre à 1 200 sur cette période. Mise à jour chaque minute.',
-            )
-          : null,
-        section('chess', 'Échecs'),
-        section('ludo', 'Ludo'),
+        earningRules(),
+        filter,
+        games.chess,
+        games.ludo,
+        data.rankings ? h('details', {class:'reward-rules'}, h('summary', {}, 'Comment fonctionne le classement ?'),
+          h('p', {}, 'Ton rang privé couvre les 1 000 dernières parties éligibles de chaque jeu commencées dans les 30 derniers jours, entre joueurs connectés, sans invité ni IA. L’Elo démarre à 1 200 sur cette période. Mise à jour chaque minute.')) : null,
         h(
           'section',
           { class: 'panel-box', 'aria-labelledby': 'recent-title' },

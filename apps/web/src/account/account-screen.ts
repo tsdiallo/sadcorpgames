@@ -1,5 +1,5 @@
 import { levelTitle, mastery, type ProfileProgress } from './titles';
-import { loadCosmetics, myStyle } from '../cosmetics/store';
+import { loadCosmetics, myStyle, resetCosmetics } from '../cosmetics/store';
 import { setAccountReducedMotion } from '../a11y/live';
 import { presence } from '../net/presence';
 import type { ScreenContext, ScreenFactory } from '../router';
@@ -57,10 +57,12 @@ export const accountScreen: ScreenFactory = (root, ctx) => {
       return;
     }
     void presence.sync(Boolean(user));
+    window.dispatchEvent(new Event('account:changed'));
     if (user) {
       setAccountReducedMotion(user.reducedMotion);
       replace(page, header, ...flash(ctx), ...signedIn(user, render, ctx));
     } else {
+      resetCosmetics();
       replace(page, header, ...flash(ctx), ...signedOut(meta, render));
     }
   };
@@ -372,7 +374,7 @@ function framedAvatar(icon: string): HTMLElement {
 }
 
 function profileTitles(): HTMLElement {
-  const panel = h('div', {});
+  const panel = h('div', {class:'profile-progress'});
   const link = h('a', { href: '/succes', 'data-link': true }, 'Voir mes succès');
   panel.append(link);
   void (async () => {
@@ -391,7 +393,10 @@ function profileTitles(): HTMLElement {
         const { done, total, title } = mastery(data.achievements, game);
         if (!total) continue;
         const name = game === 'chess' ? 'Échecs' : 'Ludo';
-        list.append(h('li', {}, `${name} · ${title} · ${done}/${total} succès`));
+        list.append(h('li', {}, h('a', {href:'/succes?jeu=' + game, 'data-link':true},
+          h('strong', {}, name), ` · ${title} · ${done}/${total} succès`,
+          h('progress', {class:'achievement-progress', max:total, value:done, 'aria-label': `Succès ${name}`}),
+        )));
       }
       link.before(list);
     } catch {
@@ -420,6 +425,11 @@ function signedIn(
       user.displayUsername,
     ),
     profileTitles(),
+    h('div', {class:'btn-row'},
+      h('a', {class:'btn',href:'/amis','data-link':true}, 'Mes amis'),
+      h('a', {class:'btn',href:'/parties','data-link':true}, 'Historique'),
+      h('a', {class:'btn',href:'/reglages','data-link':true}, 'Réglages'),
+    ),
     h(
       'p',
       {},

@@ -298,6 +298,13 @@ export const friendsScreen: ScreenFactory = (root) => {
         }. `,
         h('a', { href: '/compte', 'data-link': true }, 'Changer'),
       ),
+      h('section', {class:'panel-box social-invite'},
+        h('div', {}, h('h2', {}, 'Inviter un ami'), h('p', {class:'muted'}, 'Choisis un jeu pour partager un lien de partie.')),
+        h('div', {class:'btn-row'},
+          h('a', {class:'btn',href:'/chess?jouer=ami','data-link':true}, 'Échecs'),
+          h('a', {class:'btn',href:'/ludo?jouer=ami','data-link':true}, 'Ludo'),
+        ),
+      ),
       h(
         'div',
         { class: 'account-grid' },

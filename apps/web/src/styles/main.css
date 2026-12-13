@@ -1,57 +1,41 @@
-/*
- * Système de design (Lot 2bis-b) — piste « Terre & indigo » : fonds terre chaude, accent ocre,
- * second accent indigo, crème en clair. Les composants n'utilisent que ces jetons.
- * Thème sombre par défaut ; le thème clair redéfinit les mêmes jetons. Contrastes vérifiés par
- * scripts/contrast.test.ts sur la pire composition (verre posé sur l'arrêt le plus défavorable du
- * dégradé, halo compris) : texte ≥ 4,5:1 (AA), focus ≥ 3:1.
- * Les couleurs lues par ce test et par la scène 3D s'écrivent en #hex ou en rgba(r, g, b, a).
- */
-@font-face {
-  /* Fraunces (OFL-1.1), titres seulement : 18 Ko, latin, graisse 600. */
-  font-family: 'Fraunces';
-  src: url('/fonts/fraunces-latin-600.woff2') format('woff2');
-  font-weight: 600 700;
-  font-style: normal;
-  font-display: swap;
-}
-
+/* Club SadCorp · variables de thème et contrastes contrôlés par scripts/contrast.test.ts */
 :root {
-  /* Fond : dégradé terre et deux halos très diffus (ocre, indigo). */
-  --bg: #14110f;
-  --bg-2: #1c1714;
-  --halo-accent: rgba(224, 138, 51, 0.1);
-  --halo-blue: rgba(79, 107, 216, 0.14);
+  /* Fond uniforme. */
+  --bg: #131522;
+  --bg-2: #131522;
+  --halo-accent: rgba(0, 0, 0, 0);
+  --halo-blue: rgba(0, 0, 0, 0);
   /* Surfaces */
-  --surface: #221c18;
-  --surface-2: #2b231e;
-  --border: #3d3129;
-  --glass-bg: rgba(255, 244, 228, 0.06);
+  --surface: #1e2032;
+  --surface-2: #292c42;
+  --border: #37394d;
+  --glass-bg: rgba(255, 255, 255, 0.045);
   --glass-edge: rgba(255, 244, 228, 0.14);
-  --glass-solid: rgba(28, 23, 20, 0.95);
+  --glass-solid: rgba(30, 32, 50, 0.97);
   --glass-blur: blur(18px) saturate(140%);
   --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
   --pill-bg: var(--glass-solid);
   /* Texte et états */
-  --text: #f4ebdd;
-  --text-muted: #bcae9b;
-  --accent: #e08a33;
-  --accent-ink: #f0a75e;
-  --accent-text: #1e120a;
-  --accent-2: #8ea2f2;
+  --text: #f6f4ff;
+  --text-muted: #c3c4d7;
+  --accent: #b9a2ff;
+  --accent-ink: #cab8ff;
+  --accent-text: #19152e;
+  --accent-2: #a7c7ff;
   --danger: #ff8f7a;
   --success: #8fd6a0;
-  --focus: #8ea2f2;
+  --focus: #a7c7ff;
   --link: var(--accent-ink);
-  /* Typographie : titres Fraunces, texte police du système (aucun téléchargement). */
+  /* Typographie : police du système (aucun téléchargement). */
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-display: var(--font);
   --fs-xs: 0.78rem;
   --fs-sm: 0.9rem;
   --fs-md: 1rem;
   --fs-lg: 1.25rem;
   --fs-xl: 1.6rem;
   --fs-2xl: clamp(1.9rem, 6vw, 2.4rem);
-  --weight-strong: 600;
+  --weight-strong: 700;
   /* Espacements (multiples de 4) */
   --space-1: 4px;
   --space-2: 8px;
@@ -79,26 +63,26 @@
 
 /* Thème clair : crème et terre, ocre foncé pour le texte d'accent, indigo profond. */
 :root[data-theme='light'] {
-  --bg: #f5ede1;
-  --bg-2: #efe4d4;
-  --halo-accent: rgba(224, 138, 51, 0.16);
-  --halo-blue: rgba(47, 63, 158, 0.06);
-  --surface: #fffaf2;
-  --surface-2: #f3e8d8;
-  --border: #e0cfb8;
-  --glass-bg: rgba(255, 250, 242, 0.6);
+  --bg: #f6f7fb;
+  --bg-2: #f6f7fb;
+  --halo-accent: rgba(0, 0, 0, 0);
+  --halo-blue: rgba(0, 0, 0, 0);
+  --surface: #ffffff;
+  --surface-2: #efebff;
+  --border: #e3e4ee;
+  --glass-bg: rgba(255, 255, 255, 0.82);
   --glass-edge: rgba(255, 255, 255, 0.85);
-  --glass-solid: rgba(255, 250, 242, 0.95);
+  --glass-solid: rgba(255, 255, 255, 0.97);
   --glass-shadow: 0 10px 30px rgba(60, 40, 20, 0.1);
-  --text: #2a1f17;
-  --text-muted: #67563f;
-  --accent: #e08a33;
-  --accent-ink: #94480a;
-  --accent-text: #1e120a;
-  --accent-2: #2f3f9e;
+  --text: #1d2036;
+  --text-muted: #585d74;
+  --accent: #6546da;
+  --accent-ink: #5938c7;
+  --accent-text: #ffffff;
+  --accent-2: #3e48a1;
   --danger: #a8321f;
   --success: #2f6b3a;
-  --focus: #2f3f9e;
+  --focus: #6546da;
   color-scheme: light;
 }
 

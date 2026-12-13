@@ -1,0 +1,45 @@
+:root{--rail:234px;--lavender:#3b3257}
+:root[data-theme=light]{--lavender:#efebff}
+html:not(.in-game) body{padding:0 0 0 var(--rail)}
+.in-game :is(.sc-nav,.sc-header){display:none}
+.sc-nav,.sc-header{background:var(--surface);display:flex;align-items:center;font-size:14px;font-weight:650}
+.sc-nav{position:fixed;inset:0 auto 0 0;width:var(--rail);padding:30px 19px;flex-direction:column;align-items:stretch;border-right:1px solid var(--border);overflow:auto;z-index:5}
+.sc-header{height:82px;padding:env(safe-area-inset-top) 4.5% 0;gap:14px;border-bottom:1px solid var(--border)}
+.sc-header .sc-title{margin-right:auto}
+:is(.sc-header,.sc-nav) a,.sc-action{color:inherit;text-decoration:none;display:flex;align-items:center;gap:12px}
+:is(.sc-header,.sc-nav) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sc-nav .sc-link{min-height:46px;padding:12px 15px;border-radius:12px;margin-bottom:4px;color:var(--text-muted)}
+.sc-nav .sc-link:is([aria-current],:hover){color:var(--accent-ink);background:var(--lavender)}
+.sc-nav>small{font-size:10px;text-transform:uppercase;letter-spacing:1.6px;color:var(--text-muted);margin:20px 15px 11px}
+.sc-brand{font-size:23px;letter-spacing:-1px;font-weight:900;line-height:1.04;padding:0 10px 38px}
+.sc-brand small{display:block;color:var(--accent-ink);font-size:10px;letter-spacing:4.2px;margin-top:4px}
+.sc-brand i{font-style:normal;width:17px;height:17px;border-radius:6px;background:#7355e7;box-shadow:0 20px #7355e7,20px 20px #7355e7;margin:0 20px 20px 0;color:#ee982e;text-indent:19px;line-height:17px}
+.sc-header .sc-brand{display:none}
+.sc-nav .sc-level{margin-top:auto;flex-direction:column;align-items:stretch;background:var(--bg);border-radius:16px;padding:16px;gap:7px}
+.sc-nav .sc-level small{color:var(--text-muted)}
+.sc-level progress{width:100%;height:10px;accent-color:var(--accent)}
+.sc-nav .sc-settings{margin-top:12px}
+.sc-nav .sc-level[hidden]+.sc-settings{margin-top:auto}
+.sc-profile b,.sc-action,.sc-wallet span{border:none;background:var(--bg);display:flex;align-items:center;justify-content:center;height:42px;width:42px;border-radius:50%;cursor:pointer;color:var(--text)}
+.sc-profile b,.sc-action:hover{background:var(--lavender);color:var(--accent-ink)}
+.sc-action{position:relative}
+.sc-new:after{content:'';position:absolute;top:7px;right:7px;border-radius:50%;width:9px;height:9px;background:#fb674b}
+.sc-profile span{max-width:14ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-wallet span{width:auto;border-radius:16px;padding:0 13px;gap:8px}
+.sc-wallet span:before{content:'';width:16px;height:16px;border:2px solid #ec9c15;background:#ffca44;box-shadow:inset 0 0 0 2px #ffe690;border-radius:50%}
+.sc-wallet span+span:before{background:linear-gradient(125deg,#b2f6ff 20%,#2cbad9 25% 60%,#007dc3 61%);border:0;box-shadow:none;clip-path:polygon(25% 8%,75% 8%,100% 40%,50% 100%,0 40%)}
+@media(max-width:1110px){:root{--rail:194px}.sc-nav{padding:24px 12px}.sc-brand{font-size:19px}}
+@media(max-width:900px){
+:root{--rail:0px}
+html:not(.in-game) #main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+.sc-nav{inset:auto 0 0;width:100%;flex-direction:row;justify-content:space-around;align-items:center;padding:6px 0 calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
+.sc-nav .sc-link{flex-direction:column;gap:4px;font-size:11px;margin:0;padding:5px 3px;flex:1}
+.sc-nav .sc-link[aria-current]{background:transparent}
+.sc-nav :is(.sc-brand,.sc-cup,.sc-friends,.sc-history,.sc-cube,.sc-level,small),.sc-header .sc-title,.sc-profile span{display:none}
+.sc-header .sc-brand{display:flex;padding:0;margin-right:auto;font-size:17px;gap:6px}
+.sc-brand i{transform:scale(.8);margin-right:16px}
+.sc-brand small{font-size:8px}
+.sc-header{height:calc(68px + env(safe-area-inset-top));padding-inline:14px;gap:7px}
+}
+@media(max-width:560px){.sc-wallet span+span,.sc-header button.sc-action{display:none}.sc-wallet span{font-size:12px;padding:0 8px;gap:4px}.sc-action,.sc-profile b{width:36px;height:36px}}
+@media(max-width:370px){.sc-header .sc-wallet{display:none}.sc-nav .sc-link{font-size:10px}}
