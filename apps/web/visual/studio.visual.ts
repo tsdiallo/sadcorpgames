@@ -31,3 +31,12 @@ test('Studio Doux : rendu des deux jeux, six sculptures et quatre cadrages', asy
   }
   expect(captures.size).toBe(10);
 });
+
+test('les préférences du studio restent après actualisation', async ({ page }) => {
+  await page.goto('/reglages');
+  await page.getByLabel('Pions de Ludo').selectOption('lion');
+  await page.getByLabel('Angle de vue').selectOption('48');
+  await page.reload();
+  await expect(page.getByLabel('Pions de Ludo')).toHaveValue('lion');
+  await expect(page.getByLabel('Angle de vue')).toHaveValue('48');
+});

@@ -13,8 +13,11 @@ import { getTheme, toggleTheme } from '../ui/theme';
 function studioPanel(): HTMLElement {
   const style = getStudioStyle();
   const status = h('p', { class: 'field-hint', role: 'status' });
-  const field = <K extends keyof StudioStyle>(key: K, label: string): HTMLElement => {
-    const choices: readonly (readonly [StudioStyle[K], string])[] = STUDIO_OPTIONS[key] as readonly (readonly [StudioStyle[K], string])[];
+  const field = <K extends keyof StudioStyle>(
+    key: K,
+    label: string,
+    choices: readonly (readonly [StudioStyle[K], string])[],
+  ): HTMLElement => {
     const select = h(
       'select',
       { 'aria-describedby': 'studio-info' },
@@ -44,10 +47,10 @@ function studioPanel(): HTMLElement {
     h(
       'div',
       { class: 'form' },
-      field('chess', 'Échiquier'),
-      field('ludo', 'Plateau de Ludo'),
-      field('token', 'Pions de Ludo'),
-      field('angle', 'Angle de vue'),
+      field('chess', 'Échiquier', STUDIO_OPTIONS.chess),
+      field('ludo', 'Plateau de Ludo', STUDIO_OPTIONS.ludo),
+      field('token', 'Pions de Ludo', STUDIO_OPTIONS.token),
+      field('angle', 'Angle de vue', STUDIO_OPTIONS.angle),
     ),
     status,
   );

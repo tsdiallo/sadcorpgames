@@ -142,7 +142,7 @@ function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
       skeleton: false,
       present: [...colors],
       reducedMotion: true,
-      look: location.search.includes('studio=1') ? { ownColors: [...colors] } : {
+      look: {
         ownColors: [...colors],
         tokens: Object.fromEntries(
           colors.map((c) => {

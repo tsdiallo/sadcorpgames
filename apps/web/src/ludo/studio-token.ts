@@ -39,9 +39,17 @@ export function studioToken(style: Exclude<StudioStyle['token'], 'catalogue'>) {
     geo.computeVertexNormals();
     return geo;
   }
+  const body = build(true);
+  const trim = build(false);
+  // Même plan de contact pour les deux surfaces, y compris l'anneau incliné.
+  body.computeBoundingBox();
+  trim.computeBoundingBox();
+  const base = Math.min(body.boundingBox!.min.y, trim.boundingBox!.min.y);
+  body.translate(0, -base, 0);
+  trim.translate(0, -base, 0);
   return {
-    body: build(true),
-    trim: build(false),
+    body,
+    trim,
     material: new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.16 }),
   };
 }
