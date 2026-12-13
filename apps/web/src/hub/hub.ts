@@ -380,7 +380,10 @@ function invite(){
       h('a',{class:'btn btn-primary',href:'/ludo?jouer=ami','data-link':true},'Ludo'),
       h('button',{class:'btn',type:'button',onclick:()=>dialog.close()},'Annuler'))
   );
-  document.body.append(dialog);
+  document.querySelector('.club-home')?.append(dialog);
+  dialog.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('a[data-link]')) dialog.close();
+  });
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   dialog.showModal();
 }

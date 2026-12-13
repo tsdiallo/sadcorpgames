@@ -11,7 +11,7 @@ import {
 import { audioControls } from '../ui/audio-controls';
 import { h, replace } from '../ui/dom';
 import { isSoundEnabled, setSoundEnabled } from '../ui/sound';
-import { getTheme, toggleTheme } from '../ui/theme';
+import { getTheme, toggleTheme, onThemeChange } from '../ui/theme';
 
 function studioPanel(studioOnly:boolean): HTMLElement {
   const style = getStudioStyle();
@@ -129,6 +129,7 @@ export const settingsScreen: ScreenFactory = (root,ctx) => {
     syncTheme();
   });
   syncTheme();
+  const stopTheme = onThemeChange(syncTheme);
 
   const sound = h('button', { class: 'btn', type: 'button' });
   const syncSound = (): void => {
@@ -159,5 +160,5 @@ export const settingsScreen: ScreenFactory = (root,ctx) => {
       !studioOnly && h('section', { class: 'panel-box' }, h('h2', {}, 'Son et musique'), sound, audioControls()),
     ),
   );
-  return { unmount: () => replace(root) };
+  return { unmount: () => { stopTheme(); replace(root); } };
 };

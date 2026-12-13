@@ -40,3 +40,23 @@ test('les préférences du studio restent après actualisation', async ({ page }
   await expect(page.getByLabel('Pions de Ludo')).toHaveValue('lion');
   await expect(page.getByLabel('Angle de vue')).toHaveValue('48');
 });
+
+test('Club mobile · navigation, invitation et collections invité', async ({page}) => {
+  await page.setViewportSize({width: 360, height: 780});
+  await page.goto('/');
+  await expect(page.getByRole('link', {name:'Jouer aux échecs'})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole('button', {name:'Inviter un ami'}).click();
+  const dialog = page.getByRole('dialog',{name:'Inviter un ami'});
+  await expect(dialog.getByRole('link',{name:'Ludo'})).toHaveAttribute('href','/ludo?jouer=ami');
+  await dialog.getByRole('button',{name:'Annuler'}).click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto('/reglages?studio=1');
+  await expect(page.getByRole('button',{name:/Ivoire et Obsidienne/})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('button',{name:/Céladon/})).toBeDisabled();
+  await expect(page.getByRole('button',{name:/Astral/})).toBeDisabled();
+  for (const img of await page.locator('.studio-group img').all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect.poll(() => img.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
+});
