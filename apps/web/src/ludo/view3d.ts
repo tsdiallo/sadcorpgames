@@ -1,3 +1,7 @@
+import { getStudioStyle } from '../scene/studio-style';
+import { studioToken } from './studio-token';
+import { palettes } from './studio-yard';
+import { SOFT } from '../scene/soft-light';
 import {
   Color,
   AdditiveBlending,
@@ -256,12 +260,12 @@ export class LudoView {
     this.hunters = new HunterMarks((c) => this.look.hunters?.[c]);
     const renderer = getRenderer();
 
-    const hemi = new HemisphereLight(0xfff6e8, 0x1a1c22, 1.6);
+    const hemi = new HemisphereLight(0xfff6e8, 0x1a1c22, SOFT.ambient);
     this.stage.scene.add(hemi);
-    const key = new DirectionalLight(0xffffff, 2);
+    const key = new DirectionalLight(0xffffff, SOFT.key);
     this.tension = new StageTension(this.stage, [
-      { light: hemi, base: 1.6 },
-      { light: key, base: 2 },
+      { light: hemi, base: SOFT.ambient },
+      { light: key, base: SOFT.key },
     ]);
     key.position.set(6, 14, 9);
     if (this.stage.shadows) {
@@ -297,8 +301,9 @@ export class LudoView {
       this.paper ?? LUDO_PAPER,
     );
     const baseGeo = new BoxGeometry(BOARD_EXTENT, 0.4, BOARD_EXTENT).translate(0, -0.22, 0);
+    const studio = getStudioStyle();
     const baseMat = new MeshStandardMaterial({
-      color: this.look.board?.base ?? 0x3a2a1f,
+      color: this.look.board?.base ?? (studio.ludo === 'catalogue' ? 0x3a2a1f : palettes[studio.ludo].frame),
       roughness: 0.8,
     });
     const top = new Mesh(topGeo, topMat);
@@ -307,6 +312,9 @@ export class LudoView {
     this.owned.push(topGeo, topMat, baseGeo, baseMat);
 
     // Pions : une géométrie par silhouette, une étiquette par pion.
+    const model = studio.token !== 'catalogue' && options.present.some((c) => !this.look.tokens?.[c])
+      ? studioToken(studio.token) : null;
+    if (model) this.owned.push(model.body, model.trim, model.material);
     const bodies = new Map<string, BufferGeometry>();
     const labelGeo = createTokenLabelGeometry();
     // Zone tactile : un cylindre invisible plus large et plus haut que le pion.
@@ -315,8 +323,9 @@ export class LudoView {
     this.owned.push(labelGeo, hitGeo, hitMat);
     for (const color of options.present) {
       const st = this.look.tokens?.[color];
+      const custom = st ? null : model;
       const profile = tokenProfile(st);
-      let bodyGeo = bodies.get(profile);
+      let bodyGeo = custom?.body ?? bodies.get(profile);
       if (!bodyGeo) {
         bodyGeo = createTokenBodyGeometry(st);
         bodies.set(profile, bodyGeo);
@@ -338,7 +347,15 @@ export class LudoView {
         body.castShadow = this.stage.shadows;
         const hit = new Mesh(hitGeo, hitMat);
         hit.userData = { color, token };
-        group.add(body, new Mesh(labelGeo, labelMat), hit);
+        const label = new Mesh(labelGeo, labelMat);
+        if (custom) {
+          const trim = new Mesh(custom.trim, custom.material);
+          trim.castShadow = this.stage.shadows;
+          group.add(trim);
+          label.scale.setScalar(0.82);
+          label.position.set(0.286, -0.235, 0.301);
+        }
+        group.add(body, label, hit);
         this.stage.scene.add(group);
         this.tokens.set(`${color}:${token}`, { group, body, hit, ref: { color, token } });
       }
@@ -622,7 +639,7 @@ export class LudoView {
       mat.color.copy(this.tokenColor(c, on));
       if (on) {
         mat.emissive.set(LUDO_COLORS_ACTIVE[c]);
-        mat.emissiveIntensity = 0.45;
+        mat.emissiveIntensity = 0.45 * SOFT.glow;
       } else {
         this.restEmissive(mat, c);
       }
@@ -648,7 +665,7 @@ export class LudoView {
   private restEmissive(mat: MeshStandardMaterial, color: LudoColor): void {
     const st = this.look.tokens?.[color];
     mat.emissive.set(st?.emissive ?? '#000000');
-    mat.emissiveIntensity = st?.emissive ? (st.emissiveIntensity ?? 0.2) : 0;
+    mat.emissiveIntensity = st?.emissive ? (st.emissiveIntensity ?? 0.2) * SOFT.glow : 0;
   }
 
   /** Bande du bas réservée au panneau de fin (Lot 2c) : le plateau se cadre au-dessus. */

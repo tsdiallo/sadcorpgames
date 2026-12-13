@@ -94,7 +94,7 @@ function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
       orientation: 'w',
       showCoordinates: true,
       reducedMotion: true,
-      look: (() => {
+      look: location.search.includes('studio=1') ? { ownColors: ['w', 'b'] } : (() => {
         const board = byId('board-aurore');
         const set = byId('set-obsidienne');
         return {
@@ -168,7 +168,7 @@ function scene(kind: 'echecs' | 'ludo' | 'chasseur'): void {
       skeleton: false,
       present: [...colors],
       reducedMotion: true,
-      look: {
+      look: location.search.includes('studio=1') ? { ownColors: [...colors] } : {
         ownColors: [...colors],
         ...(tokens.slot === 'ludo-tokens'
           ? { tokens: Object.fromEntries(colors.map((c) => [c, tokens.mat])) }

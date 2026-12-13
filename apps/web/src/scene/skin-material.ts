@@ -1,3 +1,4 @@
+import { SOFT } from '../scene/soft-light';
 import {
   Color,
   MeshPhysicalMaterial,
@@ -79,14 +80,14 @@ export function skinMaterial(
     roughness: style.roughness,
     metalness: style.metalness,
     ...(style.emissive
-      ? { emissive: style.emissive, emissiveIntensity: style.emissiveIntensity ?? 0.3 }
+      ? { emissive: style.emissive, emissiveIntensity: (style.emissiveIntensity ?? 0.3) * SOFT.glow }
       : {}),
   };
   const mat = needsPhysical(style)
     ? new MeshPhysicalMaterial({
         ...common,
         clearcoat: style.clearcoat ?? 0,
-        clearcoatRoughness: 0.08,
+        clearcoatRoughness: 0.32,
         iridescence: style.iridescence ?? 0,
         iridescenceIOR: 1.35,
         iridescenceThicknessRange: [180, 620],
@@ -97,7 +98,7 @@ export function skinMaterial(
   if (needsReflections(style)) {
     const map = withEnvironment ? studioEnvironment() : null;
     if (map) mat.envMap = map;
-    mat.envMapIntensity = style.envIntensity ?? 1;
+    mat.envMapIntensity = (style.envIntensity ?? 1) * SOFT.reflection;
   }
   // Lot 4 : grain procédural (bois, patine, cauris…) et veines du kintsugi, dans le shader.
   applySkinShader(mat, style);

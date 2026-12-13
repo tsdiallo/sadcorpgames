@@ -1,3 +1,4 @@
+import { SOFT } from '../scene/soft-light';
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -200,6 +201,7 @@ export class ChessView {
     this.stage = new BoardStage(container, {
       boardRadius: 5.3,
       halfExtent: BOARD_EXTENT / 2,
+      steep: !!options.steepView,
       phi: options.steepView ? STEEP_PHI : DEFAULT_PHI,
       theta: thetaFor(this.orientation),
       target: new Vector3(0, -0.4, 0),
@@ -230,9 +232,9 @@ export class ChessView {
     const renderer = getRenderer();
 
     // Lumières : pas d'ombres portées au MVP (perf mobile).
-    const hemi = new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5);
+    const hemi = new HemisphereLight(0xfff6e8, 0x1a1c22, SOFT.ambient);
     this.stage.scene.add(hemi);
-    const key = new DirectionalLight(0xffffff, 2.2);
+    const key = new DirectionalLight(0xffffff, SOFT.key);
     key.position.set(5, 12, 7);
     if (this.stage.shadows) {
       // Ombres portées douces (bonus, bureau uniquement) : cadrées sur l'échiquier.
@@ -247,14 +249,14 @@ export class ChessView {
       key.shadow.bias = -0.0005;
       key.shadow.normalBias = 0.02;
     }
-    const fill = new DirectionalLight(0x9fb4ff, 0.5);
+    const fill = new DirectionalLight(0x9fb4ff, SOFT.fill);
     fill.position.set(-6, 6, -6);
     this.stage.scene.add(key, fill);
     // Tension (pendule critique) : la lumière se resserre doucement.
     this.tension = new StageTension(this.stage, [
-      { light: hemi, base: 1.5 },
-      { light: key, base: 2.2 },
-      { light: fill, base: 0.5 },
+      { light: hemi, base: SOFT.ambient },
+      { light: key, base: SOFT.key },
+      { light: fill, base: SOFT.fill },
     ]);
     // Reflet qui glisse sur les pièces au repos (éteint en mode réduit).
     this.glint.position.set(0, 3, 0);
@@ -457,7 +459,7 @@ export class ChessView {
 
   /** Vue plus plongeante (réglage « Vue de dessus »). */
   setSteepView(steep: boolean): void {
-    this.stage.setBasePhi(steep ? STEEP_PHI : DEFAULT_PHI);
+    this.stage.setBasePhi(steep ? STEEP_PHI : DEFAULT_PHI, steep);
   }
 
   setCoordinatesVisible(visible: boolean): void {

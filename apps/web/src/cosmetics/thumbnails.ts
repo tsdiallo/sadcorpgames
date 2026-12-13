@@ -1,3 +1,4 @@
+import { SOFT } from '../scene/soft-light';
 import type { PointsMaterial } from 'three';
 import {
   Box3,
@@ -223,13 +224,13 @@ function canvasTexture(bag: Bag, draw: (c: HTMLCanvasElement) => void): CanvasTe
 
 function lights(scene: Scene): void {
   // Mêmes lumières que la partie d'échecs.
-  scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, 1.5));
-  const key = new DirectionalLight(0xffffff, 2.2);
+  scene.add(new HemisphereLight(0xfff6e8, 0x1a1c22, SOFT.ambient));
+  const key = new DirectionalLight(0xffffff, SOFT.key);
   key.position.set(5, 12, 7);
-  const fill = new DirectionalLight(0x9fb4ff, 0.5);
+  const fill = new DirectionalLight(0x9fb4ff, SOFT.fill);
   fill.position.set(-6, 6, -6);
   // Lumière de contour (vignettes seulement) : détache les pièces sombres du fond.
-  const rim = new DirectionalLight(0xffffff, 1.4);
+  const rim = new DirectionalLight(0xffffff, SOFT.rim);
   rim.position.set(-2, 5, -8);
   scene.add(key, fill, rim);
 }
