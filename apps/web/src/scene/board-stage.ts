@@ -1,6 +1,7 @@
 import { noteTap } from './probe';
 import { boardSkeleton, type BoardSkeleton, type SkeletonGame } from '../ui/board-skeleton';
 import {
+  OrthographicCamera,
   PerspectiveCamera,
   Plane,
   Raycaster,
@@ -22,12 +23,15 @@ import {
 import { TweenRunner, easeInOutCubic, easeOutCubic } from './tween';
 import { momentMs, shakeOffset } from './motion';
 import {
+  orthoFitRadius,
+  orthoFrame,
   rotateBy,
   twoFingerStep,
   zoomBy,
   type CameraBounds,
   type CameraPose,
 } from './camera-gestures';
+import { getStudioStyle } from './studio-style';
 import { PointerInput } from './pointer-input';
 
 /**
@@ -59,6 +63,7 @@ export interface StageOptions {
   halfExtent?: number;
   /** Angle de la caméra depuis la verticale. */
   phi: number;
+  steep?: boolean;
   /** Azimut initial (0 = caméra du côté +Z). */
   theta?: number;
   /** Point visé par la caméra. */
@@ -74,9 +79,11 @@ export interface StageOptions {
 const INTRO_MS = 700;
 const OUTRO_MS = 450;
 
+type BoardCamera = PerspectiveCamera | OrthographicCamera;
+
 export class BoardStage {
   readonly scene = new Scene();
-  readonly camera = new PerspectiveCamera(38, 1, 0.1, 200);
+  readonly camera: BoardCamera;
   readonly tweens = new TweenRunner();
   /** Tap / clic court sur le canvas, hors vue libre. */
   onTap: (clientX: number, clientY: number) => void = () => {};
@@ -150,18 +157,27 @@ export class BoardStage {
    * Le tap est donc interprété avec la caméra de l'appui, celle de l'image que le joueur visait
    * (sinon le premier tap de la partie tombait sur une autre case, ou hors du plateau).
    */
-  private readonly downCamera = new PerspectiveCamera();
+  private readonly downCamera: BoardCamera;
   private downCameraValid = false;
   /** Caméra utilisée par les lancers de rayon (celle de l'appui pendant un tap). */
-  private pickCamera: PerspectiveCamera | null = null;
+  private pickCamera: BoardCamera | null = null;
   /** Squelette affiché jusqu'à la première image (voir `StageOptions.skeleton`). */
   private skeleton: BoardSkeleton | null = null;
 
   constructor(container: HTMLElement, options: StageOptions) {
-    this.options = options;
+    const { angle } = getStudioStyle();
+    if (angle === 'classic') {
+      this.camera = new PerspectiveCamera(38, 1, 0.1, 200);
+      this.options = options;
+    } else {
+      this.camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
+      // En projection parallèle, la cible n'a pas besoin de compenser la perspective.
+      this.options = { ...options, phi: ((options.steep ? 15 : angle) * Math.PI) / 180, target: new Vector3(0, 0.5, 0) };
+    }
+    this.downCamera = this.camera.clone();
     this.container = container;
     this.reducedMotion = options.reducedMotion;
-    this.phi = options.phi;
+    this.phi = this.options.phi;
     this.theta = options.theta ?? 0;
     this.homeTheta = this.theta;
     const renderer = getRenderer(); // peut lever RendererUnavailableError
@@ -516,6 +532,7 @@ export class BoardStage {
   /** Taille du canvas (pixels CSS) et bande du bas réservée à un panneau (fin de partie). */
   private size = { width: 1, height: 1 };
   private bottomInset = 0;
+  private frameHeight = 1;
 
   /**
    * Cadre virtuel plus court que le canvas (Lot 2c) : le plateau se cadre dans la zone libre
@@ -527,6 +544,11 @@ export class BoardStage {
     // Jamais plus de 55 % de la hauteur : le plateau garde une taille jouable.
     const inset = Math.min(this.bottomInset, height * 0.55);
     const frame = Math.max(1, height - inset);
+    this.frameHeight = frame;
+    if (this.camera instanceof OrthographicCamera) {
+      this.updateOrthoFrame(this.camera);
+      return;
+    }
     this.camera.aspect = width / frame;
     if (inset > 0) this.camera.setViewOffset(width, frame, 0, 0, width, height);
     else this.camera.clearViewOffset();
@@ -549,8 +571,22 @@ export class BoardStage {
     });
   }
 
+  private updateOrthoFrame(camera: OrthographicCamera): void {
+    const { width, height } = this.size;
+    Object.assign(camera, orthoFrame(this.radius, width, height, this.frameHeight));
+    camera.far = Math.max(200, this.radius + 32);
+    camera.updateProjectionMatrix();
+  }
+
   /** Distance caméra pour que le plateau tienne dans le cadre, quel que soit le format. */
   private fitRadius(): number {
+    if (this.camera instanceof OrthographicCamera) {
+      return orthoFitRadius(
+        this.options.halfExtent ?? this.options.boardRadius,
+        this.options.phi,
+        this.size.width / this.frameHeight,
+      );
+    }
     const vfov = (this.camera.fov * Math.PI) / 180;
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     const sphere = this.options.boardRadius / Math.sin(Math.min(vfov, hfov) / 2);
@@ -594,6 +630,7 @@ export class BoardStage {
   }
 
   private placeCamera(): void {
+    if (this.camera instanceof OrthographicCamera) this.updateOrthoFrame(this.camera);
     const offset = new Vector3().setFromSphericalCoords(this.radius, this.phi, this.theta);
     const target = this.targetFor(this.theta);
     this.camera.position.copy(target).add(offset);
@@ -628,7 +665,11 @@ export class BoardStage {
   private readonly onPointerDown = (ev: PointerEvent): void => {
     // La caméra vue à l'appui sert à interpréter le tap (voir `downCamera`).
     if (ev.isPrimary) {
-      this.downCamera.copy(this.camera);
+      if (this.downCamera instanceof OrthographicCamera && this.camera instanceof OrthographicCamera) {
+        this.downCamera.copy(this.camera);
+      } else if (this.downCamera instanceof PerspectiveCamera && this.camera instanceof PerspectiveCamera) {
+        this.downCamera.copy(this.camera);
+      }
       this.downCamera.updateMatrixWorld();
       this.downCameraValid = true;
     }
@@ -664,7 +705,11 @@ export class BoardStage {
    * Change l'angle de jeu (vue plus ou moins plongeante), animé sauf en mode réduit. Une vue
    * déplacée par le joueur garde sa pose : l'angle s'applique au prochain recentrage.
    */
-  setBasePhi(phi: number): void {
+  setBasePhi(phi: number, steep = false): void {
+    if (this.camera instanceof OrthographicCamera) {
+      const angle = getStudioStyle().angle;
+      phi = ((steep ? 15 : angle === 'classic' ? 32 : angle) * Math.PI) / 180;
+    }
     if (phi === this.options.phi) return;
     this.options.phi = phi;
     if (this.userView) return;

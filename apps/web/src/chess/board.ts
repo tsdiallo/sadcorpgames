@@ -1,4 +1,6 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
+import { getStudioStyle } from '../scene/studio-style';
+import { decorateBoard, STUDIO_BOARDS } from './studio-board';
 import type { Color, Square } from '@jeux/chess-core';
 
 /**
@@ -47,7 +49,9 @@ export function drawBoard(
     colors?: { light: string; dark: string; frame: string } | null;
   },
 ): void {
-  const colors = options.colors ?? BOARD_COLORS;
+  const style = options.colors ? 'catalogue' : getStudioStyle().chess;
+  const palette = style === 'catalogue' ? BOARD_COLORS : STUDIO_BOARDS[style];
+  const colors = options.colors ?? palette;
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
@@ -65,8 +69,9 @@ export function drawBoard(
     }
   }
 
+  if (style !== 'catalogue') decorateBoard(ctx, style, unit, BORDER);
   if (!options.showCoordinates) return;
-  ctx.fillStyle = BOARD_COLORS.coords;
+  ctx.fillStyle = palette.coords;
   ctx.font = `600 ${Math.round(unit * 0.3)}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

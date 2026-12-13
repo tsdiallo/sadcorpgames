@@ -1,3 +1,5 @@
+import { getStudioStyle } from '../scene/studio-style';
+import { palettes, studioYard } from './studio-yard';
 import { COLORS, COLOR_LETTERS, START_SQUARE, STAR_SQUARES, type LudoColor } from '@jeux/ludo-core';
 import { GRID, HOME_COLUMN_CELLS, TRACK_CELLS, YARD_ORIGIN } from './layout';
 
@@ -44,13 +46,16 @@ export function drawLudoBoard(
   present: readonly LudoColor[],
   active: LudoColor | null = null,
   /** G7 : couleur du papier du plateau équipé (cosmétique). */
-  paper: string = PAPER,
+  equippedPaper?: string,
   /**
    * Azimut de la caméra (radians, 0 = vue d'origine) : les lettres des écuries tournent avec la
    * vue pour rester droites quand le plateau est tourné vers un joueur.
    */
   facing = 0,
 ): void {
+  const style = equippedPaper === undefined ? getStudioStyle().ludo : 'catalogue';
+  const palette = style === 'catalogue' ? null : palettes[style];
+  const paper = equippedPaper ?? palette?.paper ?? PAPER;
   const size = 1024;
   canvas.width = size;
   canvas.height = size;
@@ -70,6 +75,14 @@ export function drawLudoBoard(
   // elle est en jeu).
   for (const c of COLORS) {
     const [ox, oy] = YARD_ORIGIN[c];
+    if (style !== 'catalogue') {
+      ctx.save();
+      ctx.translate((ox + 3) * u, (oy + 3) * u);
+      ctx.scale(u, u);
+      studioYard(ctx, style, colorOf(c), present.includes(c) ? COLOR_LETTERS[c] : '', facing, c === active);
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = colorOf(c);
     ctx.fillRect(ox * u, oy * u, 6 * u, 6 * u);
     ctx.fillStyle = paper;
@@ -107,7 +120,7 @@ export function drawLudoBoard(
   }
 
   // Contour lumineux autour de l'écurie du joueur qui a la main.
-  if (active && present.includes(active)) {
+  if (!palette && active && present.includes(active)) {
     const [ox, oy] = YARD_ORIGIN[active];
     ctx.save();
     ctx.shadowColor = LUDO_COLORS_ACTIVE[active];
@@ -131,7 +144,7 @@ export function drawLudoBoard(
   // Étoiles (cases sûres) : forme, pas seulement couleur.
   for (const s of STAR_SQUARES) {
     const at = TRACK_CELLS[s];
-    if (at) star(ctx, (at[0] + 0.5) * u, (at[1] + 0.5) * u, u * 0.36, u * 0.15);
+    if (at) star(ctx, (at[0] + 0.5) * u, (at[1] + 0.5) * u, u * 0.36, u * 0.15, palette?.star);
   }
   // Une étoile claire sur les départs aussi (ils sont sûrs).
   for (const c of COLORS) {
@@ -160,6 +173,13 @@ export function drawLudoBoard(
     ctx.strokeStyle = LINE;
     ctx.lineWidth = 2;
     ctx.stroke();
+  }
+  if (palette) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, .61*u, 0, Math.PI*2);
+    ctx.fillStyle = palette.frame;
+    ctx.fill();
+    star(ctx, cx, cy, .46*u, .21*u, palette.rim);
   }
 }
 

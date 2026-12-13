@@ -27,3 +27,4 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:server
+      - run: npm run test:visual -w @jeux/web -- studio.visual.ts

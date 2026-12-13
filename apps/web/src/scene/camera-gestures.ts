@@ -73,3 +73,20 @@ export function twoFingerStep(
   const m1 = mid(after);
   return rotateBy(zoomed, m1.x - m0.x, m1.y - m0.y, b);
 }
+
+/**
+ * Rayon virtuel de zoom orthographique. Le plateau est centré à mi-hauteur des pièces,
+ * avec 1,25 unité de part et d'autre pour les couronnes et le socle, et 4 % de marge.
+ * Les quatre orientations de jeu ont le même encombrement.
+ */
+export function orthoFitRadius(half: number, phi: number, aspect: number): number {
+  const vertical = half * Math.cos(phi) + 1.25 * Math.sin(phi);
+  return (4 * Math.max(half / aspect, vertical)) / 0.96;
+}
+
+/** Le panneau de fin prolonge le champ vers le bas sans étirer la zone jouable. */
+export function orthoFrame(radius: number, width: number, height: number, frame: number) {
+  const top = radius / 4;
+  const right = (top * width) / frame;
+  return { left: -right, right, top, bottom: top - (2 * top * height) / frame };
+}
